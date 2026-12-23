@@ -71,9 +71,11 @@ export function parseFrontmatter<F extends string>(
   return { body, ...values };
 }
 
-/** Splits a markdown body into its `## `-delimited sections. */
+/** Splits a markdown body into its `## `-delimited sections; a `## ` inside a code fence is content, not a section. */
 export function splitSections(body: string): ConceptSection[] {
-  const matches = [...body.matchAll(/^## (.+)$/gm)];
+  // same length, so the indexes found here are valid in `body`
+  const masked = body.replace(/^```[\s\S]*?^```/gm, (fence) => fence.replace(/^## /gm, '   '));
+  const matches = [...masked.matchAll(/^## (.+)$/gm)];
   return matches.map((match, i) => {
     const contentStart = (match.index ?? 0) + match[0].length;
     const contentEnd =

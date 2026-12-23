@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   LAB_SECTION_TITLE,
   splitLabSection,
+  splitSections,
 } from '../src/shared/concept-content';
 import { get, json } from './helpers';
 
@@ -20,6 +21,14 @@ const LAB_MODULES = [
   'spring-concepts',
   'testing-concepts',
 ];
+
+describe('splitSections', () => {
+  it('does not cut at a `## ` line inside a code fence', () => {
+    const sections = splitSections('## One\n```markdown\n## Context\ntext\n```\nend\n\n## Two\nlast');
+    expect(sections.map((s) => s.title)).toEqual(['One', 'Two']);
+    expect(sections[0].content).toBe('```markdown\n## Context\ntext\n```\nend');
+  });
+});
 
 describe('splitLabSection', () => {
   const body = [
