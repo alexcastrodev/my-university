@@ -423,7 +423,7 @@ describe('published catalog (real seeds)', () => {
     const seeds = loadSeed(MANIFEST);
     const waves: [string, string | undefined, number][] = [
       ['dotnet-concepts', undefined, 150], ['csharp-concepts', undefined, 104], ['jvm-concepts', undefined, 23],
-      ['quarkus-concepts', undefined, 16], ['ruby-concepts', undefined, 31], ['rubyonrails-concepts', undefined, 24],
+      ['quarkus-concepts', undefined, 16], ['ruby-concepts', undefined, 31], ['rubyonrails-concepts', undefined, 27],
       ['spring-concepts', undefined, 100], ['system-design-concepts', undefined, 82], ['testing-concepts', undefined, 28],
       ['algorithms-concepts', undefined, 63], ['java-concepts', undefined, 107], ['database-concepts', undefined, 136],
     ];

@@ -489,7 +489,7 @@ export const MANIFEST: TrackManifest[] = [
     source: { kind: 'concepts', module: 'rubyonrails-concepts', groupBy: 'topic' },
     sessions: [
       { sessionId: '01a14507-ff5a-711f-8e4f-699a66f9aaf6', title: 'Database & ActiveRecord', label: 'Database & ActiveRecord' },
-      { sessionId: '01a14507-ff5a-7121-8b92-30212e9f1aa5', title: 'Application Architecture & Observability', label: ['Application Architecture', 'Observability'] },
+      { sessionId: '01a14507-ff5a-7121-8b92-30212e9f1aa5', title: 'Application Architecture, Testing & Observability', label: ['Application Architecture', 'Testing', 'Observability'] },
       { sessionId: '01a14507-ff5a-7123-8f5e-dea9a8aeeb68', title: 'Caching, Background Jobs & API Design', label: ['Caching', 'Background Jobs', 'API Design'] },
       { sessionId: '01a14507-ff5a-7126-9686-8dd2f59dda4a', title: 'Application Servers & Infra', label: 'Application Servers & Infra' },
       { sessionId: '01a14507-ff5a-7128-9d26-f64fbde1ff80', title: 'Security & Network', label: ['Security', 'Front-end & Network'] },

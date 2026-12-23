@@ -752,6 +752,58 @@
     ]
   },
   {
+    "slug": "hotwire-turbo-drive-frames-and-streams",
+    "id": 27,
+    "title": "Hotwire: Turbo Drive, Frames, and Streams",
+    "topic": "Front-end & Network",
+    "summary": "The four tools of Turbo seen through the request each one makes, in a real browser. When to choose each, and what Content missing and the form that does nothing mean.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Solid Queue, Solid Cache, and Solid Cable: Rails 8's Redis-Free Defaults",
+        "slug": "solid-queue-cache-and-cable",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Testing Rails: Models, Requests, and System Tests",
+        "slug": "testing-rails-models-requests-and-system-tests",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Resource Hints, HTTP/2, and the CSRF Cache Problem",
+        "slug": "resource-hints-http2-and-the-csrf-cache-problem",
+        "feature": "rubyonrails-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Turbo Drive, Turbo Handbook",
+        "url": "https://turbo.hotwired.dev/handbook/drive",
+        "type": "doc"
+      },
+      {
+        "label": "Turbo Frames, Turbo Handbook",
+        "url": "https://turbo.hotwired.dev/handbook/frames",
+        "type": "doc"
+      },
+      {
+        "label": "Turbo Streams, Turbo Handbook",
+        "url": "https://turbo.hotwired.dev/handbook/streams",
+        "type": "doc"
+      },
+      {
+        "label": "Smooth page refreshes with morphing, Turbo Handbook",
+        "url": "https://turbo.hotwired.dev/handbook/page_refreshes",
+        "type": "doc"
+      },
+      {
+        "label": "turbo-rails, README",
+        "url": "https://github.com/hotwired/turbo-rails",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "resource-hints-http2-and-the-csrf-cache-problem",
     "id": 7,
     "title": "Resource Hints, HTTP/2, and the CSRF Cache Problem",
@@ -960,6 +1012,63 @@
     ]
   },
   {
+    "slug": "testing-rails-models-requests-and-system-tests",
+    "id": 25,
+    "title": "Testing Rails: Models, Requests, and System Tests",
+    "topic": "Testing",
+    "summary": "The same order tested in the model, in the request and in a real browser, in Minitest with fixtures and in RSpec with factories. What each level proves, what it costs, and the traps that slow a suite down.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Validations, Callbacks, and Concerns",
+        "slug": "validations-callbacks-and-concerns",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "N+1 Queries and Query Methods in Model Instance Methods",
+        "slug": "n-plus-one-and-query-methods-in-models",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Hotwire: Turbo Drive, Frames, and Streams",
+        "slug": "hotwire-turbo-drive-frames-and-streams",
+        "feature": "rubyonrails-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Testing Rails Applications, Rails Guides",
+        "url": "https://guides.rubyonrails.org/testing.html",
+        "type": "doc"
+      },
+      {
+        "label": "rspec-rails, README",
+        "url": "https://github.com/rspec/rspec-rails",
+        "type": "doc"
+      },
+      {
+        "label": "factory_bot, README",
+        "url": "https://github.com/thoughtbot/factory_bot",
+        "type": "doc"
+      },
+      {
+        "label": "minitest-mock, README",
+        "url": "https://github.com/minitest/minitest-mock",
+        "type": "doc"
+      },
+      {
+        "label": "Test Pyramid, Martin Fowler",
+        "url": "https://martinfowler.com/bliki/TestPyramid.html",
+        "type": "doc"
+      },
+      {
+        "label": "Mocks Aren't Stubs, Martin Fowler",
+        "url": "https://martinfowler.com/articles/mocksArentStubs.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "rails-injection-xss-and-content-security-policy",
     "id": 20,
     "title": "Injection, XSS, and Content Security Policy in Rails",
@@ -1012,6 +1121,58 @@
       {
         "label": "CSP Is Dead, Long Live CSP! Weichselbaum et al., ACM CCS 2016",
         "url": "https://doi.org/10.1145/2976749.2978363",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "authentication-generator-sessions-and-has-secure-password",
+    "id": 26,
+    "title": "Authentication Generator, Sessions, and has_secure_password",
+    "topic": "Security",
+    "summary": "The login that Rails generates, from the password to the cookie. Why 190 ms against 0.1 ms reveals who has an account, how a session in the database can be ended, and what you still need to add.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Authorization, Mass Assignment, and ActiveRecord Encryption",
+        "slug": "authorization-mass-assignment-and-encryption",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Rate Limiting and Abuse Protection with rack-attack",
+        "slug": "rate-limiting-and-abuse-protection",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Injection, XSS, and Content Security Policy in Rails",
+        "slug": "rails-injection-xss-and-content-security-policy",
+        "feature": "rubyonrails-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Securing Rails Applications: Authentication, Rails Guides",
+        "url": "https://guides.rubyonrails.org/security.html",
+        "type": "doc"
+      },
+      {
+        "label": "ActiveModel::SecurePassword, Rails API",
+        "url": "https://api.rubyonrails.org/classes/ActiveModel/SecurePassword/ClassMethods.html",
+        "type": "doc"
+      },
+      {
+        "label": "ActiveRecord::SecurePassword: authenticate_by, Rails API",
+        "url": "https://api.rubyonrails.org/classes/ActiveRecord/SecurePassword/ClassMethods.html",
+        "type": "doc"
+      },
+      {
+        "label": "Password Storage Cheat Sheet, OWASP",
+        "url": "https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html",
+        "type": "doc"
+      },
+      {
+        "label": "Session Management Cheat Sheet, OWASP",
+        "url": "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html",
         "type": "doc"
       }
     ]
