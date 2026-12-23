@@ -6107,6 +6107,50 @@
     ]
   },
   {
+    "slug": "postgresql-primary-keys-bigint-uuidv7-or-uuidv4",
+    "id": 150,
+    "session": "Queries, Indexes and Schema",
+    "category": "PostgreSQL",
+    "topic": "Queries, Indexes & Schema",
+    "title": "Primary Keys: bigint, UUID v7 or UUID v4",
+    "related": [
+      {
+        "label": "PostgreSQL Index Types and When to Use Each One",
+        "slug": "postgresql-index-types-and-when-to-use-each",
+        "feature": "database-concepts"
+      },
+      {
+        "label": "Changing Large PostgreSQL Tables Without Downtime",
+        "slug": "postgresql-changing-large-tables-without-downtime",
+        "feature": "database-concepts"
+      },
+      {
+        "label": "Distributed ID Generation",
+        "slug": "distributed-id-generation",
+        "feature": "system-design"
+      }
+    ],
+    "summary": "The two UUIDs have 16 bytes, and one took almost twice as long and wrote 6 times more log. PostgreSQL 18 brings uuidv7() built in. What to measure, what each id reveals, and which one to choose.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "PostgreSQL 18: UUID Functions",
+        "url": "https://www.postgresql.org/docs/18/functions-uuid.html",
+        "type": "doc"
+      },
+      {
+        "label": "RFC 9562: Universally Unique IDentifiers (UUIDs)",
+        "url": "https://www.rfc-editor.org/rfc/rfc9562.html",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL 18: WAL Configuration",
+        "url": "https://www.postgresql.org/docs/18/wal-configuration.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "postgresql-mvcc-vacuum-and-isolation-levels",
     "id": 139,
     "session": "Queries, Indexes and Schema",
@@ -6185,6 +6229,45 @@
       {
         "label": "Bailis et al., \"Feral Concurrency Control\", SIGMOD 2015",
         "url": "https://doi.org/10.1145/2723372.2737784",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "postgresql-soft-delete-and-partial-indexes",
+    "id": 151,
+    "session": "Queries, Indexes and Schema",
+    "category": "PostgreSQL",
+    "topic": "Queries, Indexes & Schema",
+    "title": "Soft Delete and Partial Indexes in PostgreSQL",
+    "related": [
+      {
+        "label": "Constraints vs. Application Validation",
+        "slug": "constraints-vs-application-validation",
+        "feature": "database-concepts"
+      },
+      {
+        "label": "PostgreSQL Index Types and When to Use Each One",
+        "slug": "postgresql-index-types-and-when-to-use-each",
+        "feature": "database-concepts"
+      },
+      {
+        "label": "Bitemporal Data and Temporal Constraints",
+        "slug": "bitemporal-data-and-temporal-constraints",
+        "feature": "database-concepts"
+      }
+    ],
+    "summary": "The customer deleted the account and cannot register again. What the deleted_at column breaks, the partial index that reads 20 blocks instead of 400, and when to move the row instead of marking it.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "PostgreSQL 18: Partial Indexes",
+        "url": "https://www.postgresql.org/docs/18/indexes-partial.html",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL 18: CREATE VIEW, security_invoker",
+        "url": "https://www.postgresql.org/docs/18/sql-createview.html",
         "type": "doc"
       }
     ]

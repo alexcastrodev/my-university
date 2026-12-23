@@ -3124,6 +3124,49 @@
     ]
   },
   {
+    "slug": "type-safe-sql-with-jooq",
+    "id": 138,
+    "category": "Spring Boot",
+    "title": "Type-Safe SQL with jOOQ",
+    "topic": "Production Patterns",
+    "related": [
+      {
+        "label": "Keyset Pagination and Projections in Spring Data",
+        "slug": "pagination-with-keyset-and-projections",
+        "feature": "spring-concepts"
+      },
+      {
+        "label": "JPA Fetching: N+1, Entity Graphs, and Open-in-View",
+        "slug": "jpa-fetching-n-plus-one-entity-graphs-and-open-in-view",
+        "feature": "spring-concepts"
+      },
+      {
+        "label": "Spring JDBC Persistence with JdbcTemplate and SimpleJdbcInsert",
+        "slug": "spring-jdbc-persistence-with-jdbctemplate",
+        "feature": "spring-concepts"
+      }
+    ],
+    "summary": "The column changed its name and the build broke on the right line. Three ways of fetching a list inside another, measured, and the method that compiles in the free edition and only fails when running.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "jOOQ manual: Code generation",
+        "url": "https://www.jooq.org/doc/latest/manual/code-generation/",
+        "type": "doc"
+      },
+      {
+        "label": "jOOQ manual: MULTISET value constructor",
+        "url": "https://www.jooq.org/doc/latest/manual/sql-building/column-expressions/multiset-value-constructor/",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Boot: SQL Databases, Using jOOQ",
+        "url": "https://docs.spring.io/spring-boot/reference/data/sql.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "streaming-large-exports-without-running-out-of-memory",
     "id": 135,
     "category": "Spring Boot",
