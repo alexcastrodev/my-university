@@ -1189,6 +1189,49 @@
     "session": "Concurrent Data and Modern Concurrency"
   },
   {
+    "slug": "in-memory-caching-with-caffeine-and-eviction-policies",
+    "id": 124,
+    "session": "Concurrent Data and Modern Concurrency",
+    "title": "In-Memory Caching with Caffeine and Eviction Policies",
+    "topic": "Concurrency",
+    "related": [
+      {
+        "label": "Concurrent Collections: Why Thread-Safe Isn't Enough, and What ConcurrentHashMap Does Differently",
+        "slug": "concurrent-collections-and-compound-actions",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Spring Cache Abstraction and Redis",
+        "slug": "spring-cache-abstraction-and-redis",
+        "feature": "spring-concepts"
+      },
+      {
+        "label": "Caching Strategies and CDNs",
+        "slug": "caching-strategies-and-cdns",
+        "feature": "system-design"
+      }
+    ],
+    "summary": "When the cache is full, who leaves? At the same size, LRU got 34% of the reads right and Caffeine, 44%. In a loop, 0% against 72%. And how to keep answering while the database is down.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Einziger, Friedman and Manes, \"TinyLFU: A Highly Efficient Cache Admission Policy\"",
+        "url": "https://arxiv.org/abs/1512.00727",
+        "type": "doc"
+      },
+      {
+        "label": "Zhang et al., \"SIEVE is Simpler than LRU\" (NSDI 2024)",
+        "url": "https://www.usenix.org/conference/nsdi24/presentation/zhang-yazhuo",
+        "type": "doc"
+      },
+      {
+        "label": "Caffeine: Refresh",
+        "url": "https://github.com/ben-manes/caffeine/wiki/Refresh",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "blocking-queues-and-producer-consumer",
     "title": "BlockingQueue and the Producer-Consumer Pattern",
     "topic": "Concurrency",
@@ -5138,6 +5181,44 @@
       {
         "label": "OSV-Scanner",
         "url": "https://google.github.io/osv-scanner/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "reading-untrusted-xml-and-zip-files",
+    "id": 125,
+    "session": "Tooling, Logging and Security",
+    "title": "Reading Untrusted XML and ZIP Files Safely",
+    "topic": "Core APIs & Tooling",
+    "related": [
+      {
+        "label": "Regular Expressions That Hang: Backtracking and ReDoS",
+        "slug": "regex-backtracking-and-redos",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Serialization: Why It's Dangerous and How to Contain It",
+        "slug": "serialization-risks-and-safer-alternatives",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "File Uploads in Spring MVC",
+        "slug": "file-uploads-in-spring-mvc",
+        "feature": "spring-concepts"
+      }
+    ],
+    "summary": "On Java 25, three XML APIs with their default settings hand over a file from the server to whoever sends the right document. A ZIP can write outside the folder. The few lines that close each attack.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "OWASP: XML External Entity Prevention Cheat Sheet",
+        "url": "https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html",
+        "type": "doc"
+      },
+      {
+        "label": "Oracle: JAXP Security Guide, Java 25",
+        "url": "https://docs.oracle.com/en/java/javase/25/security/java-api-xml-processing-jaxp-security-guide.html",
         "type": "doc"
       }
     ]
