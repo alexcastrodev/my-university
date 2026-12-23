@@ -245,7 +245,9 @@ describe('what a collection holds', () => {
     expect((await put(ana, thesis.id, '0198a0a0-0000-7000-8000-000000000000')).status).toBe(404);
     expect((await collections(ana))[0].count).toBe(0);
     // The failed attempt did not put the paper in the library either.
-    expect((await send('GET', `/paper-library/${outside}`, ana)).status).toBe(404);
+    const entry = await send('GET', `/paper-library/${outside}`, ana);
+    expect(entry.status).toBe(200);
+    expect(await body(entry)).toBeNull();
   });
 
   it('lets one paper sit in several collections, and says which on the entry and in the list, by name', async () => {

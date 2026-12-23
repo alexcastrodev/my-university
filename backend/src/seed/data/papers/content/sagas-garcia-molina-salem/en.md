@@ -3,8 +3,8 @@ title: "Sagas"
 summary: Garcia-Molina and Salem propose breaking a long-lived transaction into a sequence of ordinary transactions, each with a compensating transaction, so that locks are released early and a failed run is either completed or semantically undone in reverse order, at the price of full atomicity and isolation.
 researchArea: Databases
 keywords: sagas, long-lived transactions, compensating transactions, recovery, save-points, relaxed atomicity, transaction processing
-version: 1.0
-updatedAt: 2026-11-20
+version: 1.1
+updatedAt: 2026-12-23
 ---
 
 ## Abstract

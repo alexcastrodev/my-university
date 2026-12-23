@@ -3,8 +3,8 @@ title: "TaxDC: A Taxonomy of Non-Deterministic Concurrency Bugs in Datacenter Di
 summary: An ASPLOS 2016 study of 104 distributed concurrency bugs in Cassandra, HBase, Hadoop MapReduce and ZooKeeper, classified by hand along triggering, error and fix, finding that most are caused by one untimely message, that 63% need a fault, and that most are fixed by ignoring, delaying or accepting the message.
 researchArea: Distributed Systems
 keywords: distributed concurrency bugs, bug taxonomy, order violation, atomicity violation, message timing, fault timing, model checking, bug study
-version: 1.0
-updatedAt: 2026-11-20
+version: 1.1
+updatedAt: 2026-12-23
 ---
 
 ## Abstract
