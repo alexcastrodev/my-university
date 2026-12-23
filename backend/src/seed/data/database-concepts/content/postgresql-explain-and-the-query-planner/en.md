@@ -1,5 +1,5 @@
 ---
-version: 1.0
+version: 1.1
 updatedAt: 2026-12-23
 ---
 ## Objective
@@ -99,6 +99,17 @@ CREATE STATISTICS customers_geo (dependencies, mcv) ON country, city FROM custom
 ANALYZE customers;
 -- estimated: 20,027   real: 20,000
 ```
+
+There is a trap in the default. `CREATE STATISTICS` without a list of types creates all of them, and the list of the most common pairs (`mcv`) keeps only 100. If your pair is not in it, the dependency is not consulted either. With 1,000 cities of the same size, looking for a city together with its state (500 real rows):
+
+| Statistics | Estimate |
+|---|---|
+| none | 10 |
+| default, all types | **10** |
+| only `dependencies` | 499 |
+| default, with `ALTER STATISTICS ... SET STATISTICS 1000` | 503 |
+
+After creating the statistics, run `EXPLAIN` again and check that the estimate really changed.
 
 ### A script for a slow query
 

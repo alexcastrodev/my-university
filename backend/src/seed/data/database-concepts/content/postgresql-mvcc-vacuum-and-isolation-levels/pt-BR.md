@@ -1,5 +1,5 @@
 ---
-version: 1.0
+version: 1.1
 updatedAt: 2026-12-23
 title: "PostgreSQL: MVCC, VACUUM e níveis de isolamento"
 summary: "Por que um UPDATE grava uma linha nova, como uma transação esquecida incha o banco inteiro, e quais anomalias READ COMMITTED e REPEATABLE READ deixam passar."
@@ -100,6 +100,19 @@ Ports e Grittner descrevem como esse nível foi implementado no PostgreSQL. Ele 
 ### Quem usa esses níveis precisa repetir
 
 `REPEATABLE READ` e `SERIALIZABLE` recusam transações como parte do funcionamento normal. O erro tem o código `40001`. A aplicação precisa repetir **a transação inteira**, leituras inclusive, com um limite de tentativas e uma pequena espera aleatória.
+
+### Quanto custa o SERIALIZABLE
+
+16 conexões, cada transação lendo duas linhas e mudando uma, em uma tabela com 10 mil:
+
+| Nível | Transações por segundo | Repetidas |
+|---|---|---|
+| `READ COMMITTED` | 39.036 | 0% |
+| `REPEATABLE READ` | 39.020 | 0,1% |
+| `SERIALIZABLE` | 36.744 | 0,1% |
+| `SERIALIZABLE`, tabela **sem índice** | **692** | **72%** |
+
+O custo foi de 6%, desde que haja um índice. Sem ele, cada leitura percorre a tabela inteira, o PostgreSQL registra que a transação leu **tudo**, e qualquer escrita vira um conflito. Se as repetições subirem, procure primeiro uma varredura sequencial.
 
 ## Trade-offs
 

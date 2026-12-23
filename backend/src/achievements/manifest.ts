@@ -667,6 +667,7 @@ export const MANIFEST: TrackManifest[] = [
     source: { kind: 'concepts', module: 'database-concepts', groupBy: 'session', category: 'PostgreSQL' },
     sessions: [
       { sessionId: '01a2a3b0-555e-72d2-aa7f-87992e367915', title: 'Queries, Indexes and Schema', label: 'Queries, Indexes and Schema' },
+      { sessionId: '01a2a41a-8a6f-72d0-9683-4a0769e06832', title: 'Search and Locking', label: 'Search and Locking' },
       { sessionId: '01a14992-6a71-7cb9-ab37-054e5dc5cec4', title: 'High Availability Planning', label: 'High Availability Planning' },
       { sessionId: '01a14992-6a71-7cbb-a5a2-05e1c0fd91bb', title: 'Replication, Backup and Failover Automation', label: 'Replication, Backup and Failover Automation' },
       { sessionId: '01a14992-6a71-7cbd-8d3f-1b0f276d6f8e', title: 'Migrations and Data Distribution', label: 'Migrations and Data Distribution' },

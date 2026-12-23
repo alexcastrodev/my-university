@@ -1,5 +1,5 @@
 ---
-version: 1.0
+version: 1.1
 updatedAt: 2026-12-23
 ---
 ## Objective
@@ -98,6 +98,19 @@ Ports and Grittner describe how this level was implemented in PostgreSQL. It doe
 ### Whoever uses these levels must repeat
 
 `REPEATABLE READ` and `SERIALIZABLE` refuse transactions as part of normal operation. The error has the code `40001`. The application must repeat **the whole transaction**, reads included, with a limit of attempts and a small random wait.
+
+### What SERIALIZABLE costs
+
+16 connections, each transaction reading two rows and changing one, in a table with 10,000:
+
+| Level | Transactions per second | Repeated |
+|---|---|---|
+| `READ COMMITTED` | 39,036 | 0% |
+| `REPEATABLE READ` | 39,020 | 0.1% |
+| `SERIALIZABLE` | 36,744 | 0.1% |
+| `SERIALIZABLE`, table **without an index** | **692** | **72%** |
+
+The cost was 6%, as long as there is an index. Without it, each read goes through the whole table, PostgreSQL records that the transaction read **everything**, and any write becomes a conflict. If the repetitions go up, look first for a sequential scan.
 
 ## Trade-offs
 
