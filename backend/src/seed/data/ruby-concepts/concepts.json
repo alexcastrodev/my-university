@@ -601,6 +601,142 @@
     ]
   },
   {
+    "slug": "strings-symbols-encodings-and-frozen-literals",
+    "id": 33,
+    "title": "Strings, Symbols, Encodings, and Frozen Literals",
+    "topic": "Language Core & Idioms",
+    "summary": "A string is bytes plus a label that says how to read them, and most broken text is a wrong label. Also: when to use a symbol, and what changes with frozen literals.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Time, Dates, and Exact Decimals",
+        "slug": "time-dates-and-exact-decimals",
+        "feature": "ruby-concepts"
+      },
+      {
+        "label": "Common Ruby Gotchas: Silent Bugs Worth Knowing By Heart",
+        "slug": "common-ruby-gotchas",
+        "feature": "ruby-concepts"
+      },
+      {
+        "label": "Ruby Regex Beyond the Basics, and the ReDoS Trap",
+        "slug": "advanced-regex-and-redos",
+        "feature": "ruby-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "String, Ruby 4.0 docs",
+        "url": "https://docs.ruby-lang.org/en/4.0/String.html",
+        "type": "doc"
+      },
+      {
+        "label": "Encodings, Ruby 4.0 docs",
+        "url": "https://docs.ruby-lang.org/en/4.0/language/encodings_rdoc.html",
+        "type": "doc"
+      },
+      {
+        "label": "Symbol, Ruby 4.0 docs",
+        "url": "https://docs.ruby-lang.org/en/4.0/Symbol.html",
+        "type": "doc"
+      },
+      {
+        "label": "Feature #20205: frozen string literals by default, Ruby bug tracker",
+        "url": "https://bugs.ruby-lang.org/issues/20205",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "time-dates-and-exact-decimals",
+    "id": 34,
+    "title": "Time, Dates, and Exact Decimals",
+    "topic": "Language Core & Idioms",
+    "summary": "Where the cent that disappears and the event on the wrong day come from, and which Ruby types avoid each. Float, BigDecimal, zones, daylight saving, and why Date.parse accepts monday is fine.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Value Objects with Data and Struct",
+        "slug": "value-objects-with-data-and-struct",
+        "feature": "ruby-concepts"
+      },
+      {
+        "label": "Strings, Symbols, Encodings, and Frozen Literals",
+        "slug": "strings-symbols-encodings-and-frozen-literals",
+        "feature": "ruby-concepts"
+      },
+      {
+        "label": "Common Ruby Gotchas: Silent Bugs Worth Knowing By Heart",
+        "slug": "common-ruby-gotchas",
+        "feature": "ruby-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Time, Ruby 4.0 docs",
+        "url": "https://docs.ruby-lang.org/en/4.0/Time.html",
+        "type": "doc"
+      },
+      {
+        "label": "Date, Ruby 4.0 docs",
+        "url": "https://docs.ruby-lang.org/en/4.0/Date.html",
+        "type": "doc"
+      },
+      {
+        "label": "bigdecimal, README",
+        "url": "https://github.com/ruby/bigdecimal",
+        "type": "doc"
+      },
+      {
+        "label": "ActiveSupport::TimeZone, Rails API",
+        "url": "https://api.rubyonrails.org/classes/ActiveSupport/TimeZone.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "value-objects-with-data-and-struct",
+    "id": 32,
+    "title": "Value Objects with Data and Struct",
+    "topic": "Language Core & Idioms",
+    "summary": "An object defined by what it contains, not by who it is. What Data guarantees, the three bugs that Struct allows, and what each one costs to create compared with a class and a hash.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Time, Dates, and Exact Decimals",
+        "slug": "time-dates-and-exact-decimals",
+        "feature": "ruby-concepts"
+      },
+      {
+        "label": "Pattern Matching in Ruby",
+        "slug": "pattern-matching",
+        "feature": "ruby-concepts"
+      },
+      {
+        "label": "Hash and Set: the Non-Obvious Parts",
+        "slug": "hash-and-set-deep-dive",
+        "feature": "ruby-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Data, Ruby 4.0 docs",
+        "url": "https://docs.ruby-lang.org/en/4.0/Data.html",
+        "type": "doc"
+      },
+      {
+        "label": "Struct, Ruby 4.0 docs",
+        "url": "https://docs.ruby-lang.org/en/4.0/Struct.html",
+        "type": "doc"
+      },
+      {
+        "label": "Value Object, Martin Fowler",
+        "url": "https://martinfowler.com/bliki/ValueObject.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "pattern-matching",
     "id": 5,
     "title": "Pattern Matching in Ruby",
@@ -1572,6 +1708,48 @@
       {
         "label": "Programming Ruby 3.3 (Pickaxe) — Ruby and the Web: Rack",
         "url": "https://pragprog.com/titles/ruby5/programming-ruby-3-3-5th-edition/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "http-clients-timeouts-and-retries",
+    "id": 35,
+    "title": "HTTP Clients: Timeouts and Retries",
+    "topic": "Web & Frameworks",
+    "summary": "By default Net::HTTP waits for one minute and repeats a GET without telling you. The missing limits, what can be repeated, and a small client that tries again without charging twice.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Exceptions as Control Flow: What They Actually Cost",
+        "slug": "exceptions-as-control-flow",
+        "feature": "ruby-concepts"
+      },
+      {
+        "label": "The GVL and Ruby's Concurrency Model",
+        "slug": "gvl-and-concurrency-model",
+        "feature": "ruby-concepts"
+      },
+      {
+        "label": "Rack: The Interface Under Every Ruby Web Framework",
+        "slug": "rack-the-interface-under-ruby-web-frameworks",
+        "feature": "ruby-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Net::HTTP, Ruby 4.0 docs",
+        "url": "https://docs.ruby-lang.org/en/4.0/Net/HTTP.html",
+        "type": "doc"
+      },
+      {
+        "label": "RFC 9110, HTTP Semantics: 9.2.2 Idempotent Methods and 10.2.3 Retry-After",
+        "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+        "type": "doc"
+      },
+      {
+        "label": "faraday-retry, README",
+        "url": "https://github.com/lostisland/faraday-retry",
         "type": "doc"
       }
     ]
