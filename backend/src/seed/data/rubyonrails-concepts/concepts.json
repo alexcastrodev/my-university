@@ -799,6 +799,63 @@
     ]
   },
   {
+    "slug": "rails-injection-xss-and-content-security-policy",
+    "id": 20,
+    "title": "Injection, XSS, and Content Security Policy in Rails",
+    "topic": "Security",
+    "summary": "Rails escapes SQL and HTML by default, so these bugs live where someone opted out. See which methods take raw SQL, where escaping is not enough, and how a nonce-based CSP limits the damage.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Authorization, Mass Assignment, and ActiveRecord Encryption",
+        "slug": "authorization-mass-assignment-and-encryption",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "The Rails Security Pipeline: Brakeman, bundler-audit, and bin/ci",
+        "slug": "rails-security-pipeline-brakeman-bundler-audit-and-bin-ci",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Unsafe Deserialization, eval, and Command Injection",
+        "slug": "unsafe-deserialization-eval-and-command-injection",
+        "feature": "ruby-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Securing Rails Applications: injection, XSS and CSP, Rails Guides",
+        "url": "https://guides.rubyonrails.org/security.html",
+        "type": "doc"
+      },
+      {
+        "label": "ActiveRecord::Sanitization::ClassMethods, Rails API",
+        "url": "https://api.rubyonrails.org/classes/ActiveRecord/Sanitization/ClassMethods.html",
+        "type": "doc"
+      },
+      {
+        "label": "ActionView SanitizeHelper, Rails API",
+        "url": "https://api.rubyonrails.org/classes/ActionView/Helpers/SanitizeHelper.html",
+        "type": "doc"
+      },
+      {
+        "label": "ActionDispatch::ContentSecurityPolicy, Rails API",
+        "url": "https://api.rubyonrails.org/classes/ActionDispatch/ContentSecurityPolicy.html",
+        "type": "doc"
+      },
+      {
+        "label": "Content Security Policy Level 3, W3C",
+        "url": "https://www.w3.org/TR/CSP3/",
+        "type": "doc"
+      },
+      {
+        "label": "CSP Is Dead, Long Live CSP! Weichselbaum et al., ACM CCS 2016",
+        "url": "https://doi.org/10.1145/2976749.2978363",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "authorization-mass-assignment-and-encryption",
     "id": 12,
     "title": "Authorization, Mass Assignment, and ActiveRecord Encryption",
@@ -903,6 +960,63 @@
       {
         "label": "rack-attack — Example Configuration",
         "url": "https://github.com/rack/rack-attack/blob/main/docs/example_configuration.md",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "rails-security-pipeline-brakeman-bundler-audit-and-bin-ci",
+    "id": 21,
+    "title": "The Rails Security Pipeline: Brakeman, bundler-audit, and bin/ci",
+    "topic": "Security",
+    "summary": "Rails 8.1 ships with a security pipeline. See what each tool really catches, why a brand new app can fail, and what none of them will ever see.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Injection, XSS, and Content Security Policy in Rails",
+        "slug": "rails-injection-xss-and-content-security-policy",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "The Gem Supply Chain: Cooldown, Checksums, and Trusted Publishing",
+        "slug": "gem-supply-chain-cooldown-checksums-and-trusted-publishing",
+        "feature": "ruby-concepts"
+      },
+      {
+        "label": "Authorization, Mass Assignment, and ActiveRecord Encryption",
+        "slug": "authorization-mass-assignment-and-encryption",
+        "feature": "rubyonrails-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Rails 8.1 Release Notes: Local CI, Rails Guides",
+        "url": "https://guides.rubyonrails.org/8_1_release_notes.html",
+        "type": "doc"
+      },
+      {
+        "label": "ActiveSupport::ContinuousIntegration, Rails API",
+        "url": "https://api.rubyonrails.org/classes/ActiveSupport/ContinuousIntegration.html",
+        "type": "doc"
+      },
+      {
+        "label": "Ignoring False Positives, Brakeman",
+        "url": "https://brakemanscanner.org/docs/ignoring_false_positives/",
+        "type": "doc"
+      },
+      {
+        "label": "Confidence Levels, Brakeman",
+        "url": "https://brakemanscanner.org/docs/confidence/",
+        "type": "doc"
+      },
+      {
+        "label": "bundler-audit, GitHub",
+        "url": "https://github.com/rubysec/bundler-audit",
+        "type": "doc"
+      },
+      {
+        "label": "ruby-advisory-db, GitHub",
+        "url": "https://github.com/rubysec/ruby-advisory-db",
         "type": "doc"
       }
     ]
