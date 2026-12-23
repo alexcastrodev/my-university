@@ -3459,6 +3459,54 @@
     ]
   },
   {
+    "slug": "compile-time-annotation-processing",
+    "id": 108,
+    "session": "Reflection, Classloading and Runtime",
+    "title": "Compile-Time Annotation Processing",
+    "topic": "Core APIs & Tooling",
+    "related": [
+      {
+        "label": "Annotations: Retention, Meta-Annotations, and Reflection",
+        "slug": "annotations-in-java",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "The Java Platform Module System (JPMS)",
+        "slug": "java-platform-module-system",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "GraalVM Native Image Compilation",
+        "slug": "graalvm-native-image-compilation",
+        "feature": "java-concepts"
+      }
+    ],
+    "summary": "An annotation processor written from scratch: it generates a builder and rejects wrong code with a line number. And two traps reproduced on Java 25: the processor that does not run and only shows 'cannot find symbol', and Lombok with MapStruct where the build passes and the object comes out empty.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Practical Pluggable Types for Java (Papi, Ali, Correa, Perkins and Ernst, ISSTA 2008)",
+        "url": "https://homes.cs.washington.edu/~mernst/pubs/pluggable-checkers-issta2008.pdf",
+        "type": "doc"
+      },
+      {
+        "label": "javax.annotation.processing, Java SE 25 API",
+        "url": "https://docs.oracle.com/en/java/javase/25/docs/api/java.compiler/javax/annotation/processing/package-summary.html",
+        "type": "doc"
+      },
+      {
+        "label": "The javac Command",
+        "url": "https://docs.oracle.com/en/java/javase/25/docs/specs/man/javac.html",
+        "type": "doc"
+      },
+      {
+        "label": "MapStruct Reference Guide",
+        "url": "https://mapstruct.org/documentation/stable/reference/html/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "java-lang-essential-utility-types",
     "id": 20,
     "session": "Reflection, Classloading and Runtime",
@@ -4129,6 +4177,49 @@
     ]
   },
   {
+    "slug": "final-means-final-and-deep-reflection",
+    "id": 109,
+    "session": "Reflection, Classloading and Runtime",
+    "title": "Final Means Final: Deep Reflection on Final Fields",
+    "topic": "Core APIs & Tooling",
+    "related": [
+      {
+        "label": "Immutable Classes and Defensive Copying",
+        "slug": "immutability-and-defensive-copying",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Serialization: Why It's Dangerous and How to Contain It",
+        "slug": "serialization-risks-and-safer-alternatives",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Records and Sealed Types",
+        "slug": "records-and-sealed-types",
+        "feature": "java-concepts"
+      }
+    ],
+    "summary": "Up to Java 25, reflection changed a final field in silence. From 26 on there is a warning, and in the future an error (JEP 500). With what was already refused (records and static final), the field that shows two values at once, and how to find out today which libraries will fail.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "The Java Memory Model (Manson, Pugh and Adve, POPL 2005)",
+        "url": "http://rsim.cs.uiuc.edu/Pubs/popl05.pdf",
+        "type": "doc"
+      },
+      {
+        "label": "JEP 500: Prepare to Make Final Mean Final",
+        "url": "https://openjdk.org/jeps/500",
+        "type": "doc"
+      },
+      {
+        "label": "Java Language Specification, Chapter 17: Threads and Locks (17.5, final Field Semantics)",
+        "url": "https://docs.oracle.com/javase/specs/jls/se25/html/jls-17.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "graalvm-native-image-compilation",
     "id": 81,
     "session": "Modules, Packaging and Native Delivery",
@@ -4503,6 +4594,112 @@
       {
         "label": "Java Cryptography Architecture (JCA) Reference Guide — Oracle",
         "url": "https://docs.oracle.com/en/java/javase/25/security/java-cryptography-architecture-jca-reference-guide.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "key-derivation-and-post-quantum-cryptography",
+    "id": 110,
+    "session": "Tooling, Logging and Security",
+    "title": "Key Derivation and Post-Quantum Cryptography",
+    "topic": "Core APIs & Tooling",
+    "related": [
+      {
+        "label": "Cryptography in Java: MessageDigest, Cipher, and KeyStore",
+        "slug": "cryptography-in-java-security-apis",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "TLS in Java: SSLContext, Truststores, and mTLS",
+        "slug": "tls-in-java-sslcontext-truststores-and-mtls",
+        "feature": "java-concepts"
+      }
+    ],
+    "summary": "HKDF with the standard API of Java 25: several keys from one secret, and why it does not serve for passwords. And post-quantum cryptography: ML-KEM and ML-DSA, what they cost in bytes, and the hybrid exchange that Java's TLS already does by default, checked in a real connection.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Cryptographic Extraction and Key Derivation: The HKDF Scheme (Hugo Krawczyk, CRYPTO 2010)",
+        "url": "https://eprint.iacr.org/2010/264",
+        "type": "doc"
+      },
+      {
+        "label": "RFC 5869: HMAC-based Extract-and-Expand Key Derivation Function (HKDF)",
+        "url": "https://www.rfc-editor.org/rfc/rfc5869",
+        "type": "doc"
+      },
+      {
+        "label": "JEP 510: Key Derivation Function API",
+        "url": "https://openjdk.org/jeps/510",
+        "type": "doc"
+      },
+      {
+        "label": "JEP 496: Quantum-Resistant Module-Lattice-Based Key Encapsulation Mechanism",
+        "url": "https://openjdk.org/jeps/496",
+        "type": "doc"
+      },
+      {
+        "label": "JEP 527: Post-Quantum Hybrid Key Exchange for TLS 1.3",
+        "url": "https://openjdk.org/jeps/527",
+        "type": "doc"
+      },
+      {
+        "label": "NIST FIPS 203: Module-Lattice-Based Key-Encapsulation Mechanism Standard",
+        "url": "https://csrc.nist.gov/pubs/fips/203/final",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "dependency-security-in-maven-and-gradle",
+    "id": 111,
+    "session": "Tooling, Logging and Security",
+    "title": "Dependency Security in Maven and Gradle",
+    "topic": "Core APIs & Tooling",
+    "related": [
+      {
+        "label": "The Java Platform Module System (JPMS)",
+        "slug": "java-platform-module-system",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Software Supply Chain and CI/CD Security",
+        "slug": "software-supply-chain-and-ci-cd-security",
+        "feature": "system-design"
+      }
+    ],
+    "summary": "The entire path with a real vulnerable dependency: finding Log4Shell in a transitive one that is not in the pom.xml, generating the SBOM, scanning, fixing with a BOM and verifying integrity. With the test in which a tampered jar passes in default Maven with BUILD SUCCESS.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Vulnerable Open Source Dependencies: Counting Those That Matter (Pashchenko et al., ESEM 2018)",
+        "url": "https://arxiv.org/abs/1808.09753",
+        "type": "doc"
+      },
+      {
+        "label": "Maven: Introduction to the Dependency Mechanism",
+        "url": "https://maven.apache.org/guides/introduction/introduction-to-dependency-mechanism.html",
+        "type": "doc"
+      },
+      {
+        "label": "Maven Resolver: Expected Checksums",
+        "url": "https://maven.apache.org/resolver/expected-checksums.html",
+        "type": "doc"
+      },
+      {
+        "label": "Gradle: Verifying Dependencies",
+        "url": "https://docs.gradle.org/current/userguide/dependency_verification.html",
+        "type": "doc"
+      },
+      {
+        "label": "CycloneDX",
+        "url": "https://cyclonedx.org/",
+        "type": "doc"
+      },
+      {
+        "label": "OSV-Scanner",
+        "url": "https://google.github.io/osv-scanner/",
         "type": "doc"
       }
     ]
