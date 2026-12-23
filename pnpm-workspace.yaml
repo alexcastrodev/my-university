@@ -17,15 +17,23 @@ minimumReleaseAgeExclude:
 # that pull them in still allow vulnerable ranges (checked by `pnpm audit`).
 overrides:
   'brace-expansion@<1.1.21': '^1.1.21'
-  'engine.io@>=6.6.0 <6.6.10': '^6.6.10'
+  'engine.io@>=6.6.0 <6.6.13': '^6.6.13'
+  'ws@>=8.0.0 <8.23.0': '^8.23.0'
   'qs@>=2.2.5 <6.16.1': '^6.16.1'
   'source-map-js@>=1.0.0 <1.2.2': '^1.2.2'
   # GHSA-238p-pmpm-9mq7: mermaid 11 pins katex ^0.16, the fix is 0.18.2. Not the newest 0.18, which
   # was published by accident with breaking changes (0.18.11, deprecated on npm); 0.18.10 is the last good one.
   'katex@<0.18.2': '0.18.10'
-  # @angular/build 22.2 pins vite 8.3.0 exactly; the fixes are in 8.3.3, same minor.
-  'vite@>=8.3.0 <8.3.3': '^8.3.3'
-  'dompurify@<3.4.17': '^3.4.17'
+  # @angular/build 22.2 pins an exact vite 8.3; the fixes are in 8.3.7, same minor.
+  'vite@>=8.3.0 <8.3.7': '~8.3.7'
+  'dompurify@<3.5.0': '^3.5.0'
+  'es-toolkit@>=1.26.0 <1.53.1': '^1.53.1'
+  # css-what, domutils and parse5 reach the SSR image through @angular/ssr > beasties.
+  'css-what@>=8.0.0 <8.1.0': '^8.1.0'
+  'domutils@>=4.0.0 <4.0.3': '^4.0.3'
+  'parse5@>=8.0.0 <8.1.1': '^8.1.1'
+  'semver@>=6.0.0 <6.3.2': '^6.3.2'
+  'semver@>=7.0.0 <7.8.6': '^7.8.6'
   'follow-redirects@>=1.16.0 <1.16.2': '^1.16.2'
   'body-parser@<1.20.9': '^1.20.9'
   'body-parser@>=2.0.0 <2.4.0': '^2.4.0'

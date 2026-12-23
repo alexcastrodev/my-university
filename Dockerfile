@@ -51,7 +51,8 @@ RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 ENV NODE_ENV=production
 # fontconfig + dejavu: without a font installed, sharp's SVG rasterizer (used by the
 # dynamic /api/og image) renders titles as blank space on Alpine.
-RUN apk add --no-cache tini fontconfig ttf-dejavu
+# The upgrade pulls in Alpine security updates the node tag does not have yet (same as the web stage).
+RUN apk upgrade --no-cache && apk add --no-cache tini fontconfig ttf-dejavu
 COPY --from=backend-build /app/node_modules ./node_modules
 COPY --from=backend-build /app/dist ./dist
 # Read by the Sentry SDK as the release (see the frontend-build stage).
@@ -68,7 +69,7 @@ WORKDIR /app
 # No npm in the runtime image either, same as the api stage.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 ENV NODE_ENV=production PORT=4000
-RUN apk add --no-cache tini
+RUN apk upgrade --no-cache && apk add --no-cache tini
 COPY --from=frontend-build /repo/app/dist/ocp-simulator ./
 EXPOSE 4000
 HEALTHCHECK --interval=5s --timeout=3s --start-period=20s --retries=3 \

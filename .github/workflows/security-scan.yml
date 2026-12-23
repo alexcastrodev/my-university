@@ -250,7 +250,8 @@ jobs:
         uses: actions/checkout@v4
 
       # Fails on a HIGH or CRITICAL finding that has a fix. Unfixed ones are not actionable by us, and the weekly
-      # run picks up a fix as soon as the base image has it. The scanner is pinned by tag, like gitleaks above.
+      # run picks up a fix as soon as the base image has it. The scanner is pinned by digest: it gets the
+      # Docker socket, and its tags were tampered with in 2026-03 (GHSA-69fq-xp46-6x23).
       - name: Build the images
         run: |
           for target in api ssr web; do
@@ -259,8 +260,12 @@ jobs:
 
       - name: Scan the images
         run: |
+          # Scan all three before failing, so one bad image does not hide the others.
+          status=0
           for target in api ssr web; do
             echo "== $target"
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 image \
-              --quiet --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "scan-$target"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP/trivy":/root/.cache/trivy \
+              aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image \
+              --quiet --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "scan-$target" || status=1
           done
+          exit $status
