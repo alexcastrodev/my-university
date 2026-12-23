@@ -84,7 +84,7 @@ warning NU1903: Package 'System.Text.Json' 8.0.4 has a known high severity vulne
 warning NU1902: Package 'Microsoft.Identity.Client' 4.54.1 has a known moderate severity vulnerability
 ```
 
-The second is transitive: only `Azure.Identity` was in the project. But a warning does not stop anything, and in a long log nobody sees it. Turn the serious ones into errors:
+The second is transitive: it came with `Azure.Identity`, and is not in the project file. But a warning does not stop anything, and in a long log nobody sees it. Turn the serious ones into errors:
 
 ```xml
 <PropertyGroup>

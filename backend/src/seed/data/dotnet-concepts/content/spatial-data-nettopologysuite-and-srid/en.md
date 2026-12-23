@@ -59,7 +59,7 @@ static Point At(double latitude, double longitude) => new(longitude, latitude) {
 | Porto, correct | 273.9 km |
 | Lisbon with the values swapped | 7,251.7 km |
 
-No error: the swapped point is a valid place, in the middle of the Indian Ocean. The database also does not protect you from impossible values. A point with longitude 200 and latitude 95 was accepted and saved as `POINT (-160 85)`. Validate at the entrance, and create points in one single method with named parameters.
+No error: the swapped point is a valid place, in Tanzania. The database also does not protect you from impossible values. A point with longitude 200 and latitude 95 was accepted and saved as `POINT (-160 85)`. Validate at the entrance, and create points in one single method with named parameters.
 
 ### Mistake 2: distance in degrees
 
@@ -122,7 +122,7 @@ A polygon is a closed ring: the last point is equal to the first. In `geography`
 
 ## Documentation Links
 
-- [R-trees: A Dynamic Index Structure for Spatial Searching, Guttman, SIGMOD 1984](http://www-db.deis.unibo.it/courses/SI-LS/papers/Gut84.pdf) (paper)
+- [R-trees: A Dynamic Index Structure for Spatial Searching, Guttman, SIGMOD 1984](https://doi.org/10.1145/602259.602266) (paper)
 - [Spatial data in EF Core, Microsoft Learn](https://learn.microsoft.com/en-us/ef/core/modeling/spatial) (doc)
 - [Spatial mapping with NetTopologySuite, Npgsql](https://www.npgsql.org/efcore/mapping/nts.html) (doc)
 - [ST_DWithin, PostGIS](https://postgis.net/docs/ST_DWithin.html) (doc)

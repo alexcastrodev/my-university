@@ -8955,7 +8955,7 @@
     "references": [
       {
         "label": "R-trees: A Dynamic Index Structure for Spatial Searching, Guttman, SIGMOD 1984",
-        "url": "http://www-db.deis.unibo.it/courses/SI-LS/papers/Gut84.pdf",
+        "url": "https://doi.org/10.1145/602259.602266",
         "type": "doc"
       },
       {

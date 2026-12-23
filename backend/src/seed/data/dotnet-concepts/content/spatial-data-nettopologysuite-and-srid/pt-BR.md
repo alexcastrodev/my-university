@@ -61,7 +61,7 @@ static Point At(double latitude, double longitude) => new(longitude, latitude) {
 | Porto, correto | 273,9 km |
 | Lisboa com os valores trocados | 7.251,7 km |
 
-Nenhum erro: o ponto trocado é um lugar válido, no meio do oceano Índico. O banco também não protege você de valores impossíveis. Um ponto com longitude 200 e latitude 95 foi aceito e gravado como `POINT (-160 85)`. Valide na entrada, e crie pontos em um método só, com parâmetros nomeados.
+Nenhum erro: o ponto trocado é um lugar válido, na Tanzânia. O banco também não protege você de valores impossíveis. Um ponto com longitude 200 e latitude 95 foi aceito e gravado como `POINT (-160 85)`. Valide na entrada, e crie pontos em um método só, com parâmetros nomeados.
 
 ### Erro 2: distância em graus
 
@@ -124,7 +124,7 @@ O `System.Text.Json` não sabe serializar bem um `Point`. Devolva um tipo seu co
 
 ## Documentation Links
 
-- [R-trees: A Dynamic Index Structure for Spatial Searching, Guttman, SIGMOD 1984](http://www-db.deis.unibo.it/courses/SI-LS/papers/Gut84.pdf) (paper)
+- [R-trees: A Dynamic Index Structure for Spatial Searching, Guttman, SIGMOD 1984](https://doi.org/10.1145/602259.602266) (paper)
 - [Spatial data in EF Core, Microsoft Learn](https://learn.microsoft.com/en-us/ef/core/modeling/spatial) (doc)
 - [Spatial mapping with NetTopologySuite, Npgsql](https://www.npgsql.org/efcore/mapping/nts.html) (doc)
 - [ST_DWithin, PostGIS](https://postgis.net/docs/ST_DWithin.html) (doc)
