@@ -1,5 +1,5 @@
 ---
-version: 1.0
+version: 1.1
 updatedAt: 2026-12-23
 title: "PostgreSQL: EXPLAIN e o planejador de consultas"
 summary: "Como ler um plano de execução, por que o PostgreSQL ignora um índice, e como uma estimativa errada de linhas levou uma consulta de 16 ms a 25 segundos."
@@ -101,6 +101,17 @@ CREATE STATISTICS customers_geo (dependencies, mcv) ON country, city FROM custom
 ANALYZE customers;
 -- estimado: 20.027   real: 20.000
 ```
+
+Há uma armadilha no padrão. `CREATE STATISTICS` sem a lista de tipos cria todos, e a lista dos pares mais comuns (`mcv`) guarda só 100. Se o seu par não está nela, a dependência também não é consultada. Com 1.000 cidades do mesmo tamanho, buscando uma cidade junto com o seu estado (500 linhas reais):
+
+| Estatística | Estimativa |
+|---|---|
+| nenhuma | 10 |
+| padrão, todos os tipos | **10** |
+| só `dependencies` | 499 |
+| padrão, com `ALTER STATISTICS ... SET STATISTICS 1000` | 503 |
+
+Depois de criar a estatística, rode o `EXPLAIN` de novo e confira se a estimativa mudou mesmo.
 
 ### Um roteiro para uma consulta lenta
 

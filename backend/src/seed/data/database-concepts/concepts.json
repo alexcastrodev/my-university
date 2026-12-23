@@ -6419,6 +6419,108 @@
     ]
   },
   {
+    "slug": "postgresql-deadlocks-and-lock-ordering",
+    "id": 147,
+    "session": "Search and Locking",
+    "category": "PostgreSQL",
+    "title": "PostgreSQL Deadlocks and Lock Ordering",
+    "topic": "Queries, Indexes & Schema",
+    "related": [
+      {
+        "label": "PostgreSQL Job Queue with SKIP LOCKED",
+        "slug": "postgresql-job-queue-with-skip-locked",
+        "feature": "database-concepts"
+      },
+      {
+        "label": "PostgreSQL MVCC, VACUUM, and Isolation Levels",
+        "slug": "postgresql-mvcc-vacuum-and-isolation-levels",
+        "feature": "database-concepts"
+      }
+    ],
+    "summary": "Why two correct transactions block each other. With 16 connections and 20 accounts, locking in the order of the request gave 49 transactions per second; by the smallest id, 27,756. And three deadlocks that surprise.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "PostgreSQL Documentation: Explicit Locking",
+        "url": "https://www.postgresql.org/docs/18/explicit-locking.html",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL Documentation: Lock Management",
+        "url": "https://www.postgresql.org/docs/18/runtime-config-locks.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "postgresql-full-text-search-and-trigrams",
+    "id": 148,
+    "session": "Search and Locking",
+    "category": "PostgreSQL",
+    "title": "PostgreSQL Full-Text Search and Trigrams",
+    "topic": "Queries, Indexes & Schema",
+    "related": [
+      {
+        "label": "PostgreSQL Index Types and When to Use Each One",
+        "slug": "postgresql-index-types-and-when-to-use-each",
+        "feature": "database-concepts"
+      },
+      {
+        "label": "Changing Large PostgreSQL Tables Without Downtime",
+        "slug": "postgresql-changing-large-tables-without-downtime",
+        "feature": "database-concepts"
+      }
+    ],
+    "summary": "From 283 ms with ILIKE to 0.04 ms with a GIN index. How to order by relevance, ignore accents, tolerate typos, and where the search of PostgreSQL becomes slow.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "PostgreSQL Documentation: Full Text Search",
+        "url": "https://www.postgresql.org/docs/18/textsearch.html",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL Documentation: pg_trgm",
+        "url": "https://www.postgresql.org/docs/18/pgtrgm.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "postgresql-vector-search-with-pgvector",
+    "id": 149,
+    "session": "Search and Locking",
+    "category": "PostgreSQL",
+    "title": "PostgreSQL Vector Search with pgvector",
+    "topic": "Queries, Indexes & Schema",
+    "related": [
+      {
+        "label": "PostgreSQL Full-Text Search and Trigrams",
+        "slug": "postgresql-full-text-search-and-trigrams",
+        "feature": "database-concepts"
+      },
+      {
+        "label": "PostgreSQL Index Types and When to Use Each One",
+        "slug": "postgresql-index-types-and-when-to-use-each",
+        "feature": "database-concepts"
+      }
+    ],
+    "summary": "Search by meaning without another database. The HNSW index is fast because it accepts mistakes: with difficult data and the default setting, it found only 23% of the right neighbors. How to measure, adjust and filter.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "pgvector",
+        "url": "https://github.com/pgvector/pgvector",
+        "type": "doc"
+      },
+      {
+        "label": "Malkov and Yashunin, \"Efficient and Robust Approximate Nearest Neighbor Search Using HNSW Graphs\", IEEE TPAMI 2018",
+        "url": "https://doi.org/10.1109/TPAMI.2018.2889473",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "postgresql-conf-initial-tuning",
     "id": 7,
     "session": "Configuration and Tuning",
