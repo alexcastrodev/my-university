@@ -2787,6 +2787,54 @@
     ]
   },
   {
+    "slug": "structured-logging-and-request-correlation",
+    "id": 130,
+    "category": "Spring Boot",
+    "title": "Structured Logging and Request Correlation in Spring Boot",
+    "topic": "Testing & Production",
+    "related": [
+      {
+        "label": "Logging in Java: SLF4J, Logback, and java.util.logging",
+        "slug": "logging-in-java",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Observability with Micrometer and OpenTelemetry",
+        "slug": "observability-with-micrometer-and-opentelemetry",
+        "feature": "spring-concepts"
+      }
+    ],
+    "summary": "One property turns the log into JSON. And three problems that appeared when running it: a log line written by the user, a job without an identifier, and a customer's name in somebody else's order.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Spring Boot: Logging",
+        "url": "https://docs.spring.io/spring-boot/reference/features/logging.html",
+        "type": "doc"
+      },
+      {
+        "label": "SLF4J manual: fluent API and key-value pairs",
+        "url": "https://www.slf4j.org/manual.html",
+        "type": "doc"
+      },
+      {
+        "label": "Logback: Mapped Diagnostic Context",
+        "url": "https://logback.qos.ch/manual/mdc.html",
+        "type": "doc"
+      },
+      {
+        "label": "OWASP Logging Cheat Sheet",
+        "url": "https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html",
+        "type": "doc"
+      },
+      {
+        "label": "W3C Trace Context",
+        "url": "https://www.w3.org/TR/trace-context/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "upgrading-to-spring-boot-4",
     "id": 109,
     "category": "Spring Boot",
