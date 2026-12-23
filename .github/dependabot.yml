@@ -11,6 +11,8 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+        # Each one alone: the PDF engine has a manual checklist (docs/pdf-reader.md), and katex has to match mermaid's.
+        exclude-patterns: [pdfjs-dist, katex]
 
   - package-ecosystem: docker
     directory: /
