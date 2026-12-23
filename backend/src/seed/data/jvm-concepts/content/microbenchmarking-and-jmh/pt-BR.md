@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 title: Armadilhas de Microbenchmarking e o JMH
 summary: Por que um microbenchmark caseiro do tipo "cronometrar um loop" costuma mentir sobre performance Java, e como o JMH (Java Microbenchmark Harness) existe especificamente para evitar essas armadilhas.
 ---
@@ -31,7 +31,16 @@ public void doTest() {
 }
 ```
 
-É bem provável que isso imprima algo próximo de zero. `l` é uma variável local que é escrita mas nunca lida, então o compilador JIT tem liberdade para concluir que o corpo inteiro do loop não tem efeito observável e eliminá-lo — o "benchmark" acaba cronometrando um loop vazio, não `fibImpl1()`. Uma correção manual (tornar `l` um field `volatile` para que a escrita seja observável) fecha esse buraco específico, mas um compilador JIT tem outros truques: dado um input constante como `fibImpl1(50)` toda vez, ele também pode fazer constant-folding de toda a computação para um único valor calculado uma vez, então mesmo um resultado tecnicamente "usado" ainda pode medir nada real.
+`l` é escrita e nunca lida, então o JIT **pode** apagar o trabalho e deixar você cronometrando um laço vazio. Se ele apaga ou não depende do que consegue provar. Medi os dois casos no Java 25:
+
+| O que está dentro do laço | Resultado jogado fora | Resultado usado |
+|---|---|---|
+| `Math.sqrt(a * a + b * b)` | **0,000 ns** | 0,7 ns |
+| `fib(25)` recursivo | 149.971 ns | 150.517 ns |
+
+A conta simples sumiu por completo. O Fibonacci recursivo, que é o exemplo do livro, **não**: o HotSpot não deduz que uma chamada recursiva não tem efeitos, então a executa do mesmo jeito.
+
+Isso é pior que uma regra que vale sempre. O mesmo benchmark pode estar certo hoje e não medir nada amanhã, depois de uma pequena mudança no método ou de uma versão nova do Java. Usar o resultado (somar e gravar em um field `volatile` no fim) fecha esse buraco. Mas há outros: com uma entrada sempre igual, o JIT pode calcular o valor uma vez e reaproveitar.
 
 ### O que o JMH faz sobre isso
 
@@ -57,7 +66,7 @@ Rodá-lo produz uma fase de warm-up, uma fase de medição e um número real de 
 
 ## Trade-offs
 
-- **Um microbenchmark que não consome seu resultado não mede nada** — isso não é uma pegadinha específica do JMH, é verdade para qualquer loop de cronometragem caseiro; `Blackhole.consume()` (ou, sem JMH, um field `volatile` lido de volta e impresso) é a correção de qualquer forma.
+- **Um microbenchmark que não consome o resultado pode não medir nada.** Isso não é específico do JMH: vale para qualquer laço cronometrado à mão. `Blackhole.consume()`, devolver o valor no método `@Benchmark` ou, sem JMH, um field `volatile`, resolvem.
 - **Microbenchmarks com threads rotineiramente medem contenção de lock do JVM, não o código sob teste** — um loop de benchmark pequeno e apertado faz seções `synchronized` virarem uma fração desproporcional do trabalho total, então adicionar threads a um microbenchmark tende a revelar contenção que praticamente nunca vai acontecer na mesma intensidade em código real de aplicação — trate resultados de microbenchmark multi-thread com bastante ceticismo.
 - **O JMH não é uma bala de prata** — ele remove as pegadinhas clássicas (eliminação de dead-code, warm-up ausente, constant folding num input fixo), mas você ainda precisa desenhar um benchmark que realmente represente a carga que te interessa — testar `fibImpl1(50)` para sempre, com o mesmo input toda vez, não diz quase nada sobre performance ao longo de uma faixa realista de inputs.
 

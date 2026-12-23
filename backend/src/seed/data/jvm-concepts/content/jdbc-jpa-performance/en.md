@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -18,28 +18,36 @@ Understand two of the most common ways database access silently costs more than 
 
 A `PreparedStatement`'s advantage over a plain `Statement` is that the database can reuse what it already knows about a statement's execution plan — but that reuse only happens if the *same* prepared statement object is reused, not recreated every call. Statement pooling happens **per connection**: if two threads pull two different connections from the pool, each connection ends up with its own separate pool of prepared statements, even for the identical SQL. That has two direct consequences: the size of the connection pool affects how often a query hits a "cold," not-yet-pooled statement on a given connection, and each pooled statement consumes heap space on its connection — a bigger connection pool means more memory tied up in cached statement metadata, which is a real cost against GC time, not just a number to maximize blindly.
 
-### JPA's lazy/eager choice, and why eager doesn't mean `JOIN`
+### JPA's lazy/eager choice, and why eager does not guarantee a `JOIN`
 
 JPA reads data three ways: `entityManager.find()`, a JPQL query, or navigating a relationship from an already-loaded entity. Relationship fields can be marked `@Basic(fetch = FetchType.LAZY)` (skip loading it until the getter is actually called — worth it for large `@Lob` columns) or `FetchType.EAGER` (load it immediately alongside the owning entity, which is already the default for `@OneToOne`/`@ManyToOne`).
 
-The part that surprises people: **eager fetching does not mean the JPA provider generates a `JOIN`.** A typical provider issues one query for the primary entity, then a *separate* query per related entity (or per related collection) it needs to eagerly load:
+The part that surprises people: `EAGER` says **when** to load, and not **how**. Whether there will be a `JOIN` depends on how you ask for the entity:
 
 ```java
 @OneToMany(mappedBy = "stock", fetch = FetchType.EAGER)
 private Collection<StockOptionPriceImpl> optionsPrices;
 ```
 
-Fetch this stock 100 times in a loop, and you get 1 query for each stock plus 1 more for its option prices — 200 queries where a single `JOIN`-based query could have done the job in one round trip. This is the classic **N+1 query problem**: N extra round trips, one per row, instead of the single query a hand-written `JOIN` would use. JPQL's `find()` and simple queries give you no control over this — the only way to force a real `JOIN` is to write it explicitly into a JPQL/Criteria query rather than relying on relationship-fetch annotations alone.
+| How the 100 stocks were read (Hibernate 7.4) | Queries |
+|---|---|
+| `find(Stock.class, id)`, one by one | 100, each one **with** a `JOIN` |
+| JPQL `from Stock` | **101**: 1 for the stocks, 1 more for each |
+| JPQL `from Stock s left join fetch s.prices` | **1** |
+
+With `find()`, Hibernate knows everything it needs before writing the SQL, and uses a `JOIN`. With JPQL, it runs the query that **you** wrote, which does not mention the prices, and only then finds out that it owes them: one more query per stock. This is the classic **N+1 query problem**. (It is common to read that `EAGER` never generates a `JOIN`. With today's Hibernate, this only holds for JPQL.)
+
+And `EAGER` cannot be turned off: every query that returns `Stock` entities pays for the prices, even when the screen only shows the symbol. So leave the relationships as `LAZY`, and ask for what you need in each query, with `join fetch` or an entity graph. See `jpa-fetching-n-plus-one-entity-graphs-and-open-in-view`.
 
 ## Trade-offs
 
 - **`FetchType.LAZY` is a hint, not a guarantee** — the JPA provider is free to load the data eagerly anyway; don't assume a lazy annotation is load-bearing without checking what the provider actually does.
 - **A too-small connection pool re-pays the "cold statement" cost constantly; a too-large one wastes heap on cached statement metadata across connections that barely get used** — this is a genuine two-sided tuning problem, not a "bigger is always safer" one.
-- **The N+1 problem is invisible in the code and only shows up in the query log or a profiler** — the entity graph traversal (`stock.getOptionsPrices()`) looks identical whether it costs one query or a hundred; catching this requires actually looking at generated SQL (or a tool like Hibernate's statistics/`SHOW_SQL`), not code review alone:
+- **The N+1 problem is invisible in the code.** The code that walks through `stock.getOptionsPrices()` looks the same whether it costs one query or a hundred. To catch it, look at the generated SQL or at the statistics of Hibernate, and not only at the code:
 
   ```java
   for (Stock s : stocks) {           // 1 query to load `stocks`
-      s.getOptionsPrices().size();    // +1 query PER stock if eagerly-but-separately fetched
+      s.getOptionsPrices().size();    // LAZY: +1 query PER stock, here
   }
   ```
 

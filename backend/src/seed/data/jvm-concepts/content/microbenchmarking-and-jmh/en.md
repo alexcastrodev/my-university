@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -29,7 +29,16 @@ public void doTest() {
 }
 ```
 
-This will very likely print something close to zero. `l` is a local variable that's written but never read, so the JIT compiler is free to conclude the entire loop body has no observable effect and delete it — the "benchmark" ends up timing an empty loop, not `fibImpl1()`. A hand-fix (making `l` a `volatile` field so the write is observable) closes this particular hole, but a JIT compiler has other tricks: given a constant input like `fibImpl1(50)` every time, it can also constant-fold the whole computation to a single value computed once, so even a technically-"used" result can still measure nothing real.
+`l` is written and never read, so the JIT is **allowed** to delete the work and leave you timing an empty loop. Whether it does so depends on what it can prove. I measured both cases on Java 25:
+
+| What is inside the loop | Result thrown away | Result used |
+|---|---|---|
+| `Math.sqrt(a * a + b * b)` | **0.000 ns** | 0.7 ns |
+| recursive `fib(25)` | 149,971 ns | 150,517 ns |
+
+The simple calculation disappeared completely. The recursive Fibonacci, which is the example of the book, did **not**: HotSpot does not work out that a recursive call has no effects, so it runs it all the same.
+
+This is worse than a rule that always holds. The same benchmark may be right today and measure nothing tomorrow, after a small change in the method or a new version of Java. Using the result (adding it up and writing it to a `volatile` field at the end) closes this hole. But there are others: with an input that is always the same, the JIT may calculate the value once and reuse it.
 
 ### What JMH does about it
 
@@ -55,7 +64,7 @@ Running it produces a warm-up phase, a measurement phase, and a real throughput 
 
 ## Trade-offs
 
-- **A microbenchmark that doesn't consume its result measures nothing** — this isn't a JMH-specific gotcha, it's true of any hand-rolled timing loop; `Blackhole.consume()` (or, without JMH, a `volatile` field read back and printed) is the fix either way.
+- **A microbenchmark that does not consume its result may measure nothing.** This is not specific to JMH: it is true of any loop timed by hand. `Blackhole.consume()`, returning the value from the `@Benchmark` method, or, without JMH, a `volatile` field, solve it.
 - **Threaded microbenchmarks routinely measure JVM lock contention, not the code under test** — a tiny, tight benchmark loop makes synchronized sections a disproportionate fraction of total work, so adding threads to a microbenchmark tends to reveal contention that will basically never happen at the same intensity in real application code — treat multi-threaded microbenchmark results with real skepticism.
 - **JMH isn't a silver bullet** — it removes the classic footguns (dead-code elimination, missing warm-up, constant folding on a fixed input), but you still have to design a benchmark that actually represents the workload you care about — testing `fibImpl1(50)` forever, with the same input every time, tells you almost nothing about performance across a realistic range of inputs.
 

@@ -326,7 +326,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "How compact strings roughly halve the heap cost of an average String, when G1 string deduplication is worth turning on, and why the compiler's own concatenation optimization usually beats a hand-rolled StringBuilder chain.",
+    "summary": "How much heap compact strings save, when deduplication is worth turning on, why + in one line does not need a StringBuilder, and why += in a loop took 136 ms against 0.05 ms.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -1107,7 +1107,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "Why prepared statements only pay off when pooled per connection, and why JPA's eager relationship fetching issues one query per related entity instead of a single JOIN — the classic N+1 query problem.",
+    "summary": "Why prepared statements only pay off when pooled per connection, and when the eager fetching of JPA becomes a JOIN or 101 queries: the classic N+1 query problem, measured on Hibernate 7.4.",
     "publishedAt": "2026-08-13",
     "references": [
       {

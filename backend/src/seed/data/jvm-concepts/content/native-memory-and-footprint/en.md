@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -38,7 +38,24 @@ Total: reserved=5947420KB, committed=620432KB
 -  GC       (reserved=199509KB,  committed=53817KB)
 ```
 
-Notice the heap alone reserved 4 GB (matching `-Xmx4g`) but only committed 268 MB — the JVM asked for room to grow, not memory it's actually using. Thread stacks are the one exception to the reserve-then-grow pattern: each of the 77 threads here got its full ~1 MB stack committed immediately at creation, not grown incrementally.
+Notice the heap alone reserved 4 GB (matching `-Xmx4g`) but only committed 268 MB: the JVM asked for room to grow, not memory it is actually using.
+
+In this output, which comes from the book, the thread stacks appear as fully committed. **This is no longer so.** The operating system only delivers a page of the stack when it is touched, and today's NMT reports that. I created 2,000 threads on Java 25: 4,018 MB reserved and **106 MB** committed, about 54 KB per thread. Deep recursion raises this number, and the stack does not shrink afterwards.
+
+### Killed with the heap at 10 MB
+
+A container with a limit of 400 MB, and a JVM with `-Xmx256m`. It seems to have room to spare. The program allocates **direct buffers**, which live outside the heap and are used by network libraries such as Netty:
+
+| Direct buffers | Heap in use | RSS |
+|---|---|---|
+| 80 MB | 10 MB | 193 MB |
+| 160 MB | 10 MB | 277 MB |
+| 240 MB | 10 MB | 357 MB |
+| soon after | | killed: exit 137, `OOMKilled=true` |
+
+There was no `OutOfMemoryError`, no heap dump and no last line in the log: it was the kernel that ended the process. The heap chart showed 10 MB until the end.
+
+In this test I raised the limit of direct buffers, with `-XX:MaxDirectMemorySize=1g`. Without this option, the limit is the same value as `-Xmx`, and the JVM itself complains, with an error that says what happened: `Cannot reserve 8388608 bytes of direct buffer memory`. So the sum to do when choosing the container limit is heap **plus** direct buffers **plus** metaspace, code and threads. A limit equal to `-Xmx` is asking to be killed.
 
 ## Trade-offs
 

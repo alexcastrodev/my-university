@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -10,7 +10,7 @@ Understand three JVM-level `String` optimizations that matter at scale: compact 
 
 - Explaining a real drop in GC pauses after a JDK upgrade without any code change (compact strings).
 - Deciding whether `-XX:+UseStringDeduplication` is worth testing on a service that holds a lot of near-duplicate strings in long-lived caches.
-- Knowing that a `+`-concatenated string in a hot loop isn't automatically a performance problem — but a naive hand-rolled `StringBuilder` chain can be *slower* than just writing `+`.
+- Knowing when `+` is fine (one expression) and when it is a real problem (accumulating in a loop).
 
 ## Deep Dive
 
@@ -29,13 +29,27 @@ Compact strings shrink each string; deduplication instead removes *redundant* st
 
 It's opt-in rather than default because it costs something to get that benefit: extra work during GC phases, an extra background thread competing for CPU, and — if an application doesn't actually have many duplicate strings — the bookkeeping itself can make memory usage *worse*, not better. Test it before flipping it on in production; expected gains are commonly cited around 10%, not a guaranteed win.
 
+In a test made to favor it, with 1 million strings and only 100 distinct values, the heap in use fell from 76 MB to 31 MB with G1. On Java 25 it also works with Parallel (30 MB) and ZGC (48 MB).
+
 ### Concatenation: the compiler already optimizes `+`
 
 ```java
 String answer = integerPart + "." + mantissa;
 ```
 
-This never actually runs one wasteful intermediate string per `+`. `javac` rewrites simple concatenation into something efficient automatically — the exact strategy has changed between JDK releases (see Trade-offs), but the point that matters day to day is the same across all of them: **hand-rolling your own `StringBuilder` chain to "help" doesn't help**. In the book's own benchmark, `prefix + strings[0]` consistently beat a manually written `new StringBuilder().append(prefix).append(strings[0]).toString()` — the compiler's own optimization already accounts for the common cases better than typing it out by hand does.
+This does not create one wasteful intermediate string per `+`. `javac` turns the **whole expression** into a single efficient operation (the strategy changed between versions, see Trade-offs), and writing your own `StringBuilder` for one line does not help in any way that you would notice. On Java 25, joining three pieces and a number took 20 ns with `+` and 14 ns with `StringBuilder`. `String.format` took 95 ns.
+
+### Where `+` is a problem: accumulating in a loop
+
+The optimization covers one expression, and not a loop. In `s += "item "`, each turn copies everything that was already there:
+
+| Turns | `s +=` | one `StringBuilder` |
+|---|---|---|
+| 1,000 | 0.06 ms | 0.005 ms |
+| 10,000 | 9.9 ms | 0.01 ms |
+| 40,000 | **136 ms** | **0.05 ms** |
+
+Four times more turns cost 14 times more. In a loop, use a single `StringBuilder` created outside it, or `String.join` and `Collectors.joining`, which already do this.
 
 ## Trade-offs
 
