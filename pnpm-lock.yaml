@@ -87,8 +87,8 @@ importers:
         specifier: ^11.13.0
         version: 11.13.0
       katex:
-        specifier: 0.19.1
-        version: 0.19.1
+        specifier: 0.18.10
+        version: 0.18.10
       marked:
         specifier: ^18.4.2
         version: 18.4.2
@@ -96,8 +96,8 @@ importers:
         specifier: ^11.17.2
         version: 11.17.2
       pdfjs-dist:
-        specifier: 6.5.438
-        version: 6.5.438
+        specifier: 6.4.299
+        version: 6.4.299
       rxjs:
         specifier: ~7.8.0
         version: 7.8.2
@@ -2785,10 +2785,6 @@ packages:
     resolution: {integrity: sha512-/B6p9eY9DX7aHBfpkHdpirDTZ5QH9xTwL9y837PWuzuv41O5jFdqNQwVQEQsimY0/iVNkwBY4+4hMfhQ7d4Dbw==}
     hasBin: true
 
-  katex@0.19.1:
-    resolution: {integrity: sha512-jG8uKntjSEcm2EpQOh0XturpPuuC9r3Sq5HLHdsFdWZT27E672SF19QEi+of0/YeOy15lDgRhKvr5614uRrEfA==}
-    hasBin: true
-
   khroma@2.1.0:
     resolution: {integrity: sha512-Ls993zuzfayK269Svk9hzpeGUKob/sIgZzyHYdjQoAdQetRKpOLj+k/QQQ/6Qi0Yz65mlROrfd+Ev+1+7dz9Kw==}
 
@@ -3118,8 +3114,8 @@ packages:
   pathe@2.0.3:
     resolution: {integrity: sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==}
 
-  pdfjs-dist@6.5.438:
-    resolution: {integrity: sha512-vg8Pw1x+AFKy4AMDvhuWl5cOYV8d698UoEANoFFhc79hqXDnZQqnOXoxw3HG907WHOg1JYOvLhP756boddFxpA==}
+  pdfjs-dist@6.4.299:
+    resolution: {integrity: sha512-AVl138zALtfaAPvADulE0PZThbYzCBS79nL4pOSL/6Sm/4AH5A21BD9VHt97OlCuzJuCpmeZtAtkinisF4Vb1g==}
     engines: {node: '>=22.13.0 || >=24'}
 
   picocolors@1.1.1:
@@ -6345,10 +6341,6 @@ snapshots:
     dependencies:
       commander: 15.0.0
 
-  katex@0.19.1:
-    dependencies:
-      commander: 15.0.0
-
   khroma@2.1.0: {}
 
   layout-base@1.0.2: {}
@@ -6699,7 +6691,7 @@ snapshots:
 
   pathe@2.0.3: {}
 
-  pdfjs-dist@6.5.438: {}
+  pdfjs-dist@6.4.299: {}
 
   picocolors@1.1.1: {}
 
