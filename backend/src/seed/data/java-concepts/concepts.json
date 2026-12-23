@@ -5648,6 +5648,49 @@
     ]
   },
   {
+    "slug": "path-traversal-reading-files-by-name",
+    "id": 129,
+    "session": "Files and Channels",
+    "title": "Path Traversal: Reading Files by Name",
+    "topic": "I/O & Networking",
+    "related": [
+      {
+        "label": "NIO.2: The Path and Files API",
+        "slug": "nio2-path-and-files-api",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Reading Untrusted XML and ZIP Files Safely",
+        "slug": "reading-untrusted-xml-and-zip-files",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Object-Level Authorization: The User Who Changes the Id",
+        "slug": "object-level-authorization-and-idor",
+        "feature": "spring-concepts"
+      }
+    ],
+    "summary": "Five versions of the same function against five attacks, and only one held. Why cleaning the ../ created the attack, why a neighboring folder passes the text startsWith, and how to not need any of this.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "CWE-22: Path Traversal",
+        "url": "https://cwe.mitre.org/data/definitions/22.html",
+        "type": "doc"
+      },
+      {
+        "label": "OWASP: Path Traversal",
+        "url": "https://owasp.org/www-community/attacks/Path_Traversal",
+        "type": "doc"
+      },
+      {
+        "label": "java.nio.file.Path, Java 25",
+        "url": "https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Path.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "io-streams-fundamentals",
     "id": 18,
     "session": "Files and Channels",

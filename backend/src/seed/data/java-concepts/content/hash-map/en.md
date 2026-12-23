@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-12
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -107,7 +107,7 @@ Plum
   p.x = 2;              // mutated after insertion
   map.get(p);            // may return null — p is now in the wrong bucket
   ```
-- **Average O(1) operations assume a reasonably distributed `hashCode()`** — a poor hash function that collides heavily degrades `get`/`put`/`remove` toward O(n) within a bucket (O(log n) since JDK 8, once a bucket treeifies past 8 entries), since every colliding key has to be checked with `equals()`.
+- **Average O(1) operations assume a reasonably distributed `hashCode()`**: a poor hash function that collides heavily degrades `get`/`put`/`remove` toward O(n) within a bucket (O(log n) since JDK 8, once a bucket treeifies past 8 entries, but only if the keys are `Comparable`: with 8,000 colliding keys, 2.6 ms with it and 278 ms without it, as measured in `hash-set`), since every colliding key has to be checked with `equals()`.
 - **`HashMap` is not synchronized and allows one `null` key** — for concurrent access, use `ConcurrentHashMap` instead (see the HTTP Sessions Under the Hood concept for it in a real server-side use).
 
 ## Lab

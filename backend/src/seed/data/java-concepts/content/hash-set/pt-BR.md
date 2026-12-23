@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-07
+version: 1.1
+updatedAt: 2026-12-23
 title: A Classe HashSet
 summary: Como o armazenamento em tabela hash do HashSet oferece add/contains/remove O(1) em média, sem garantia de ordem de iteração, e o que quebra as buscas quando os campos relevantes para o hash de um elemento mudam.
 ---
@@ -62,7 +62,17 @@ hs.add("Orange");  // hashCode spreads to bucket 2 as well — collision
 bucket 2 -> [Apple, Orange]
 ```
 
-Desde o Java 8, um bucket que continua crescendo não fica sendo uma simples lista encadeada para sempre: assim que passa de 8 elementos (`TREEIFY_THRESHOLD`), ele é convertido de uma lista encadeada para uma pequena árvore red-black, levando a busca no pior caso dentro daquele bucket de O(n) para O(log n) — e ele volta a virar lista se um resize posterior o encolher para menos de 6 elementos (`UNTREEIFY_THRESHOLD`). É isso também que o fator de carga acima está ajustando: redimensionar mais cedo mantém os buckets próximos de um elemento cada, ao custo de mais buckets alocados (a maioria vazios).
+Desde o Java 8, um bucket que continua crescendo não fica sendo uma simples lista encadeada para sempre: assim que passa de 8 elementos (`TREEIFY_THRESHOLD`), ele é convertido de uma lista encadeada para uma pequena árvore red-black, levando a busca no pior caso dentro daquele bucket de O(n) para O(log n) quando os elementos são `Comparable`, e ele volta a virar lista se um resize posterior o encolher para menos de 6 elementos (`UNTREEIFY_THRESHOLD`). É isso também que o fator de carga acima está ajustando: redimensionar mais cedo mantém os buckets próximos de um elemento cada, ao custo de mais buckets alocados (a maioria vazios).
+
+A parte do `Comparable` importa. Os elementos de um bucket podem ter todos o mesmo hash, e aí a árvore não tem como saber para que lado ir, a não ser que consiga compará-los. `String` e `Integer` podem ser comparados. A sua própria classe normalmente não, e a busca volta a olhar os elementos um por um. Medido no Java 25:
+
+| Chaves distintas, `put` e `get` de todas | 2.000 | 4.000 | 8.000 |
+|---|---|---|---|
+| record com o `hashCode` gerado | 0,1 ms | 0,1 ms | 0,4 ms |
+| `hashCode` sempre 1, e `Comparable` | 2,8 ms | 1,2 ms | 2,6 ms |
+| `hashCode` sempre 1, **sem** `Comparable` | 16 ms | 60 ms | **278 ms** |
+
+(A primeira coluna ainda inclui um pouco do aquecimento da JVM.) Na última linha, dobrar os elementos multiplica o tempo por cerca de 4. É o que acontece com uma classe cujo `hashCode` devolve uma constante, o que alguns guias recomendam para entidades JPA: inofensivo com 20 filhos, e lento com milhares.
 
 ### Veja acontecendo: add() espalhando elementos pelos buckets
 
