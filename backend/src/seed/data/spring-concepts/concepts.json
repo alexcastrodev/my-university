@@ -312,6 +312,51 @@
     ]
   },
   {
+    "slug": "bean-lifecycle-scopes-and-post-processors",
+    "id": 104,
+    "category": "Spring Boot",
+    "title": "Bean Lifecycle, Scopes, and Post-Processors",
+    "topic": "Core Spring & Boot",
+    "related": [
+      {
+        "label": "Spring AOP: Proxies, Aspects, and Self-Invocation",
+        "slug": "spring-aop-proxies-aspects-and-self-invocation"
+      },
+      {
+        "label": "Spring Boot Autoconfiguration",
+        "slug": "spring-boot-autoconfiguration"
+      },
+      {
+        "label": "Spring Application Events: @EventListener and @TransactionalEventListener",
+        "slug": "spring-application-events"
+      }
+    ],
+    "summary": "The order in which Spring creates, initializes, proxies and destroys a bean, printed by a real application, and what it explains. With the scopes: why a field in a singleton returned another user's data in 197 of 200 requests, and why an injected prototype is always the same one.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Spring Framework Reference: Customizing the Nature of a Bean",
+        "url": "https://docs.spring.io/spring-framework/reference/core/beans/factory-nature.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Framework Reference: Bean Scopes",
+        "url": "https://docs.spring.io/spring-framework/reference/core/beans/factory-scopes.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Framework Reference: Container Extension Points",
+        "url": "https://docs.spring.io/spring-framework/reference/core/beans/factory-extension.html",
+        "type": "doc"
+      },
+      {
+        "label": "Inversion of Control Containers and the Dependency Injection pattern (Martin Fowler)",
+        "url": "https://martinfowler.com/articles/injection.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "spring-aop-proxies-aspects-and-self-invocation",
     "id": 98,
     "category": "Spring Boot",
@@ -399,6 +444,56 @@
       {
         "label": "Addressing Cascading Failures (Google SRE Book)",
         "url": "https://sre.google/sre-book/addressing-cascading-failures/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "spring-boot-test-slices-testcontainers-and-service-connection",
+    "id": 106,
+    "category": "Spring Boot",
+    "title": "Spring Boot Testing: Slices, Testcontainers, and @ServiceConnection",
+    "topic": "Core Spring & Boot",
+    "related": [
+      {
+        "label": "Persisting Data with Spring Data JPA Repositories",
+        "slug": "spring-data-jpa-repositories"
+      },
+      {
+        "label": "Spring Modulith: Testing and Documentation",
+        "slug": "spring-modulith-testing-and-documentation"
+      },
+      {
+        "label": "Spring Security Testing: Mock Users and Authentication",
+        "slug": "spring-security-testing-mock-users-and-authentication"
+      }
+    ],
+    "summary": "What each kind of Spring test starts and how much it costs, why to test on the real database and not on H2, the false positive of @DataJpaTest without a flush, and the context cache, which makes the second class take 9 ms and also shares data between tests. All measured.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "An Empirical Analysis of Flaky Tests (Luo et al., FSE 2014)",
+        "url": "https://doi.org/10.1145/2635868.2635920",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Boot Reference: Testing Spring Boot Applications",
+        "url": "https://docs.spring.io/spring-boot/reference/testing/spring-boot-applications.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Boot Reference: Testcontainers",
+        "url": "https://docs.spring.io/spring-boot/reference/testing/testcontainers.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Framework Reference: Context Caching",
+        "url": "https://docs.spring.io/spring-framework/reference/testing/testcontext-framework/ctx-management/caching.html",
+        "type": "doc"
+      },
+      {
+        "label": "Testcontainers for Java: Postgres Module",
+        "url": "https://java.testcontainers.org/modules/databases/postgres/",
         "type": "doc"
       }
     ]
@@ -1042,6 +1137,61 @@
       {
         "label": "Vlad Mihalcea — The best way to use Java Records with JPA and Hibernate",
         "url": "https://vladmihalcea.com/java-records-jpa-hibernate/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "database-migrations-with-flyway-and-liquibase",
+    "id": 105,
+    "category": "Spring Boot",
+    "title": "Database Migrations with Flyway and Liquibase",
+    "topic": "Data Access",
+    "related": [
+      {
+        "label": "Persisting Data with Spring Data JPA Repositories",
+        "slug": "spring-data-jpa-repositories"
+      },
+      {
+        "label": "@Transactional: Propagation, Isolation, and Proxy Pitfalls",
+        "slug": "transactional-propagation-isolation-and-proxy-pitfalls"
+      },
+      {
+        "label": "Containerizing Spring Boot: Dockerfiles, Layered JARs & Buildpacks",
+        "slug": "spring-boot-docker-deployment"
+      }
+    ],
+    "summary": "How to version the database schema and change it while the application is in use: what each change costs on a table with 3 million rows, why a 2 ms ALTER can stop the reads, the concurrent index migration that never finished, and expand and contract in a rolling deploy.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Online, Asynchronous Schema Change in F1 (Rae et al., VLDB 2013)",
+        "url": "https://doi.org/10.14778/2536222.2536230",
+        "type": "doc"
+      },
+      {
+        "label": "Evolutionary Database Design (Pramod Sadalage and Martin Fowler)",
+        "url": "https://martinfowler.com/articles/evodb.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Boot How-to: Database Initialization",
+        "url": "https://docs.spring.io/spring-boot/how-to/data-initialization.html",
+        "type": "doc"
+      },
+      {
+        "label": "Flyway: PostgreSQL Transactional Lock Setting",
+        "url": "https://documentation.red-gate.com/fd/flyway-postgresql-transactional-lock-setting-277579114.html",
+        "type": "doc"
+      },
+      {
+        "label": "Liquibase Documentation",
+        "url": "https://docs.liquibase.com/",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL 18: Explicit Locking",
+        "url": "https://www.postgresql.org/docs/18/explicit-locking.html",
         "type": "doc"
       }
     ]
