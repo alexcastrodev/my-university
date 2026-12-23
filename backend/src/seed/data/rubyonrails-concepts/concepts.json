@@ -903,63 +903,6 @@
     ]
   },
   {
-    "slug": "testing-rails-models-requests-and-system-tests",
-    "id": 25,
-    "title": "Testing Rails: Models, Requests, and System Tests",
-    "topic": "Application Architecture",
-    "summary": "The same order tested in the model, in the request and in a real browser, in Minitest with fixtures and in RSpec with factories. What each level proves, what it costs, and the traps that slow a suite down.",
-    "publishedAt": "2026-12-23",
-    "related": [
-      {
-        "label": "Validations, Callbacks, and Concerns",
-        "slug": "validations-callbacks-and-concerns",
-        "feature": "rubyonrails-concepts"
-      },
-      {
-        "label": "N+1 Queries and Query Methods in Model Instance Methods",
-        "slug": "n-plus-one-and-query-methods-in-models",
-        "feature": "rubyonrails-concepts"
-      },
-      {
-        "label": "Hotwire: Turbo Drive, Frames, and Streams",
-        "slug": "hotwire-turbo-drive-frames-and-streams",
-        "feature": "rubyonrails-concepts"
-      }
-    ],
-    "references": [
-      {
-        "label": "Testing Rails Applications, Rails Guides",
-        "url": "https://guides.rubyonrails.org/testing.html",
-        "type": "doc"
-      },
-      {
-        "label": "rspec-rails, README",
-        "url": "https://github.com/rspec/rspec-rails",
-        "type": "doc"
-      },
-      {
-        "label": "factory_bot, README",
-        "url": "https://github.com/thoughtbot/factory_bot",
-        "type": "doc"
-      },
-      {
-        "label": "minitest-mock, README",
-        "url": "https://github.com/minitest/minitest-mock",
-        "type": "doc"
-      },
-      {
-        "label": "Test Pyramid, Martin Fowler",
-        "url": "https://martinfowler.com/bliki/TestPyramid.html",
-        "type": "doc"
-      },
-      {
-        "label": "Mocks Aren't Stubs, Martin Fowler",
-        "url": "https://martinfowler.com/articles/mocksArentStubs.html",
-        "type": "doc"
-      }
-    ]
-  },
-  {
     "slug": "multi-tenancy-patterns-in-rails",
     "id": 18,
     "title": "Multi-Tenancy Patterns in Rails",
@@ -1064,6 +1007,63 @@
       {
         "label": "Packwerk README and USAGE — Shopify/packwerk",
         "url": "https://github.com/Shopify/packwerk",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "testing-rails-models-requests-and-system-tests",
+    "id": 25,
+    "title": "Testing Rails: Models, Requests, and System Tests",
+    "topic": "Testing",
+    "summary": "The same order tested in the model, in the request and in a real browser, in Minitest with fixtures and in RSpec with factories. What each level proves, what it costs, and the traps that slow a suite down.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Validations, Callbacks, and Concerns",
+        "slug": "validations-callbacks-and-concerns",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "N+1 Queries and Query Methods in Model Instance Methods",
+        "slug": "n-plus-one-and-query-methods-in-models",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Hotwire: Turbo Drive, Frames, and Streams",
+        "slug": "hotwire-turbo-drive-frames-and-streams",
+        "feature": "rubyonrails-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Testing Rails Applications, Rails Guides",
+        "url": "https://guides.rubyonrails.org/testing.html",
+        "type": "doc"
+      },
+      {
+        "label": "rspec-rails, README",
+        "url": "https://github.com/rspec/rspec-rails",
+        "type": "doc"
+      },
+      {
+        "label": "factory_bot, README",
+        "url": "https://github.com/thoughtbot/factory_bot",
+        "type": "doc"
+      },
+      {
+        "label": "minitest-mock, README",
+        "url": "https://github.com/minitest/minitest-mock",
+        "type": "doc"
+      },
+      {
+        "label": "Test Pyramid, Martin Fowler",
+        "url": "https://martinfowler.com/bliki/TestPyramid.html",
+        "type": "doc"
+      },
+      {
+        "label": "Mocks Aren't Stubs, Martin Fowler",
+        "url": "https://martinfowler.com/articles/mocksArentStubs.html",
         "type": "doc"
       }
     ]
