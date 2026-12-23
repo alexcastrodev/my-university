@@ -2789,6 +2789,7 @@
   {
     "slug": "structured-logging-and-request-correlation",
     "id": 130,
+    "category": "Spring Boot",
     "title": "Structured Logging and Request Correlation in Spring Boot",
     "topic": "Testing & Production",
     "related": [
