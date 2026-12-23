@@ -2018,6 +2018,130 @@
     ]
   },
   {
+    "slug": "kafka-consumer-groups-offsets-and-rebalancing",
+    "id": 126,
+    "category": "Spring Boot",
+    "title": "Kafka Consumer Groups: Offsets and Rebalancing",
+    "topic": "Messaging",
+    "related": [
+      {
+        "label": "Messaging with Kafka: KafkaTemplate and @KafkaListener",
+        "slug": "spring-kafka-messaging",
+        "feature": "spring-concepts"
+      },
+      {
+        "label": "Message Brokers: Queues vs. Log-Based Streaming",
+        "slug": "message-brokers-queues-vs-logs",
+        "feature": "system-design"
+      },
+      {
+        "label": "Designing a Distributed Message Queue",
+        "slug": "distributed-message-queue-design",
+        "feature": "system-design"
+      }
+    ],
+    "summary": "200 messages were handled 1,098 times and the lag was still 200. What a group shares, when to commit the offset, and who stops reading when a new instance joins.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Kreps, Narkhede and Rao: Kafka, a Distributed Messaging System for Log Processing (NetDB 2011)",
+        "url": "https://www.microsoft.com/en-us/research/wp-content/uploads/2017/09/Kafka.pdf",
+        "type": "doc"
+      },
+      {
+        "label": "Apache Kafka Documentation",
+        "url": "https://kafka.apache.org/documentation/",
+        "type": "doc"
+      },
+      {
+        "label": "KIP-848: The Next Generation of the Consumer Rebalance Protocol",
+        "url": "https://cwiki.apache.org/confluence/display/KAFKA/KIP-848%3A+The+Next+Generation+of+the+Consumer+Rebalance+Protocol",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "kafka-retries-dead-letters-and-ordering",
+    "id": 127,
+    "category": "Spring Boot",
+    "title": "Errors in the Kafka Consumer: Retries, Dead Letters and Order",
+    "topic": "Messaging",
+    "related": [
+      {
+        "label": "Kafka Consumer Groups: Offsets and Rebalancing",
+        "slug": "kafka-consumer-groups-offsets-and-rebalancing",
+        "feature": "spring-concepts"
+      },
+      {
+        "label": "Idempotent Endpoints in Spring",
+        "slug": "idempotent-endpoints-in-spring",
+        "feature": "spring-concepts"
+      }
+    ],
+    "summary": "By default, a message with an error held the partition for 5 seconds and was then discarded. And one that could not be deserialized generated 239,503 errors in about 15 seconds. How to choose between waiting, setting aside and losing the order.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Spring for Apache Kafka: Handling Exceptions",
+        "url": "https://docs.spring.io/spring-kafka/reference/kafka/annotation-error-handling.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring for Apache Kafka: Non-Blocking Retries",
+        "url": "https://docs.spring.io/spring-kafka/reference/retrytopic.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring for Apache Kafka: Serialization and Deserialization",
+        "url": "https://docs.spring.io/spring-kafka/reference/kafka/serdes.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "kafka-transactions-and-exactly-once",
+    "id": 128,
+    "category": "Spring Boot",
+    "title": "Kafka Transactions and \"Exactly Once\"",
+    "topic": "Messaging",
+    "related": [
+      {
+        "label": "Errors in the Kafka Consumer: Retries, Dead Letters and Order",
+        "slug": "kafka-retries-dead-letters-and-ordering",
+        "feature": "spring-concepts"
+      },
+      {
+        "label": "The Transactional Outbox Pattern",
+        "slug": "outbox-pattern",
+        "feature": "system-design"
+      },
+      {
+        "label": "Idempotent Endpoints in Spring",
+        "slug": "idempotent-endpoints-in-spring",
+        "feature": "spring-concepts"
+      }
+    ],
+    "summary": "The listener sent 3 times and only 1 message became visible. What the Kafka transaction guarantees, why it does not include your database, and the consumer that stood still for 15 seconds because of someone else's transaction.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "KIP-98: Exactly Once Delivery and Transactional Messaging",
+        "url": "https://cwiki.apache.org/confluence/display/KAFKA/KIP-98+-+Exactly+Once+Delivery+and+Transactional+Messaging",
+        "type": "doc"
+      },
+      {
+        "label": "Spring for Apache Kafka: Exactly Once Semantics",
+        "url": "https://docs.spring.io/spring-kafka/reference/kafka/exactly-once.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring for Apache Kafka: Transactions",
+        "url": "https://docs.spring.io/spring-kafka/reference/kafka/transactions.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "spring-application-events",
     "id": 94,
     "category": "Spring Boot",

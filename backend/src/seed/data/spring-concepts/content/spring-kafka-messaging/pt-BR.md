@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-23
 title: "Mensageria com Kafka: KafkaTemplate e @KafkaListener"
 summary: Como o Spring for Apache Kafka envolve o cliente Kafka puro em um KafkaTemplate autoconfigurado e em @KafkaListener, e por que o modelo do Kafka, baseado em log, reprocessável e ordenado por partição, se comporta de forma diferente do consumo de filas JMS e AMQP.
 ---
@@ -77,11 +77,11 @@ spring:
       default-topic: tacocloud.orders.topic
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
     consumer:
       group-id: tacocloud-kitchen
       auto-offset-reset: earliest
-      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
       properties:
         spring.json.trusted.packages: tacos
 ```
@@ -118,8 +118,9 @@ public NewTopic ordersTopic() {
 
 Seis partições e um fator de replicação de 3 — a contagem de partições é o
 teto de quantos consumidores num grupo podem trabalhar em paralelo, então
-vale a pena superprovisionar de antemão (aumentar depois é fácil, diminuir
-não é).
+vale a pena superprovisionar de antemão (diminuir depois não é
+possível, e aumentar muda a partição das chaves que já existem, o que quebra a
+ordem de cada uma por um tempo).
 
 ### Enviando com `KafkaTemplate`
 
@@ -208,9 +209,9 @@ SendResult<String, Order> result =
 Note o segundo argumento em ambos: a **chave**. Kafka roteia por
 `hash(key) % partitions`, então passar `order.getId()` garante que todo
 evento de um pedido caia na mesma partição e portanto seja consumido em
-ordem. Enviar sem chave e os registros são espalhados entre partições em
-round-robin, o que maximiza throughput e destrói qualquer ordenação por
-entidade. A chave é o único parâmetro "opcional" que quase nunca é opcional
+ordem. Sem chave, o produtor enche um lote por partição antes de passar
+para outra, o que maximiza throughput e destrói qualquer ordenação por
+entidade (veja `kafka-consumer-groups-offsets-and-rebalancing`). A chave é o único parâmetro "opcional" que quase nunca é opcional
 na prática.
 
 ### Recebendo com `@KafkaListener`
@@ -321,7 +322,7 @@ que esgota suas tentativas cai num tópico de dead-letter:
 ```java
 @RetryableTopic(
     attempts = "4",
-    backoff = @Backoff(delay = 1000, multiplier = 2.0),
+    backOff = @BackOff(delay = 1000, multiplier = 2.0),
     dltTopicSuffix = "-dlt")
 @KafkaListener(topics = "tacocloud.orders.topic")
 public void handle(Order order) {
@@ -393,7 +394,10 @@ flowchart LR
 > Framework 7 / Boot 4) acompanha o kafka-clients 4.1 e adiciona
 > `@ShareKafkaListener` para o novo modo de share-consumer "fila" do Kafka —
 > o Kafka recuperando a semântica ponto-a-ponto com a qual este conceito o
-> contrasta. O modelo de programação central `KafkaTemplate.send()` /
+> contrasta. O mesmo 4.0 trocou o `@Backoff` do Spring Retry por um
+> `@BackOff` próprio (atributo `backOff`) e marcou `JsonSerializer` e
+> `JsonDeserializer` como obsoletos em favor de `JacksonJsonSerializer` e
+> `JacksonJsonDeserializer`, já usados aqui. O modelo de programação central `KafkaTemplate.send()` /
 > `@KafkaListener` que o livro ensina está, no mais, intacto sete anos
 > depois.
 
@@ -431,7 +435,7 @@ flowchart LR
   por uma chave de negócio, e esquecer a chave é um bug que só aparece sob
   concorrência:
   ```java
-  kafkaTemplate.send(TOPIC, order);                  // round-robin: events for one
+  kafkaTemplate.send(TOPIC, order);                  // no key: events for one
                                                      // order can land on 3 partitions
   kafkaTemplate.send(TOPIC, order.getId(), order);   // same key → same partition → ordered
   ```
