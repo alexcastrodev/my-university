@@ -108,7 +108,7 @@ services:
     restart: "no"
 
   console-test:
-    image: node:24-alpine
+    image: node:26-alpine
     working_dir: /workspace
     volumes:
       - ./backend:/workspace
@@ -127,7 +127,7 @@ services:
       - S3_FORCE_PATH_STYLE=true
       - S3_ACCESS_KEY=${S3_ACCESS_KEY:-localdev}
       - S3_SECRET_KEY=${S3_SECRET_KEY:-localdev-secret}
-    command: sh -c "corepack enable && corepack prepare pnpm@11.3.0 --activate && pnpm install --frozen-lockfile && pnpm spec"
+    command: sh -c "npm install -g pnpm@11.3.0 && pnpm install --frozen-lockfile && pnpm spec"
     depends_on:
       seaweedfs-init:
         condition: service_completed_successfully
