@@ -943,6 +943,137 @@
     ]
   },
   {
+    "slug": "api-versioning-in-spring-mvc",
+    "id": 110,
+    "category": "Spring Boot",
+    "title": "API Versioning in Spring MVC",
+    "topic": "Spring MVC & Web",
+    "related": [
+      {
+        "label": "Writing RESTful Controllers with Spring MVC",
+        "slug": "spring-boot-rest-controllers"
+      },
+      {
+        "label": "OpenAPI Generator: Contract-First Code Generation with the Maven Plugin",
+        "slug": "openapi-generator-contract-first-code-generation-with-maven"
+      },
+      {
+        "label": "HTTP Service Clients with @ImportHttpServices",
+        "slug": "http-service-clients-with-import-http-services"
+      }
+    ],
+    "summary": "The version as part of the mapping, in Spring Framework 7. With the two configurations that surprise: without a default version even unversioned endpoints answer 400, and with required=false an old client gets the newest version. And how to announce the end of a version with Deprecation and Sunset.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Web API Growing Pains: Loosely Coupled yet Strongly Tied (Espinha, Zaidman and Gross, Journal of Systems and Software, 2015)",
+        "url": "https://doi.org/10.1016/j.jss.2014.10.014",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Framework Reference: API Versioning",
+        "url": "https://docs.spring.io/spring-framework/reference/web/webmvc-versioning.html",
+        "type": "doc"
+      },
+      {
+        "label": "RFC 9745: The Deprecation HTTP Response Header Field",
+        "url": "https://www.rfc-editor.org/rfc/rfc9745",
+        "type": "doc"
+      },
+      {
+        "label": "RFC 8594: The Sunset HTTP Header Field",
+        "url": "https://www.rfc-editor.org/rfc/rfc8594",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "http-service-clients-with-import-http-services",
+    "id": 111,
+    "category": "Spring Boot",
+    "title": "HTTP Service Clients with @ImportHttpServices",
+    "topic": "Spring MVC & Web",
+    "related": [
+      {
+        "label": "Consuming REST Services: RestTemplate & Traverson",
+        "slug": "spring-resttemplate-and-traverson"
+      },
+      {
+        "label": "Resilience: @Retryable, @ConcurrencyLimit, and Circuit Breakers",
+        "slug": "resilience-retryable-concurrency-limit-and-circuit-breakers"
+      },
+      {
+        "label": "Idempotency in Distributed Systems",
+        "slug": "idempotency",
+        "feature": "system-design"
+      }
+    ],
+    "summary": "An interface, an annotation and the address in the properties: the HTTP client of Spring Framework 7. With what the convenience hides, measured: there is no read timeout by default, a missing address only fails at the first call, and a timeout does not tell you whether the other side did the work.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "A Note on Distributed Computing (Waldo, Wyant, Wollrath and Kendall, 1994)",
+        "url": "https://doi.org/10.1007/3-540-62852-5_6",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Framework Reference: REST Clients",
+        "url": "https://docs.spring.io/spring-framework/reference/integration/rest-clients.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Boot Reference: Calling REST Services",
+        "url": "https://docs.spring.io/spring-boot/reference/io/rest-client.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "outbound-http-and-ssrf-mitigation",
+    "id": 112,
+    "category": "Spring Boot",
+    "title": "Outbound HTTP and SSRF Mitigation",
+    "topic": "Spring MVC & Web",
+    "related": [
+      {
+        "label": "HTTP Service Clients with @ImportHttpServices",
+        "slug": "http-service-clients-with-import-http-services"
+      },
+      {
+        "label": "Writing RESTful Controllers with Spring MVC",
+        "slug": "spring-boot-rest-controllers"
+      },
+      {
+        "label": "Virtual Threads and Graceful Shutdown in Spring Boot",
+        "slug": "virtual-threads-and-graceful-shutdown-in-spring-boot"
+      }
+    ],
+    "summary": "When the server fetches a URL chosen by the user, checking the text of the URL is not enough. Five ways around the check, reproduced (IP as a number, IPv6, DNS, redirection, DNS rebinding), and Spring Boot's InetAddressFilter, which checks the address at connection time.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Uses and Abuses of Server-Side Requests (Pellegrino, Catakoglu, Balzarotti and Rossow, RAID 2016)",
+        "url": "https://doi.org/10.1007/978-3-319-45719-2_18",
+        "type": "doc"
+      },
+      {
+        "label": "Protecting Browsers from DNS Rebinding Attacks (Jackson et al., ACM CCS 2007)",
+        "url": "https://crypto.stanford.edu/dns/dns-rebinding.pdf",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Boot Reference: InetAddress Filtering and SSRF Protection",
+        "url": "https://docs.spring.io/spring-boot/reference/io/rest-client.html",
+        "type": "doc"
+      },
+      {
+        "label": "OWASP: SSRF Prevention Cheat Sheet",
+        "url": "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "spring-jdbc-persistence-with-jdbctemplate",
     "id": 13,
     "category": "Spring Boot",
