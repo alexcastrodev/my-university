@@ -524,6 +524,48 @@
     ]
   },
   {
+    "slug": "metamorphic-testing",
+    "id": 33,
+    "session": "Writing Good Unit Tests",
+    "category": "Java",
+    "title": "Metamorphic Testing",
+    "summary": "How to test code whose right answer you do not know: compare two results instead of checking one. Five relations for a search, three planted bugs, and which relation found each one.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Chen and others, \"Metamorphic Testing: A Review of Challenges and Opportunities\", ACM Computing Surveys 2018",
+        "url": "https://doi.org/10.1145/3143561",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "fuzzing-java-with-jazzer",
+    "id": 34,
+    "session": "Writing Good Unit Tests",
+    "category": "Java",
+    "title": "Fuzzing Java with Jazzer",
+    "summary": "In 10 seconds, 3 million random inputs did not get past the header. Jazzer found the bug in less than 2 seconds, because it observes what each input executes. And the failure becomes a test.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Jazzer",
+        "url": "https://github.com/CodeIntelligenceTesting/jazzer",
+        "type": "doc"
+      },
+      {
+        "label": "Miller, Fredriksen and So, \"An empirical study of the reliability of UNIX utilities\", CACM 1990",
+        "url": "https://doi.org/10.1145/96267.96279",
+        "type": "doc"
+      },
+      {
+        "label": "The Fuzzing Book",
+        "url": "https://www.fuzzingbook.org/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "test-doubles-stubs-and-mocking",
     "id": 5,
     "session": "Test Doubles and Mocking",
