@@ -1,5 +1,9 @@
 # The database: who can log in, and as what
 
+> Since 2026-12-23 production is on the Raspberry Pi (`.ci/pi/compose.yml`), with the same two roles, on a network of its
+> own that no other stack shares. The passwords are `DB_PASSWORD` and `DB_ADMIN_PASSWORD` in `~/university/.env` there. What
+> follows describes pizito, the old host, kept as a way back.
+
 The Postgres of production (stack `university-db`, `.ci/stack-db.yml`) is on `proxy_net`, the network every
 other stack of the host shares. Anything that can run code in one of those containers can open a connection to it, so
 who may log in is decided by Postgres, not by the network.

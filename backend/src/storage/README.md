@@ -55,6 +55,9 @@ stops the app with `Missing storage config: ...` naming every missing one.
 
 ## Production
 
+Since 2026-12-23 production is on the Raspberry Pi, where SeaweedFS is part of `.ci/pi/compose.yml` and serves only this
+application. What follows describes pizito, the old host, kept as a way back.
+
 SeaweedFS is not part of this repository's stack. It is the shared `bucket` stack on the `pizito` host,
 reachable from the API over `proxy_net` as `bucket_seaweedfs:8333`. Buckets are private; access is by identity
 in `/mnt/ssd/@docker/seaweedfs/s3.json` on the host, and each identity is limited to its own buckets. Other

@@ -1,8 +1,8 @@
 name: ARM images
 
-# Builds the three images for ARM on GitHub and keeps them in ghcr.io, for the move to the Raspberry Pi: it
-# cannot build them itself (the Angular build peaks at 4.4 GB and the Pi has 3.7). Nothing here deploys;
-# production still comes from deploy.yml. A pull request that touches the build only checks that it works.
+# Builds the three images for ARM on GitHub and keeps them in ghcr.io. This is the deploy: the Raspberry Pi that runs
+# production looks for new images every 5 minutes (.ci/pi/update.sh). It cannot build them itself (the Angular build
+# peaks at 4.4 GB and the Pi has 3.7). A pull request that touches the build only checks that it works.
 on:
   push:
     branches:
@@ -44,7 +44,7 @@ jobs:
 
       - name: Build images
         run: |
-          # web carries the previous image's lazy chunks over, for tabs still on that build (see deploy.yml).
+          # web carries the previous image's lazy chunks over, for tabs still on that build (see the Dockerfile).
           previous_web=no-previous-web
           if docker pull "$REGISTRY/university-web:latest"; then
             previous_web="$REGISTRY/university-web:latest"
@@ -66,3 +66,20 @@ jobs:
             docker push "$REGISTRY/university-$target:$GITHUB_SHA"
             docker push "$REGISTRY/university-$target:latest"
           done
+
+      # Tells Sentry about the release, which is what makes "resolved in next release" and regression detection work.
+      # The Pi puts it on within 5 minutes. A Sentry outage or a missing token must not fail the run.
+      - name: Register release in Sentry
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          api=https://us.sentry.io/api/0/organizations/kutz/releases
+          now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          curl -fsS -H "Authorization: Bearer $SENTRY_AUTH_TOKEN" -H 'Content-Type: application/json' \
+            -d "{\"version\":\"$GITHUB_SHA\",\"projects\":[\"university-api\",\"university-web\"],\"dateReleased\":\"$now\"}" \
+            "$api/"
+          curl -fsS -H "Authorization: Bearer $SENTRY_AUTH_TOKEN" -H 'Content-Type: application/json' \
+            -d '{"environment":"production"}' \
+            "$api/$GITHUB_SHA/deploys/"
