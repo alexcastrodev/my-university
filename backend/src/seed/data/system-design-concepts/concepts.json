@@ -458,6 +458,59 @@
     ]
   },
   {
+    "slug": "queueing-theory-for-backend-developers",
+    "id": 85,
+    "session": "Performance, Reliability and Scale Basics",
+    "title": "Queueing Theory for Backend Developers",
+    "topic": "Distributed Systems Fundamentals",
+    "summary": "Little's law, the utilization curve and the cost of variability, with simulated numbers: why 95% of capacity is 10 times slower than 50%, why one shared queue beats four, and how a load test can hide a 2-second pause.",
+    "publishedAt": "2026-12-23",
+    "difficulty": "Intermediate",
+    "readingTime": 8,
+    "tags": [
+      "Performance",
+      "Capacity",
+      "Distributed Systems"
+    ],
+    "prerequisites": [
+      {
+        "label": "Describing Performance: Latency, Response Time, and Percentiles",
+        "slug": "describing-performance-latency-and-percentiles"
+      }
+    ],
+    "related": [
+      {
+        "label": "Load Balancing Strategies",
+        "slug": "load-balancing-strategies"
+      },
+      {
+        "label": "Back-of-the-Envelope Capacity Estimation",
+        "slug": "back-of-envelope-capacity-estimation"
+      },
+      {
+        "label": "Metastable Failures and Load Shedding",
+        "slug": "metastable-failures-and-load-shedding"
+      }
+    ],
+    "references": [
+      {
+        "label": "A Proof for the Queuing Formula: L = λW (John D. C. Little, Operations Research, 1961)",
+        "url": "https://doi.org/10.1287/opre.9.3.383",
+        "type": "paper"
+      },
+      {
+        "label": "The Tail at Scale (Dean and Barroso, Communications of the ACM, 2013)",
+        "url": "https://doi.org/10.1145/2408776.2408794",
+        "type": "paper"
+      },
+      {
+        "label": "wrk2: a constant throughput load generator",
+        "url": "https://github.com/giltene/wrk2",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "reliability-and-fault-tolerance",
     "id": 46,
     "session": "Performance, Reliability and Scale Basics",
@@ -878,6 +931,65 @@
     ]
   },
   {
+    "slug": "checking-designs-with-tla-plus",
+    "id": 86,
+    "session": "Failures, Time and Agreement",
+    "title": "Checking Designs with TLA+",
+    "topic": "Distributed Systems Fundamentals",
+    "summary": "Describe a design and let a program try every possible order of events. A lock with expiration is modeled in 20 lines, the checker finds the sequence that overwrites newer data in under a second, and then confirms the fix.",
+    "publishedAt": "2026-12-23",
+    "difficulty": "Advanced",
+    "readingTime": 8,
+    "tags": [
+      "Distributed Systems",
+      "Formal Methods",
+      "Concurrency",
+      "Correctness"
+    ],
+    "prerequisites": [
+      {
+        "label": "The Trouble with Distributed Systems: Partial Failures, Clocks, and Pauses",
+        "slug": "distributed-systems-partial-failures"
+      }
+    ],
+    "related": [
+      {
+        "label": "Application-Level Locks for External-I/O Critical Sections",
+        "slug": "application-level-locks-for-external-io-critical-sections"
+      },
+      {
+        "label": "Consensus and Coordination Services",
+        "slug": "consensus-and-coordination-services"
+      },
+      {
+        "label": "Linearizability",
+        "slug": "linearizability"
+      }
+    ],
+    "references": [
+      {
+        "label": "How Amazon Web Services Uses Formal Methods (Newcombe et al., Communications of the ACM, 2015)",
+        "url": "https://doi.org/10.1145/2699417",
+        "type": "paper"
+      },
+      {
+        "label": "The TLA+ Home Page (Leslie Lamport)",
+        "url": "https://lamport.azurewebsites.net/tla/tla.html",
+        "type": "doc"
+      },
+      {
+        "label": "Learn TLA+ (Hillel Wayne)",
+        "url": "https://learntla.com/",
+        "type": "book"
+      },
+      {
+        "label": "TLA+ tools: repository and downloads",
+        "url": "https://github.com/tlaplus/tlaplus",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "application-level-locks-for-external-io-critical-sections",
     "id": 67,
     "session": "Transactions and Coordination Patterns",
@@ -1204,6 +1316,74 @@
         "label": "Google SRE Book — Chapter 22, \"Addressing Cascading Failures\"",
         "url": "https://sre.google/sre-book/addressing-cascading-failures/",
         "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "metastable-failures-and-load-shedding",
+    "id": 84,
+    "session": "Resilience, Observability, Delivery and Security",
+    "title": "Metastable Failures and Load Shedding",
+    "topic": "Resilience & Operability",
+    "summary": "Why a service stays down after the cause is gone, shown in a simulation: retries keep it busy with requests nobody awaits anymore. What prevents it (a short queue, deadlines, retry budgets), and what really works to get out of it.",
+    "publishedAt": "2026-12-23",
+    "difficulty": "Advanced",
+    "readingTime": 9,
+    "tags": [
+      "Resilience",
+      "Distributed Systems",
+      "Reliability",
+      "Performance"
+    ],
+    "prerequisites": [
+      {
+        "label": "Retries, Backoff, and Hedged Requests",
+        "slug": "retries-backoff-and-hedged-requests"
+      }
+    ],
+    "related": [
+      {
+        "label": "Circuit Breakers and Bulkheads",
+        "slug": "circuit-breakers-and-bulkheads"
+      },
+      {
+        "label": "Rate Limiting",
+        "slug": "rate-limiting"
+      },
+      {
+        "label": "Queueing Theory for Backend Developers",
+        "slug": "queueing-theory-for-backend-developers"
+      },
+      {
+        "label": "SLIs, SLOs, and Error Budgets",
+        "slug": "slos-slis-and-error-budgets"
+      }
+    ],
+    "references": [
+      {
+        "label": "Metastable Failures in Distributed Systems (Bronson, Aghayev, Charapko and Zhu, HotOS 2021)",
+        "url": "https://doi.org/10.1145/3458336.3465286",
+        "type": "paper"
+      },
+      {
+        "label": "Metastable Failures in the Wild (Huang et al., OSDI 2022)",
+        "url": "https://www.usenix.org/conference/osdi22/presentation/huang-lexiang",
+        "type": "paper"
+      },
+      {
+        "label": "Overload Control for Scaling WeChat Microservices (Zhou et al., SoCC 2018)",
+        "url": "https://doi.org/10.1145/3267809.3267823",
+        "type": "paper"
+      },
+      {
+        "label": "Amazon Builders' Library: Using load shedding to avoid overload",
+        "url": "https://aws.amazon.com/builders-library/using-load-shedding-to-avoid-overload/",
+        "type": "engineering"
+      },
+      {
+        "label": "Google SRE Book: Handling Overload",
+        "url": "https://sre.google/sre-book/handling-overload/",
+        "type": "book"
       }
     ]
   },
@@ -1835,6 +2015,59 @@
     ]
   },
   {
+    "slug": "hyperloglog-and-count-min-sketch",
+    "id": 87,
+    "session": "Data Storage and Modeling",
+    "title": "HyperLogLog and Count-Min Sketch",
+    "topic": "Data Storage & Modeling",
+    "summary": "Counting one million different items in 16 KB instead of 80 MB, and finding the most frequent ones without a counter for each. How the two structures work, the error measured in each, and when an exact count is better.",
+    "publishedAt": "2026-12-23",
+    "difficulty": "Advanced",
+    "readingTime": 8,
+    "tags": [
+      "Data Structures",
+      "Analytics",
+      "Streaming",
+      "Probabilistic"
+    ],
+    "prerequisites": [],
+    "related": [
+      {
+        "label": "Redis vs. Memcached: Choosing an In-Memory Cache",
+        "slug": "redis-vs-memcached"
+      },
+      {
+        "label": "Stream Processing: Time and Windows",
+        "slug": "stream-processing-time-and-windows"
+      },
+      {
+        "label": "Designing Ad Click Event Aggregation",
+        "slug": "ad-click-event-aggregation"
+      },
+      {
+        "label": "Rate Limiting",
+        "slug": "rate-limiting"
+      }
+    ],
+    "references": [
+      {
+        "label": "HyperLogLog: the analysis of a near-optimal cardinality estimation algorithm (Flajolet, Fusy, Gandouet and Meunier, AofA 2007)",
+        "url": "https://algo.inria.fr/flajolet/Publications/FlFuGaMe07.pdf",
+        "type": "paper"
+      },
+      {
+        "label": "An improved data stream summary: the count-min sketch and its applications (Cormode and Muthukrishnan, Journal of Algorithms)",
+        "url": "https://doi.org/10.1016/j.jalgor.2003.12.001",
+        "type": "paper"
+      },
+      {
+        "label": "Redis: Probabilistic data types",
+        "url": "https://redis.io/docs/latest/develop/data-types/probabilistic/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "data-encoding-formats-and-schema-evolution",
     "id": 54,
     "session": "Data Storage and Modeling",
@@ -2112,6 +2345,55 @@
         "label": "Ink and Switch — \"Local-First Software: You Own Your Data, in Spite of the Cloud\"",
         "url": "https://www.inkandswitch.com/local-first/",
         "type": "engineering"
+      }
+    ]
+  },
+  {
+    "slug": "crdts-counters-and-sets-that-merge",
+    "id": 88,
+    "session": "Replication, Partitioning and Hashing",
+    "title": "CRDTs: Counters and Sets That Merge",
+    "topic": "Replication & Consistency",
+    "summary": "Replicas that accept writes without talking to each other and still reach the same state. A counter and a set built in a few lines and tested in 2,000 random rounds, plus the two things they do not give: business rules and free deletion.",
+    "publishedAt": "2026-12-23",
+    "difficulty": "Advanced",
+    "readingTime": 8,
+    "tags": [
+      "Replication",
+      "Consistency",
+      "Offline",
+      "Distributed Systems"
+    ],
+    "prerequisites": [
+      {
+        "label": "Multi-Leader and Leaderless Replication",
+        "slug": "multi-leader-and-leaderless-replication"
+      }
+    ],
+    "related": [
+      {
+        "label": "CAP Theorem",
+        "slug": "cap-theorem"
+      },
+      {
+        "label": "Logical Clocks and Ordered ID Generation",
+        "slug": "logical-clocks-and-ordered-ids"
+      },
+      {
+        "label": "Designing a File Storage and Sync Service",
+        "slug": "designing-a-file-storage-and-sync-service"
+      }
+    ],
+    "references": [
+      {
+        "label": "Conflict-Free Replicated Data Types (Shapiro, Preguiça, Baquero and Zawirski, SSS 2011)",
+        "url": "https://doi.org/10.1007/978-3-642-24550-3_29",
+        "type": "paper"
+      },
+      {
+        "label": "CRDT.tech: papers, implementations and resources",
+        "url": "https://crdt.tech/",
+        "type": "doc"
       }
     ]
   },
