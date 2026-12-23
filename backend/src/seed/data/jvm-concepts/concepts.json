@@ -531,6 +531,11 @@
         "label": "JEP 439: Generational ZGC",
         "url": "https://openjdk.org/jeps/439",
         "type": "doc"
+      },
+      {
+        "label": "JEP 523: Make G1 the Default Garbage Collector in All Environments",
+        "url": "https://openjdk.org/jeps/523",
+        "type": "doc"
       }
     ]
   },

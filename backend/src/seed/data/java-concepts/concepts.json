@@ -1542,6 +1542,16 @@
         "label": "JEP 444: Virtual Threads",
         "url": "https://openjdk.org/jeps/444",
         "type": "doc"
+      },
+      {
+        "label": "JEP 533: Structured Concurrency (Seventh Preview)",
+        "url": "https://openjdk.org/jeps/533",
+        "type": "doc"
+      },
+      {
+        "label": "JEP 543: Structured Concurrency",
+        "url": "https://openjdk.org/jeps/543",
+        "type": "doc"
       }
     ]
   },
@@ -2035,7 +2045,7 @@
     "publishedAt": "2026-08-02",
     "references": [
       {
-        "label": "JEP 401: Value Classes and Objects (Preview)",
+        "label": "JEP 401: Value Objects (Preview)",
         "url": "https://openjdk.org/jeps/401",
         "type": "doc"
       },
@@ -4095,6 +4105,11 @@
         "label": "JEP 338: Vector API (Incubator)",
         "url": "https://openjdk.org/jeps/338",
         "type": "doc"
+      },
+      {
+        "label": "JEP 548: Vector API (Thirteenth Incubator)",
+        "url": "https://openjdk.org/jeps/548",
+        "type": "doc"
       }
     ]
   },
@@ -4903,6 +4918,11 @@
       {
         "label": "HttpResponse.BodyHandlers — Java SE 25 API",
         "url": "https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/java/net/http/HttpResponse.BodyHandlers.html",
+        "type": "doc"
+      },
+      {
+        "label": "JEP 517: HTTP/3 for the HTTP Client API",
+        "url": "https://openjdk.org/jeps/517",
         "type": "doc"
       }
     ]

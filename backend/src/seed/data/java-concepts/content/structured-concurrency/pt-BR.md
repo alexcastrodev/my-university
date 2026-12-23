@@ -1,12 +1,12 @@
 ---
-version: 1.0
-updatedAt: 2026-08-18
+version: 1.1
+updatedAt: 2026-12-23
 title: "Concorrência Estruturada: StructuredTaskScope"
 summary: "StructuredTaskScope (ainda preview no Java 25, JEP 505) transforma um fan-out de subtarefas concorrentes em um bloco try-with-resources que é dono do tempo de vida delas — nenhuma tarefa pode sobreviver ao seu escopo, as tarefas irmãs são canceladas automaticamente em caso de falha, e a operação inteira aparece aninhada em um thread dump em vez de como um pool plano de Futures."
 ---
 ## Objective
 
-Concorrência estruturada diz que se uma tarefa se divide em subtarefas concorrentes, todas elas voltam para o mesmo lugar — o bloco que as iniciou. `StructuredTaskScope` (JEP 505, **ainda uma feature preview no Java 25**, sua *quinta* iteração de preview, com uma sexta já planejada para o JDK 26) transforma isso em um formato de nível de linguagem em vez de uma convenção: um scope é um bloco `try`-with-resources que é dono de toda tarefa iniciada dentro dele, e a chave de fechamento não é executada até que toda subtarefa tenha terminado ou sido cancelada. Compare isso com o padrão não estruturado que todo desenvolvedor Java já conhece — `executor.submit()` te entrega um `Future` que você pode retornar, guardar em um campo, ou simplesmente esquecer, e a tarefa por trás dele continua rodando muito depois que o método que a criou já retornou. Com um scope não existe essa saída: "disparar e esquecer" é estruturalmente impossível, tarefas irmãs são canceladas automaticamente quando uma delas falha, e o relacionamento pai/filho aparece como aninhamento real em um thread dump em vez de um pool plano de threads anônimas.
+Concorrência estruturada diz que se uma tarefa se divide em subtarefas concorrentes, todas elas voltam para o mesmo lugar — o bloco que as iniciou. `StructuredTaskScope` (JEP 505, **ainda uma feature preview no Java 25**, sua *quinta* iteração de preview; a *sétima*, no JDK 27, mudou a API de novo, e a JEP 543 a torna definitiva no JDK 28) transforma isso em um formato de nível de linguagem em vez de uma convenção: um scope é um bloco `try`-with-resources que é dono de toda tarefa iniciada dentro dele, e a chave de fechamento não é executada até que toda subtarefa tenha terminado ou sido cancelada. Compare isso com o padrão não estruturado que todo desenvolvedor Java já conhece — `executor.submit()` te entrega um `Future` que você pode retornar, guardar em um campo, ou simplesmente esquecer, e a tarefa por trás dele continua rodando muito depois que o método que a criou já retornou. Com um scope não existe essa saída: "disparar e esquecer" é estruturalmente impossível, tarefas irmãs são canceladas automaticamente quando uma delas falha, e o relacionamento pai/filho aparece como aninhamento real em um thread dump em vez de um pool plano de threads anônimas.
 
 ## Use Cases
 
@@ -180,6 +180,32 @@ error: StructuredTaskScope is a preview API and is disabled by default.
   (use --enable-preview to enable preview APIs)
 ```
 
+### O que muda do JDK 25 para o JDK 27
+
+O código deste concept é para o JDK 25. O JDK 27 (JEP 533) mudou a API de novo, e a JEP 543 a finaliza no JDK 28 "without further change" (sem mais mudanças). Então a forma do JDK 27 é a que fica:
+
+| | JDK 25 | JDK 27 |
+|---|---|---|
+| `join()` quando uma subtarefa falha | `StructuredTaskScope.FailedException`, não verificada | `ExecutionException`, **verificada** |
+| `join()` com `allSuccessfulOrThrow()` | `Stream<Subtask<T>>` | `List<T>` |
+| a primeira que terminar | `anySuccessfulResultOrThrow()` | `anySuccessfulOrThrow()` |
+| esperar todas, sem falhar | `Joiner.awaitAll()` | removido (use `allUntil(s -> false)`) |
+| parâmetros de tipo | `StructuredTaskScope<T, R>` | `StructuredTaskScope<T, R, R_X>` |
+
+Na prática, os resultados chegam prontos para usar, sem `Subtask::get`, e o compilador exige que você trate a falha. Para lançar uma exceção sua, os joiners aceitam uma função:
+
+```java
+// JDK 27, preview
+try (var scope = StructuredTaskScope.open(
+        Joiner.<String, ProfileException>allSuccessfulOrThrow(ProfileException::new))) {
+    scope.fork(() -> loadUser(id));
+    scope.fork(() -> loadPlan(id));
+    List<String> parts = scope.join();   // lança ProfileException
+}
+```
+
+Se você está começando agora e não pode esperar o JDK 28 (março de 2027), escreva para o JDK 27.
+
 ## Trade-offs
 
 - **Ainda é preview no Java 25, e a API genuinamente mudou de formato cinco vezes** — código escrito contra um preview anterior não compila no Java 25. A antiga subclasse `ShutdownOnFailure` e os construtores públicos se foram, substituídos por fábricas estáticas e `Joiner`; trate qualquer tutorial pré-25 como errado, não meramente desatualizado.
@@ -256,3 +282,5 @@ Um teste em particular, `loadProfileCancelsSlowSiblingOnFailure`, só passa se a
 - [StructuredTaskScope — Java SE 25 API docs (preview)](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/StructuredTaskScope.html) — doc
 - [JEP 506: Scoped Values](https://openjdk.org/jeps/506) — doc
 - [JEP 444: Virtual Threads](https://openjdk.org/jeps/444) — doc
+- [JEP 533: Structured Concurrency (Seventh Preview)](https://openjdk.org/jeps/533) - doc
+- [JEP 543: Structured Concurrency](https://openjdk.org/jeps/543) - doc

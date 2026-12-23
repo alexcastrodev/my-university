@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-29
+version: 1.1
+updatedAt: 2026-12-23
 title: O Panorama do Spring Framework
 summary: Como o Spring Framework core, Spring Boot, Spring Data, Spring Security, Spring Batch/Integration e Spring Cloud se encaixam como um único ecossistema, e como esse panorama mudou desde 2019 (namespace Jakarta EE, imagens nativas com GraalVM, os subprojetos atuais do Spring Cloud).
 ---
@@ -92,6 +92,7 @@ O livro (5ª edição, 2019) mira o Spring 5.0/Spring Boot 2.0, Java 8, e o name
 - O Spring Boot 3 adicionou suporte de primeira classe à compilação **GraalVM native image** via processamento ahead-of-time (AOT), e substituiu o antigo modelo de métricas apenas do Actuator pelo **Micrometer Observation** (métricas + tracing distribuído sob uma única abstração) — nenhum dos dois existia na edição de 2019.
 - O Spring Cloud continua sendo o toolkit padrão para preocupações de microsserviços no Spring, embora quais subprojetos são considerados atuais tenha mudado: componentes da Netflix OSS (Hystrix, Ribbon) referenciados em material mais antigo estão agora em modo de manutenção, superados por Resilience4j e Spring Cloud LoadBalancer.
 - O ecossistema ganhou um membro inteiramente novo: o **Spring AI**, endereçando integração com LLMs e vector stores — uma categoria de preocupação que não existia quando o capítulo do panorama do livro foi escrito.
+- O **Spring Boot 4** (novembro de 2025, sobre o Spring Framework 7) dividiu a autoconfiguração em módulos menores e passou para o Jackson 3. A linha atual é o **Boot 4.2 com o Framework 7.1**, de novembro de 2026, em que o `RestTemplate` está marcado para remoção em favor do `RestClient` (veja `upgrading-to-spring-boot-4`).
 
 A *forma* do panorama descrito pelo livro — um core, uma camada de bootstrap opinativa, e projetos especializados para preocupações de dados/segurança/batch/cloud — permanece inalterada; as versões concretas, os namespaces, e quais subprojetos são considerados atuais avançaram, como esperado para qualquer inventário de um ecossistema vivo.
 

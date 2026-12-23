@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-29
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -90,6 +90,7 @@ The book (5th edition, 2019) targets Spring 5.0/Spring Boot 2.0, Java 8, and the
 - Spring Boot 3 added first-class support for **GraalVM native image** compilation via ahead-of-time (AOT) processing, and replaced the older Actuator-only metrics model with **Micrometer Observation** (metrics + distributed tracing under one abstraction) — neither existed in the 2019 edition.
 - Spring Cloud remains the standard toolkit for microservice concerns on Spring, though which sub-projects are considered current has shifted: Netflix OSS components (Hystrix, Ribbon) referenced in older material are now in maintenance mode, superseded by Resilience4j and Spring Cloud LoadBalancer.
 - The ecosystem has grown a new member entirely: **Spring AI**, addressing integration with LLMs and vector stores — a category of concern that didn't exist when the book's landscape chapter was written.
+- **Spring Boot 4** (November 2025, on Spring Framework 7) split the auto-configuration into smaller modules and moved to Jackson 3. The current line is **Boot 4.2 with Framework 7.1**, from November 2026, in which `RestTemplate` is marked for removal in favor of `RestClient` (see `upgrading-to-spring-boot-4`).
 
 The *shape* of the landscape described by the book — one core, one opinionated bootstrap layer, and specialized projects for data/security/batch/cloud concerns — is unchanged; the concrete versions, namespaces, and which sub-projects are considered current have moved on, as expected for any inventory of a live ecosystem.
 

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-02
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -72,6 +72,41 @@ HttpResponse.BodyHandlers.ofInputStream();      // response.body() is an InputSt
 
 The `BodyHandler` passed to `send()`/`sendAsync()` determines `HttpResponse<T>`'s type parameter — pick `ofFile()` for a large download so bytes stream to disk instead of buffering the whole response in memory, `ofString()` for a typical JSON API response.
 
+### HTTP/3, since JDK 26
+
+HTTP/3 runs over QUIC, on UDP, and avoids that one lost packet stops all the requests of the connection. The client has supported it since JDK 26 (JEP 517), and **it is not the default**: you ask for it.
+
+```java
+HttpClient client = HttpClient.newBuilder()
+    .version(HttpClient.Version.HTTP_3)
+    .build();
+```
+
+Four requests in a row to a server that offers the three versions, on JDK 27:
+
+```
+request 1: HTTP_2
+request 2: HTTP_3
+request 3: HTTP_3
+request 4: HTTP_3
+```
+
+The first one uses HTTP/2 because the client still does not know whether the server has HTTP/3. It learns from the `Alt-Svc` header of the response. An option on the request changes how it finds out:
+
+```java
+HttpRequest request = HttpRequest.newBuilder(uri)
+    .setOption(HttpOption.H3_DISCOVERY, Http3DiscoveryMode.ANY)
+    .build();
+```
+
+| Mode | First request | On a server without HTTP/3 |
+|---|---|---|
+| `ALT_SVC` | HTTP/2 | HTTP/2 |
+| `ANY` | HTTP/3 | HTTP/2, in 13 ms with the UDP port closed and 127 ms with the packets silently dropped |
+| `HTTP_3_URI_ONLY` | HTTP/3 | `HttpConnectTimeoutException`, after the whole connection limit |
+
+`HTTP_3_URI_ONLY` is only for a server that you know to be ready. Many corporate networks block UDP, so keep a mode that can go back to HTTP/2, and check `response.version()` to know what was really used.
+
 ## Trade-offs
 
 - **`HttpURLConnection` still exists and still works** — `HttpClient` doesn't replace it at the language level, it's simply the API official documentation and most current tutorials point to for new code, thanks to the builder ergonomics and native async support neither of which `HttpURLConnection` ever had.
@@ -123,3 +158,4 @@ The tests start a real local HTTP server with `com.sun.net.httpserver.HttpServer
 - [HttpClient — Java SE 25 API (java.net.http)](https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/java/net/http/HttpClient.html) — doc
 - [HttpRequest — Java SE 25 API](https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/java/net/http/HttpRequest.html) — doc
 - [HttpResponse.BodyHandlers — Java SE 25 API](https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/java/net/http/HttpResponse.BodyHandlers.html) — doc
+- [JEP 517: HTTP/3 for the HTTP Client API](https://openjdk.org/jeps/517) - doc

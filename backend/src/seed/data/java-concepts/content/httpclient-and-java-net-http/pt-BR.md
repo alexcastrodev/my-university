@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-02
+version: 1.1
+updatedAt: 2026-12-23
 title: "HttpClient: A API Moderna do java.net.http"
 summary: Como o padrão builder do HttpClient substituiu a API de baixo nível e pouco prática do HttpURLConnection — send() síncrono vs. sendAsync() assíncrono retornando um CompletableFuture — e como o BodyHandlers decide em que formato o corpo da resposta chega.
 ---
@@ -74,6 +74,41 @@ HttpResponse.BodyHandlers.ofInputStream();      // response.body() is an InputSt
 
 O `BodyHandler` passado para `send()`/`sendAsync()` determina o parâmetro de tipo de `HttpResponse<T>` — escolha `ofFile()` para um download grande, de modo que os bytes sejam gravados em disco em stream em vez de bufferizar a resposta inteira em memória, e `ofString()` para uma resposta típica de API JSON.
 
+### HTTP/3, desde o JDK 26
+
+O HTTP/3 roda sobre QUIC, em UDP, e evita que um pacote perdido pare todas as requisições da conexão. O client o suporta desde o JDK 26 (JEP 517), e **ele não é o padrão**: você pede.
+
+```java
+HttpClient client = HttpClient.newBuilder()
+    .version(HttpClient.Version.HTTP_3)
+    .build();
+```
+
+Quatro requisições seguidas a um servidor que oferece as três versões, no JDK 27:
+
+```
+requisição 1: HTTP_2
+requisição 2: HTTP_3
+requisição 3: HTTP_3
+requisição 4: HTTP_3
+```
+
+A primeira usa HTTP/2 porque o client ainda não sabe se o servidor tem HTTP/3. Ele aprende pelo cabeçalho `Alt-Svc` da resposta. Uma opção na requisição muda a forma de descobrir:
+
+```java
+HttpRequest request = HttpRequest.newBuilder(uri)
+    .setOption(HttpOption.H3_DISCOVERY, Http3DiscoveryMode.ANY)
+    .build();
+```
+
+| Modo | Primeira requisição | Em um servidor sem HTTP/3 |
+|---|---|---|
+| `ALT_SVC` | HTTP/2 | HTTP/2 |
+| `ANY` | HTTP/3 | HTTP/2, em 13 ms com a porta UDP fechada e 127 ms com os pacotes descartados em silêncio |
+| `HTTP_3_URI_ONLY` | HTTP/3 | `HttpConnectTimeoutException`, depois de todo o limite de conexão |
+
+`HTTP_3_URI_ONLY` serve só para um servidor que você sabe que está pronto. Muitas redes corporativas bloqueiam UDP, então mantenha um modo que possa voltar ao HTTP/2, e confira `response.version()` para saber o que foi usado de verdade.
+
 ## Trade-offs
 
 - **`HttpURLConnection` ainda existe e ainda funciona** — o `HttpClient` não o substitui em nível de linguagem, ele é simplesmente a API para a qual a documentação oficial e a maioria dos tutoriais atuais apontam em código novo, graças à ergonomia dos builders e ao suporte assíncrono nativo que o `HttpURLConnection` nunca teve.
@@ -125,3 +160,4 @@ Os testes sobem um servidor HTTP local de verdade com `com.sun.net.httpserver.Ht
 - [HttpClient — Java SE 25 API (java.net.http)](https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/java/net/http/HttpClient.html) — doc
 - [HttpRequest — Java SE 25 API](https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/java/net/http/HttpRequest.html) — doc
 - [HttpResponse.BodyHandlers — Java SE 25 API](https://docs.oracle.com/en/java/javase/25/docs/api/java.net.http/java/net/http/HttpResponse.BodyHandlers.html) — doc
+- [JEP 517: HTTP/3 for the HTTP Client API](https://openjdk.org/jeps/517) - doc

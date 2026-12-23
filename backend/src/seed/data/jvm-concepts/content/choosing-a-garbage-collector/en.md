@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -23,10 +23,10 @@ Every collector also has to deal with heap fragmentation: freeing an object's me
 ### The lineup: what the JVM actually offers
 
 ```
-Serial       — single-threaded, stop-the-world. Default on a 1-CPU machine/container.
+Serial       — single-threaded, stop-the-world. Default on small machines/containers up to JDK 26.
 Parallel     — multi-threaded stop-the-world, optimized for throughput (was "Throughput" collector).
 G1           — regional heap, incremental/mostly-concurrent, aims for a target max pause time.
-                Default collector on multi-CPU machines since JDK 9.
+                Default on larger machines since JDK 9, and in every environment since JDK 27.
 ZGC          — concurrent, region-based, sub-millisecond pauses regardless of heap size.
                 Generational since JDK 21 (JEP 439) — young/old like the others, not the flat
                 single-generation design it launched with.
@@ -46,6 +46,21 @@ G1:          501s elapsed, 97s paused for GC
 
 The lesson isn't "Serial is best" — it's *why* G1 loses here: G1's background threads (concurrent marking, refinement) need spare CPU cycles to run alongside the application. On a single core, those threads compete directly with the actual work instead of running on genuinely idle cores, costing roughly 49 of G1's 501 seconds. The same G1 that wins decisively on a multi-core web server (better 99th-percentile latency by avoiding full GCs) can lose to the dead-simple Serial collector on a CPU-starved single-core batch job. The generalizable rule: **a "better" collector's background work has to come from somewhere** — on constrained hardware, that somewhere is your application's own CPU time.
 
+### Since JDK 27, G1 is the default everywhere
+
+Up to JDK 26, the JVM looked at the machine before choosing, and a small container received Serial without anyone asking for it. JEP 523 removed that choice. The same command, `java -XX:+PrintFlagsFinal -version`, in containers with different limits:
+
+| Limits | JDK 25 | JDK 27 |
+|---|---|---|
+| 1 CPU, 1 GB | Serial | **G1** |
+| 1 CPU, 4 GB | Serial | **G1** |
+| 4 CPUs, 1 GB | Serial | **G1** |
+| 4 CPUs, 4 GB | G1 | G1 |
+
+The third row surprises many people: even with 4 CPUs, little memory was enough to select Serial. A Kubernetes pod with a memory limit of 1 GB is in that situation, and changes collector when it moves to JDK 27.
+
+In a short test with 1 CPU and 1 GB (6 million small allocations, three runs each), the time was similar, 579 to 802 ms with G1 and 598 to 650 ms with Serial, and the process with G1 used about 8% more memory (389 against 361 MB on average). That is not a verdict: measure with your application, and if you prefer the previous behavior, say so with `-XX:+UseSerialGC`. Declaring the collector also protects you from the next change of default.
+
 ## Trade-offs
 
 - **G1's concurrent background threads need spare CPU, or they steal it from the application** — the exact mechanism behind the batch-job numbers above; a collector with more background work isn't free just because it doesn't stop the world as often.
@@ -58,3 +73,4 @@ The lesson isn't "Serial is best" — it's *why* G1 loses here: G1's background 
 - [HotSpot Virtual Machine Garbage Collection Tuning Guide — Java SE 25](https://docs.oracle.com/en/java/javase/25/gctuning/introduction-garbage-collection-tuning.html) — doc
 - [JEP 439: Generational ZGC](https://openjdk.org/jeps/439) — doc
 - [Shenandoah GC — OpenJDK Wiki](https://wiki.openjdk.org/display/shenandoah/Main) — doc
+- [JEP 523: Make G1 the Default Garbage Collector in All Environments](https://openjdk.org/jeps/523) - doc

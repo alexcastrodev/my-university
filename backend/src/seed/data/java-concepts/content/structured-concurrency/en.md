@@ -1,10 +1,10 @@
 ---
-version: 1.0
-updatedAt: 2026-08-18
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
-Structured concurrency says that if a task splits into concurrent subtasks, they all come back to the same place — the block that started them. `StructuredTaskScope` (JEP 505, **still a preview feature in Java 25**, its *fifth* preview iteration, with a sixth already planned for JDK 26) makes that a language-level shape rather than a convention: a scope is a `try`-with-resources block that owns every task forked inside it, and the closing brace does not run until every subtask has finished or been cancelled. Compare that with the unstructured pattern every Java developer already knows — `executor.submit()` hands you a `Future` that you can return, store in a field, or simply forget about, and the task behind it keeps running long after the method that created it returned. With a scope there is no such escape hatch: "fire and forget" is structurally impossible, sibling tasks are cancelled automatically when one of them fails, and the parent/child relationship shows up as real nesting in a thread dump instead of a flat pool of anonymous threads.
+Structured concurrency says that if a task splits into concurrent subtasks, they all come back to the same place — the block that started them. `StructuredTaskScope` (JEP 505, **still a preview feature in Java 25**, its *fifth* preview iteration; the *seventh*, in JDK 27, changed the API again, and JEP 543 makes it final in JDK 28) makes that a language-level shape rather than a convention: a scope is a `try`-with-resources block that owns every task forked inside it, and the closing brace does not run until every subtask has finished or been cancelled. Compare that with the unstructured pattern every Java developer already knows — `executor.submit()` hands you a `Future` that you can return, store in a field, or simply forget about, and the task behind it keeps running long after the method that created it returned. With a scope there is no such escape hatch: "fire and forget" is structurally impossible, sibling tasks are cancelled automatically when one of them fails, and the parent/child relationship shows up as real nesting in a thread dump instead of a flat pool of anonymous threads.
 
 ## Use Cases
 
@@ -178,6 +178,32 @@ error: StructuredTaskScope is a preview API and is disabled by default.
   (use --enable-preview to enable preview APIs)
 ```
 
+### What changes from JDK 25 to JDK 27
+
+The code in this concept is for JDK 25. JDK 27 (JEP 533) changed the API again, and JEP 543 finalizes it in JDK 28 "without further change". So the shape of JDK 27 is the one that stays:
+
+| | JDK 25 | JDK 27 |
+|---|---|---|
+| `join()` when a subtask fails | `StructuredTaskScope.FailedException`, unchecked | `ExecutionException`, **checked** |
+| `join()` with `allSuccessfulOrThrow()` | `Stream<Subtask<T>>` | `List<T>` |
+| first to finish | `anySuccessfulResultOrThrow()` | `anySuccessfulOrThrow()` |
+| wait for all, without failing | `Joiner.awaitAll()` | removed (use `allUntil(s -> false)`) |
+| type parameters | `StructuredTaskScope<T, R>` | `StructuredTaskScope<T, R, R_X>` |
+
+In practice, the results arrive ready to use, without `Subtask::get`, and the compiler requires you to handle the failure. To throw an exception of your own, the joiners accept a function:
+
+```java
+// JDK 27, preview
+try (var scope = StructuredTaskScope.open(
+        Joiner.<String, ProfileException>allSuccessfulOrThrow(ProfileException::new))) {
+    scope.fork(() -> loadUser(id));
+    scope.fork(() -> loadPlan(id));
+    List<String> parts = scope.join();   // throws ProfileException
+}
+```
+
+If you are starting now and cannot wait for JDK 28 (March 2027), write for JDK 27.
+
 ## Trade-offs
 
 - **It is still preview in Java 25, and the API has genuinely changed shape five times** — code written against an earlier preview does not compile against Java 25. The old `ShutdownOnFailure` subclass and public constructors are gone, replaced by static factories and `Joiner`; treat any pre-25 tutorial as wrong, not merely dated.
@@ -254,3 +280,5 @@ One test in particular, `loadProfileCancelsSlowSiblingOnFailure`, only passes if
 - [StructuredTaskScope — Java SE 25 API docs (preview)](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/StructuredTaskScope.html) — doc
 - [JEP 506: Scoped Values](https://openjdk.org/jeps/506) — doc
 - [JEP 444: Virtual Threads](https://openjdk.org/jeps/444) — doc
+- [JEP 533: Structured Concurrency (Seventh Preview)](https://openjdk.org/jeps/533) - doc
+- [JEP 543: Structured Concurrency](https://openjdk.org/jeps/543) - doc
