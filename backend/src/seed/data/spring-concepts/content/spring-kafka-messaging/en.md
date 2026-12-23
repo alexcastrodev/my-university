@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -68,11 +68,11 @@ spring:
       default-topic: tacocloud.orders.topic
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
     consumer:
       group-id: tacocloud-kitchen
       auto-offset-reset: earliest
-      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
       properties:
         spring.json.trusted.packages: tacos
 ```
@@ -109,7 +109,8 @@ public NewTopic ordersTopic() {
 
 Six partitions and a replication factor of 3 — the partition count is the cap
 on how many consumers in one group can work in parallel, so it's worth
-over-provisioning up front (raising it later is easy, lowering it isn't).
+over-provisioning up front (lowering it later is not possible, and raising it changes the partition of the
+existing keys, which breaks the order of each one for a while).
 
 ### Sending with `KafkaTemplate`
 
@@ -197,8 +198,9 @@ SendResult<String, Order> result =
 Note the second argument in both: the **key**. Kafka routes by
 `hash(key) % partitions`, so passing `order.getId()` guarantees every event for
 one order lands in the same partition and is therefore consumed in order. Send
-with no key and records are spread across partitions round-robin, which
-maximizes throughput and destroys any per-entity ordering. The key is the one
+with no key and the producer fills one batch per partition before moving on to
+another, which maximizes throughput and destroys any per-entity ordering (see
+`kafka-consumer-groups-offsets-and-rebalancing`). The key is the one
 "optional" parameter that is almost never optional in practice.
 
 ### Receiving with `@KafkaListener`
@@ -305,7 +307,7 @@ and a record that exhausts its attempts lands in a dead-letter topic:
 ```java
 @RetryableTopic(
     attempts = "4",
-    backoff = @Backoff(delay = 1000, multiplier = 2.0),
+    backOff = @BackOff(delay = 1000, multiplier = 2.0),
     dltTopicSuffix = "-dlt")
 @KafkaListener(topics = "tacocloud.orders.topic")
 public void handle(Order order) {
@@ -374,6 +376,9 @@ flowchart LR
 > (November 2025, Spring Framework 7 / Boot 4) tracks kafka-clients 4.1 and adds
 > `@ShareKafkaListener` for Kafka's new share-consumer "queue" mode — Kafka
 > growing back the point-to-point semantics this concept contrasts it with.
+> The same 4.0 replaced Spring Retry's `@Backoff` with its own `@BackOff`
+> (attribute `backOff`) and deprecated `JsonSerializer`/`JsonDeserializer` in
+> favor of `JacksonJsonSerializer`/`JacksonJsonDeserializer`, already used here.
 > The core `KafkaTemplate.send()` / `@KafkaListener` programming model the book
 > teaches is otherwise intact seven years on.
 
@@ -408,7 +413,7 @@ flowchart LR
   order. Getting the guarantee you probably want means routing by a business
   key, and forgetting the key is a bug that only shows up under concurrency:
   ```java
-  kafkaTemplate.send(TOPIC, order);                  // round-robin: events for one
+  kafkaTemplate.send(TOPIC, order);                  // no key: events for one
                                                      // order can land on 3 partitions
   kafkaTemplate.send(TOPIC, order.getId(), order);   // same key → same partition → ordered
   ```
