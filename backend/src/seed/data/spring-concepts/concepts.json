@@ -2157,6 +2157,172 @@
     ]
   },
   {
+    "slug": "virtual-threads-and-graceful-shutdown-in-spring-boot",
+    "id": 107,
+    "category": "Spring Boot",
+    "title": "Virtual Threads and Graceful Shutdown in Spring Boot",
+    "topic": "Testing & Production",
+    "related": [
+      {
+        "label": "Resilience: @Retryable, @ConcurrencyLimit, and Circuit Breakers",
+        "slug": "resilience-retryable-concurrency-limit-and-circuit-breakers"
+      },
+      {
+        "label": "Containerizing Spring Boot: Dockerfiles, Layered JARs & Buildpacks",
+        "slug": "spring-boot-docker-deployment"
+      },
+      {
+        "label": "JPA Fetching: N+1, Entity Graphs, and Open-in-View",
+        "slug": "jpa-fetching-n-plus-one-entity-graphs-and-open-in-view"
+      }
+    ],
+    "summary": "Where virtual threads help and where they change nothing, with numbers: 2,000 waiting requests from 2.1 s to about 0.7 s, and no gain when the limit is the database pool. And the shutdown: the request in progress that finishes, and the @Async task that vanishes without a warning.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Why Events Are a Bad Idea for High-concurrency Servers (von Behren, Condit and Brewer, HotOS 2003)",
+        "url": "https://www.usenix.org/conference/hotos-ix/why-events-are-bad-idea-high-concurrency-servers",
+        "type": "doc"
+      },
+      {
+        "label": "A Proof for the Queuing Formula: L = λW (John Little, Operations Research, 1961)",
+        "url": "https://doi.org/10.1287/opre.9.3.383",
+        "type": "doc"
+      },
+      {
+        "label": "JEP 444: Virtual Threads",
+        "url": "https://openjdk.org/jeps/444",
+        "type": "doc"
+      },
+      {
+        "label": "JEP 491: Synchronize Virtual Threads without Pinning",
+        "url": "https://openjdk.org/jeps/491",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Boot Reference: Graceful Shutdown",
+        "url": "https://docs.spring.io/spring-boot/reference/web/graceful-shutdown.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Boot Reference: Task Execution and Scheduling",
+        "url": "https://docs.spring.io/spring-boot/reference/features/task-execution-and-scheduling.html",
+        "type": "doc"
+      },
+      {
+        "label": "Kubernetes: Pod Lifecycle",
+        "url": "https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "observability-with-micrometer-and-opentelemetry",
+    "id": 108,
+    "category": "Spring Boot",
+    "title": "Observability with Micrometer and OpenTelemetry",
+    "topic": "Testing & Production",
+    "related": [
+      {
+        "label": "Spring Boot Actuator: Built-in Endpoints",
+        "slug": "spring-boot-actuator-endpoints"
+      },
+      {
+        "label": "Spring AOP: Proxies, Aspects, and Self-Invocation",
+        "slug": "spring-aop-proxies-aspects-and-self-invocation"
+      },
+      {
+        "label": "Distributed Tracing and Observability",
+        "slug": "distributed-tracing-and-observability",
+        "feature": "system-design"
+      }
+    ],
+    "summary": "Metrics, traces and logs linked by the same identifier in Spring Boot 4, and three places where the trace breaks silently: a RestClient created by hand, another thread, and @Observed without an aspect. With what an average hides and the tag that created 10,000 series.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Dapper, a Large-Scale Distributed Systems Tracing Infrastructure (Sigelman et al., Google, 2010)",
+        "url": "https://research.google/pubs/dapper-a-large-scale-distributed-systems-tracing-infrastructure/",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Boot Reference: Observability",
+        "url": "https://docs.spring.io/spring-boot/reference/actuator/observability.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Boot Reference: Tracing",
+        "url": "https://docs.spring.io/spring-boot/reference/actuator/tracing.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Boot Reference: Metrics",
+        "url": "https://docs.spring.io/spring-boot/reference/actuator/metrics.html",
+        "type": "doc"
+      },
+      {
+        "label": "Micrometer: Observation",
+        "url": "https://docs.micrometer.io/micrometer/reference/observation.html",
+        "type": "doc"
+      },
+      {
+        "label": "Prometheus: Metric and Label Naming",
+        "url": "https://prometheus.io/docs/practices/naming/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "upgrading-to-spring-boot-4",
+    "id": 109,
+    "category": "Spring Boot",
+    "title": "Upgrading to Spring Boot 4",
+    "topic": "Testing & Production",
+    "related": [
+      {
+        "label": "Spring Boot Autoconfiguration",
+        "slug": "spring-boot-autoconfiguration"
+      },
+      {
+        "label": "Spring Boot Testing: Slices, Testcontainers, and @ServiceConnection",
+        "slug": "spring-boot-test-slices-testcontainers-and-service-connection"
+      },
+      {
+        "label": "Database Migrations with Flyway and Liquibase",
+        "slug": "database-migrations-with-flyway-and-liquibase"
+      }
+    ],
+    "summary": "An application taken from Spring Boot 3.5 to 4.2, with everything that broke. Compile errors are the easy part. The danger is what changes without an error: Flyway that stops running, the enum that goes from PAID to paid in the JSON, and the missing field that becomes a 400. And a safe order in four steps.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Do Developers Update Their Library Dependencies? (Kula et al., Empirical Software Engineering, 2017)",
+        "url": "https://arxiv.org/abs/1709.04621",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Boot 4.0 Migration Guide",
+        "url": "https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Framework 7.0 Release Notes",
+        "url": "https://github.com/spring-projects/spring-framework/wiki/Spring-Framework-7.0-Release-Notes",
+        "type": "doc"
+      },
+      {
+        "label": "Jackson: Migrating to Jackson 3",
+        "url": "https://github.com/FasterXML/jackson/blob/main/jackson3/MIGRATING_TO_JACKSON_3.md",
+        "type": "doc"
+      },
+      {
+        "label": "OpenRewrite: Spring Boot 4 Recipes",
+        "url": "https://docs.openrewrite.org/recipes/java/spring/boot4",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "spring-security-authentication-architecture",
     "id": 2,
     "session": "Authentication Architecture",
