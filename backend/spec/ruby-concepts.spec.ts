@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { get, json, login, put } from './helpers';
+import concepts from '../src/seed/data/ruby-concepts/concepts.json';
 
 describe('GET /ruby-concepts', () => {
   it('returns a list of concept summaries', async () => {
@@ -24,11 +25,9 @@ describe('GET /ruby-concepts', () => {
     expect(concept.sections).toBeUndefined();
   });
 
-  it('is ordered by id, highest first', async () => {
+  it('keeps the study order of concepts.json', async () => {
     const body = await json<any[]>(await get('/ruby-concepts'));
-    const ids = body.map((c) => c.id);
-    const sorted = [...ids].sort((a, b) => b - a);
-    expect(ids).toEqual(sorted);
+    expect(body.map((c) => c.slug)).toEqual(concepts.map((c) => c.slug));
   });
 });
 

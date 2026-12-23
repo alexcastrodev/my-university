@@ -112,6 +112,8 @@ services:
     working_dir: /workspace
     volumes:
       - ./backend:/workspace
+      # content-links.spec.ts compares the content with the app's curriculum registry, at ../app.
+      - ./app:/app:ro
       # Keeps the container's Linux node_modules off the host: without it, `pnpm install` in here
       # overwrites ./backend/node_modules with binaries the host cannot run.
       - /workspace/node_modules

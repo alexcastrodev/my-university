@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { get, json, login, put } from './helpers';
+import concepts from '../src/seed/data/database-concepts/concepts.json';
 
 describe('GET /database-concepts', () => {
   it('returns a list of concept summaries', async () => {
@@ -26,19 +27,9 @@ describe('GET /database-concepts', () => {
     expect(concept.sections).toBeUndefined();
   });
 
-  it('falls back to id, highest first, for concepts with no authored prerequisite', async () => {
+  it('keeps the study order of concepts.json', async () => {
     const body = await json<any[]>(await get('/database-concepts'));
-    const hasRequires = new Set([
-      'sql-pagination-top-n-and-extremes-per-group', 'sql-running-totals-and-moving-aggregates',
-      'sql-moving-window-aggregations', 'sql-differences-between-adjacent-rows',
-      'sql-gaps-and-islands', 'sql-median-mode-and-outliers', 'sql-buckets-and-histograms',
-      'sql-subtotals-and-rollup', 'sql-recursive-hierarchy-queries',
-      'sql-unpivoting-columns-to-rows', 'sql-delimited-data-and-lists',
-      'sql-regex-pattern-matching-in-sql',
-    ]);
-    const ids = body.filter((c) => !hasRequires.has(c.slug)).map((c) => c.id);
-    const sorted = [...ids].sort((a, b) => b - a);
-    expect(ids).toEqual(sorted);
+    expect(body.map((c) => c.slug)).toEqual(concepts.map((c) => c.slug));
   });
 
   it('never places a concept before something it requires (SQL families)', async () => {

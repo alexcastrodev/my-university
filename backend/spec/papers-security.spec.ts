@@ -89,7 +89,7 @@ describe('every route needs a session unless it is public on purpose', () => {
   }
 
   /** What anyone may read without signing in: the catalog of public papers and what readers chose to share. */
-  const PUBLIC = ['GET /papers', 'GET /papers/facets', 'GET /papers/:slug', 'GET /papers/:slug/shared-annotations'];
+  const PUBLIC = ['GET /papers', 'GET /papers/facets', 'GET /papers/:slug', 'GET /papers/:slug/full-text', 'GET /papers/:slug/shared-annotations'];
 
   it('finds the routes, and every public one is named here', () => {
     const found = routes();
