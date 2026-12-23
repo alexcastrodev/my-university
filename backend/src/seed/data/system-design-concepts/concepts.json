@@ -658,6 +658,55 @@
     ]
   },
   {
+    "slug": "cost-per-request-and-unit-economics",
+    "id": 98,
+    "session": "Performance, Reliability and Scale Basics",
+    "title": "Cost per Request: Finding What Makes the Bill",
+    "topic": "Distributed Systems Fundamentals",
+    "summary": "Compressing the response spent 3 cents of CPU and saved 12 dollars of network, per million requests. How to divide the bill by the work done, and find out where optimizing is worth it.",
+    "publishedAt": "2026-12-23",
+    "difficulty": "Intermediate",
+    "readingTime": 8,
+    "tags": [
+      "Cost",
+      "Performance",
+      "Capacity",
+      "Cloud"
+    ],
+    "prerequisites": [],
+    "related": [
+      {
+        "label": "Investigating Performance with the USE Method",
+        "slug": "performance-investigation-with-the-use-method"
+      },
+      {
+        "label": "Back-of-the-Envelope Capacity Estimation",
+        "slug": "back-of-envelope-capacity-estimation"
+      },
+      {
+        "label": "Cloud vs. Self-Hosting, and When to Distribute at All",
+        "slug": "cloud-vs-self-hosting-tradeoffs"
+      }
+    ],
+    "references": [
+      {
+        "label": "FinOps Foundation: Unit Economics",
+        "url": "https://www.finops.org/framework/capabilities/unit-economics/",
+        "type": "doc"
+      },
+      {
+        "label": "AWS Fargate Pricing",
+        "url": "https://aws.amazon.com/fargate/pricing/",
+        "type": "doc"
+      },
+      {
+        "label": "Amazon EC2 On-Demand Pricing: Data Transfer",
+        "url": "https://aws.amazon.com/ec2/pricing/on-demand/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "reliability-and-fault-tolerance",
     "id": 46,
     "session": "Performance, Reliability and Scale Basics",

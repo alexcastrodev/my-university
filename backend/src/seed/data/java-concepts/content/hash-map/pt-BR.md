@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-12
+version: 1.1
+updatedAt: 2026-12-23
 title: A Classe HashMap
 summary: Como o armazenamento em tabela hash do HashMap oferece get/put O(1) em média, sem garantia de ordem de iteração, e como o put() substitui silenciosamente o valor de uma chave já existente.
 ---
@@ -109,7 +109,7 @@ Plum
   p.x = 2;              // mutated after insertion
   map.get(p);            // may return null — p is now in the wrong bucket
   ```
-- **Operações O(1) em média assumem um `hashCode()` razoavelmente bem distribuído** — uma função de hash ruim que colide muito degrada `get`/`put`/`remove` até O(n) dentro de um bucket (O(log n) desde o JDK 8, uma vez que um bucket treeifica após passar de 8 entradas), já que toda chave colidente precisa ser checada com `equals()`.
+- **Operações O(1) em média assumem um `hashCode()` razoavelmente bem distribuído**: uma função de hash ruim que colide muito degrada `get`/`put`/`remove` até O(n) dentro de um bucket (O(log n) desde o JDK 8, uma vez que um bucket treeifica após passar de 8 entradas, mas só se as chaves forem `Comparable`: com 8.000 chaves que colidem, 2,6 ms com ele e 278 ms sem ele, como medido em `hash-set`), já que toda chave colidente precisa ser checada com `equals()`.
 - **`HashMap` não é sincronizado e permite uma chave `null`** — para acesso concorrente, use `ConcurrentHashMap` (veja o conceito HTTP Sessions Under the Hood para um uso real dele no lado servidor).
 
 ## Lab

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-07
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -60,7 +60,17 @@ hs.add("Orange");  // hashCode spreads to bucket 2 as well — collision
 bucket 2 -> [Apple, Orange]
 ```
 
-Since Java 8, a bucket that keeps growing doesn't stay a simple chain forever: once it passes 8 elements (`TREEIFY_THRESHOLD`), it's converted from a linked list into a small red-black tree, taking worst-case lookup inside that bucket from O(n) down to O(log n) — and it converts back to a list if a later resize shrinks it below 6 elements (`UNTREEIFY_THRESHOLD`). This is also what the load factor above is tuning: resizing sooner keeps buckets close to one element, at the cost of more allocated (mostly empty) buckets.
+Since Java 8, a bucket that keeps growing doesn't stay a simple chain forever: once it passes 8 elements (`TREEIFY_THRESHOLD`), it's converted from a linked list into a small red-black tree, taking worst-case lookup inside that bucket from O(n) down to O(log n) when the elements are `Comparable`, and it converts back to a list if a later resize shrinks it below 6 elements (`UNTREEIFY_THRESHOLD`). This is also what the load factor above is tuning: resizing sooner keeps buckets close to one element, at the cost of more allocated (mostly empty) buckets.
+
+The `Comparable` part matters. The elements of a bucket may all have the same hash, and then the tree has no way of knowing which side to go to, unless it can compare them. `String` and `Integer` can be compared. Your own class usually cannot, and the search goes back to looking at the elements one by one. Measured on Java 25:
+
+| Distinct keys, `put` and `get` of all of them | 2,000 | 4,000 | 8,000 |
+|---|---|---|---|
+| record with the generated `hashCode` | 0.1 ms | 0.1 ms | 0.4 ms |
+| `hashCode` always 1, and `Comparable` | 2.8 ms | 1.2 ms | 2.6 ms |
+| `hashCode` always 1, **without** `Comparable` | 16 ms | 60 ms | **278 ms** |
+
+(The first column still includes some JVM warm-up.) In the last line, doubling the elements multiplies the time by about 4. This is what happens with a class whose `hashCode` returns a constant, which some guides recommend for JPA entities: harmless with 20 children, and slow with thousands.
 
 ### Watch it happen: add() spreading elements across buckets
 
