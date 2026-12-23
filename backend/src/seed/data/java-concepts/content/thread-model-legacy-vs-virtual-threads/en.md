@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -22,12 +22,12 @@ Early Java (before Java 2) let you pause, restart, and kill a thread from the ou
 Thread worker = new Thread(() -> updateCriticalStructure());
 worker.start();
 worker.suspend(); // Thread.suspend() — removed from the API in Java SE 23
-worker.stop();    // Thread.stop() — still present, but always throws now
+worker.stop();    // Thread.stop(): on Java 25 it compiles and always throws; removed in JDK 26
 ```
 
 `suspend()` freezes a thread wherever it happens to be — including in the middle of holding a lock on a critical data structure. Because a suspended thread doesn't release what it holds, any other thread waiting on that same lock deadlocks: the only thread that could release the lock (by calling `resume()`) is usually a *different* thread than the one now blocked waiting for it. `stop()` is worse: it force-releases every lock the target thread holds, at whatever point execution happened to be, so a data structure that was mid-update is left in a corrupted state — and that corrupted state is now visible to any other thread that was waiting on the just-released lock.
 
-This is not just historical color: both methods were `@Deprecated(forRemoval = true)` for years, and the JVM has since followed through in stages. `Thread.suspend()`/`resume()` were first changed to always throw `UnsupportedOperationException` (Java 20), then removed from `Thread` entirely in Java SE 23 — calling `worker.suspend()` against a current JDK fails to compile with "cannot find symbol." `Thread.stop()` took the softer path: the method is still declared on `Thread` (still deprecated for removal), but its body now unconditionally throws `UnsupportedOperationException` — it compiles, but it can never again stop a thread.
+This is not just history: the three methods were marked `@Deprecated(forRemoval = true)`, and the JDK followed through in stages. Since Java 20 they only throw `UnsupportedOperationException`. `Thread.suspend()` and `resume()` were removed in Java 23, and `Thread.stop()` in JDK 26. On Java 25, `worker.stop()` still compiles, and fails when it runs. On JDK 26, neither of the two lines compiles: "cannot find symbol".
 
 ### The replacement: cooperative shutdown via a checked flag
 
@@ -64,11 +64,11 @@ The book's threading model treats a `Thread` as a scarce, OS-backed resource —
 
 ## Trade-offs
 
-- **The old API didn't just get a warning label — the JVM eventually enforced it** — `stop()` still compiles (deprecated for removal) but its body now unconditionally throws, so old code calling it fails loudly at run time instead of silently corrupting state; `suspend()`/`resume()` went further and were deleted from `Thread`, so old source calling them no longer compiles at all.
+- **The old API did not get only a warning.** On Java 25, `stop()` compiles and always throws, so old code fails with a clear error instead of silently corrupting state. `suspend()` and `resume()` no longer exist, and on JDK 26 neither does `stop()`: old code that calls them has to change before the upgrade.
 ```java
 Thread t = new Thread(() -> {});
 t.start();
-t.stop();    // compiles; throws UnsupportedOperationException at run time
+t.stop();    // Java 25: compiles, throws UnsupportedOperationException. JDK 26: compile error
 t.suspend(); // compile error: cannot find symbol — removed in Java SE 23
 ```
 - **Cooperative shutdown adds a small amount of ceremony** — the task's own loop has to check a flag or handle `InterruptedException`, versus the (unsafe) one-liner `stop()`; there's no way to force-terminate a thread that isn't cooperating, by design.

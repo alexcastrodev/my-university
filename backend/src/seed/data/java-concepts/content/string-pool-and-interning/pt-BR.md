@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-23
 title: O String Pool e o Interning
 summary: "Literais de string são automaticamente internados em um pool compartilhado, então == é true entre dois literais com o mesmo conteúdo mas false contra um new String(...) com conteúdo idêntico — uma consequência direta e previsível de onde cada string veio, não uma peculiaridade da linguagem."
 ---
@@ -45,7 +45,9 @@ String g = new String("hello").intern();
 System.out.println(a == g);      // true — g now points at the same pooled instance as a
 ```
 
-`intern()` procura no pool uma string com conteúdo igual; se encontrar, retorna essa referência agrupada, senão adiciona essa string ao pool e a retorna. Essa é a única forma de fazer uma string *construída em runtime* participar do compartilhamento por igualdade de referência — útil especificamente quando você tem muitas strings semanticamente repetidas (por exemplo, dezenas de milhares de tokens parseados onde só algumas centenas de valores distintos de fato ocorrem) e quer que elas colapsem em instâncias compartilhadas em vez de cada uma ter seu próprio `char[]`.
+`intern()` procura no pool uma string com o mesmo conteúdo. Se encontra, retorna aquela referência; se não, adiciona esta e a retorna. É o jeito de fazer uma string *construída em runtime* participar do compartilhamento. Serve quando há muitas strings repetidas que vivem muito tempo, como dezenas de milhares de tokens com só algumas centenas de valores diferentes: elas viram instâncias compartilhadas, em vez de cada uma guardar o seu próprio `byte[]` com o conteúdo (um `char[]` até o Java 8).
+
+Para esse caso, existe uma opção que não precisa de código: com `-XX:+UseStringDeduplication`, o coletor faz strings iguais dividirem o mesmo `byte[]`. Os objetos `String` continuam diferentes, então o `==` não muda. Veja `string-performance`.
 
 ### Por que isso existe: `String` é imutável, então compartilhar é de graça
 

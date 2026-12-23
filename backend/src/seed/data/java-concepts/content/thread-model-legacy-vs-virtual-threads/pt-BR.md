@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-23
 title: "Modelo de Threads: Controle Legado vs. Virtual Threads"
 summary: Por que Thread.suspend/resume/stop foram descontinuados por corromperem estado compartilhado, o padrão de desligamento cooperativo que os substituiu, e por que virtual threads resolvem um problema diferente (custo de thread) em vez desse mesmo problema de corretude.
 ---
@@ -24,12 +24,12 @@ O Java antigo (antes do Java 2) permitia pausar, reiniciar e matar uma thread de
 Thread worker = new Thread(() -> updateCriticalStructure());
 worker.start();
 worker.suspend(); // Thread.suspend() — removed from the API in Java SE 23
-worker.stop();    // Thread.stop() — still present, but always throws now
+worker.stop();    // Thread.stop(): no Java 25 compila e sempre lança; removido no JDK 26
 ```
 
 `suspend()` congela uma thread onde quer que ela esteja — inclusive no meio de segurar um lock sobre uma estrutura de dados crítica. Como uma thread suspensa não libera o que ela detém, qualquer outra thread esperando pelo mesmo lock entra em deadlock: a única thread que poderia liberar o lock (chamando `resume()`) costuma ser uma thread *diferente* daquela que agora está bloqueada esperando por ele. `stop()` é pior: ele força a liberação de todo lock que a thread alvo detém, no ponto em que a execução estava, então uma estrutura de dados que estava sendo atualizada no meio fica em um estado corrompido — e esse estado corrompido agora fica visível para qualquer outra thread que estava esperando pelo lock recém-liberado.
 
-Isso não é só cor histórica: ambos os métodos foram `@Deprecated(forRemoval = true)` por anos, e a JVM desde então foi cumprindo isso em etapas. `Thread.suspend()`/`resume()` primeiro passaram a sempre lançar `UnsupportedOperationException` (Java 20), depois foram removidos de `Thread` por completo no Java SE 23 — chamar `worker.suspend()` contra um JDK atual falha na compilação com "cannot find symbol". `Thread.stop()` seguiu o caminho mais brando: o método ainda está declarado em `Thread` (ainda descontinuado para remoção), mas seu corpo agora sempre lança `UnsupportedOperationException` incondicionalmente — ele compila, mas nunca mais consegue parar uma thread.
+Isso não é só história: os três métodos foram marcados com `@Deprecated(forRemoval = true)`, e o JDK cumpriu em etapas. Desde o Java 20 eles só lançam `UnsupportedOperationException`. `Thread.suspend()` e `resume()` foram removidos no Java 23, e `Thread.stop()` no JDK 26. No Java 25, `worker.stop()` ainda compila, e falha ao rodar. No JDK 26, nenhuma das duas linhas compila: "cannot find symbol".
 
 ### A substituição: desligamento cooperativo via uma flag verificada
 
@@ -66,11 +66,11 @@ O modelo de threading do livro trata uma `Thread` como um recurso escasso, apoia
 
 ## Trade-offs
 
-- **A API antiga não recebeu só um aviso — a JVM acabou impondo isso.** `stop()` ainda compila (descontinuado para remoção), mas seu corpo agora sempre lança, então código antigo que o chama falha ruidosamente em tempo de execução em vez de corromper estado silenciosamente; `suspend()`/`resume()` foram mais longe e foram apagados de `Thread`, então código-fonte antigo que os chama nem compila mais.
+- **A API antiga não recebeu só um aviso.** No Java 25, `stop()` compila e sempre lança, então código antigo falha com um erro claro em vez de corromper estado em silêncio. `suspend()` e `resume()` não existem mais, e no JDK 26 o `stop()` também não: código antigo que os chama precisa mudar antes da atualização.
 ```java
 Thread t = new Thread(() -> {});
 t.start();
-t.stop();    // compiles; throws UnsupportedOperationException at run time
+t.stop();    // Java 25: compila, lança UnsupportedOperationException. JDK 26: erro de compilação
 t.suspend(); // compile error: cannot find symbol — removed in Java SE 23
 ```
 - **O desligamento cooperativo adiciona uma pequena dose de cerimônia** — o próprio laço da tarefa precisa verificar uma flag ou tratar `InterruptedException`, em vez do (inseguro) one-liner `stop()`; não existe forma de forçar o término de uma thread que não está cooperando, por design.

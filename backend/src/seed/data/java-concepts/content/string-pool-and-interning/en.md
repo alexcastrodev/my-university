@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -43,7 +43,9 @@ String g = new String("hello").intern();
 System.out.println(a == g);      // true — g now points at the same pooled instance as a
 ```
 
-`intern()` looks up the pool for a string with equal content; if found, it returns that pooled reference, otherwise it adds this string to the pool and returns it. This is the one way to make a *runtime-constructed* string participate in reference-equality sharing — useful specifically when you have many semantically-repeated strings (e.g., tens of thousands of parsed tokens where only a few hundred distinct values actually occur) and want them collapsed to shared instances rather than each holding its own `char[]`.
+`intern()` looks in the pool for a string with the same content. If it finds one, it returns that reference; if not, it adds this one and returns it. It is the way to make a string *built at run time* take part in the sharing. It is useful when there are many repeated strings that live for a long time, such as tens of thousands of tokens with only a few hundred distinct values: they become shared instances, instead of each one keeping its own `byte[]` with the content (a `char[]` until Java 8).
+
+For this case, there is an option that needs no code: with `-XX:+UseStringDeduplication`, the collector makes equal strings share the same `byte[]`. The `String` objects remain distinct, so `==` does not change. See `string-performance`.
 
 ### Why this exists: `String` is immutable, so sharing is free
 
