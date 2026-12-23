@@ -3263,6 +3263,49 @@
     "session": "Design, Errors and Serialization"
   },
   {
+    "slug": "errors-as-values-with-sealed-types",
+    "id": 127,
+    "session": "Design, Errors and Serialization",
+    "title": "Errors as Values with Sealed Types",
+    "topic": "API Design & Craft",
+    "related": [
+      {
+        "label": "Exception Design: When to Throw, and Checked vs. Unchecked as a Choice",
+        "slug": "exception-design-philosophy",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Data-Oriented Programming",
+        "slug": "data-oriented-programming",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "@Transactional: Propagation, Isolation, and Proxy Pitfalls",
+        "slug": "transactional-propagation-isolation-and-proxy-pitfalls",
+        "feature": "spring-concepts"
+      }
+    ],
+    "summary": "A declined card is not a failure of the program. Returning the refusal as a sealed type makes the compiler charge for each case. And the trap: with @Transactional, the error returned as a value was saved in the database.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "JEP 409: Sealed Classes",
+        "url": "https://openjdk.org/jeps/409",
+        "type": "doc"
+      },
+      {
+        "label": "JEP 441: Pattern Matching for switch",
+        "url": "https://openjdk.org/jeps/441",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Framework: Rolling Back a Declarative Transaction",
+        "url": "https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/rolling-back.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "serialization-risks-and-safer-alternatives",
     "title": "Serialization: Why It's Dangerous and How to Contain It",
     "topic": "API Design & Craft",

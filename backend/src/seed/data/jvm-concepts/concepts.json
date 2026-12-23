@@ -577,6 +577,53 @@
     ]
   },
   {
+    "slug": "reading-gc-logs-and-safepoint-pauses",
+    "id": 25,
+    "title": "Reading GC Logs and Safepoint Pauses",
+    "topic": "Garbage Collection",
+    "related": [
+      {
+        "label": "Choosing a Garbage Collector: Serial, Parallel, G1, ZGC, and Shenandoah",
+        "slug": "choosing-a-garbage-collector",
+        "feature": "jvm-concepts"
+      },
+      {
+        "label": "Heap Analysis and Reading OutOfMemoryError Correctly",
+        "slug": "heap-analysis-and-oom-diagnosis",
+        "feature": "jvm-concepts"
+      },
+      {
+        "label": "Thread Dumps: Diagnosing Hangs with jcmd",
+        "slug": "thread-dumps-and-diagnosing-hangs-with-jcmd",
+        "feature": "jvm-concepts"
+      }
+    ],
+    "summary": "The log said that the collection took 3 ms, and the application was stopped for 2 seconds. How to turn it on, recognize a leak hours before the OutOfMemoryError, and find the pause that the GC line does not show.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "The java command, Java 25: unified logging with -Xlog",
+        "url": "https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html",
+        "type": "doc"
+      },
+      {
+        "label": "JEP 271: Unified GC Logging",
+        "url": "https://openjdk.org/jeps/271",
+        "type": "doc"
+      },
+      {
+        "label": "Oracle: G1 Garbage Collector Tuning, Java 25",
+        "url": "https://docs.oracle.com/en/java/javase/25/gctuning/garbage-first-garbage-collector-tuning.html",
+        "type": "doc"
+      },
+      {
+        "label": "HotSpot Glossary: safepoint",
+        "url": "https://openjdk.org/groups/hotspot/docs/HotSpotGlossary.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "g1-regions-and-evacuation-failure",
     "id": 13,
     "title": "G1 Internals: Regions, Humongous Objects, and Evacuation Failure",
