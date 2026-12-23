@@ -657,6 +657,7 @@ export const MANIFEST: TrackManifest[] = [
     sessions: [
       { sessionId: '01a14992-6a71-7cb4-90e7-73cbfc2388f0', title: 'Object Contracts and Immutability', label: 'Object Contracts and Immutability' },
       { sessionId: '01a14992-6a71-7cb5-94f5-82c6a7ab9882', title: 'Design, Errors and Serialization', label: 'Design, Errors and Serialization' },
+      { sessionId: '01a2a3f3-020b-7f4b-b852-0d2e8a83fa78', title: 'Software Architecture', label: 'Software Architecture' },
     ],
   },
   {
