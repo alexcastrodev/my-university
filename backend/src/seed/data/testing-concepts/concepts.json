@@ -161,6 +161,32 @@
     ]
   },
   {
+    "slug": "consumer-driven-contract-testing-with-pact",
+    "id": 32,
+    "session": "Principles, Strategy and End-to-End",
+    "category": "Java",
+    "title": "Consumer-Driven Contract Testing with Pact",
+    "summary": "Whoever uses the API records what it uses, and whoever offers it checks this in its own pipeline: an extra field passes, a renamed field or one with another type is refused.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Pact: introduction",
+        "url": "https://docs.pact.io/",
+        "type": "doc"
+      },
+      {
+        "label": "Pact Broker: can-i-deploy",
+        "url": "https://docs.pact.io/pact_broker/can_i_deploy",
+        "type": "doc"
+      },
+      {
+        "label": "Ian Robinson, \"Consumer-Driven Contracts: A Service Evolution Pattern\"",
+        "url": "https://martinfowler.com/articles/consumerDrivenContracts.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "junit-5-fundamentals",
     "id": 1,
     "session": "JUnit 5",
@@ -298,6 +324,32 @@
     ]
   },
   {
+    "slug": "mutation-testing-with-pit",
+    "id": 29,
+    "session": "Writing Good Unit Tests",
+    "category": "Java",
+    "title": "Mutation Testing with PIT",
+    "summary": "A class with 100% coverage whose tests only notice 5 of 14 planted defects, how to read the surviving mutants, and how to use this in the pipeline without blocking the team.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "PIT: mutation testing for Java",
+        "url": "https://pitest.org/",
+        "type": "doc"
+      },
+      {
+        "label": "Just et al., \"Are Mutants a Valid Substitute for Real Faults in Software Testing?\", FSE 2014",
+        "url": "https://doi.org/10.1145/2635868.2635929",
+        "type": "doc"
+      },
+      {
+        "label": "Petrovic et al., \"Practical Mutation Testing at Scale: A View from Google\", IEEE TSE",
+        "url": "https://doi.org/10.1109/tse.2021.3107634",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "four-pillars-of-a-good-unit-test",
     "id": 16,
     "session": "Writing Good Unit Tests",
@@ -418,6 +470,58 @@
     ],
     "id": 25,
     "session": "Writing Good Unit Tests"
+  },
+  {
+    "slug": "flaky-tests-causes-and-fixes",
+    "id": 30,
+    "session": "Writing Good Unit Tests",
+    "category": "Java",
+    "title": "Flaky Tests: Causes and Fixes",
+    "summary": "The three causes behind 77% of the tests that fail sometimes, the fix for each one measured in execution, and why repeating until it passes can hide a real bug.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "JUnit User Guide: Test Execution Order",
+        "url": "https://docs.junit.org/current/user-guide/#writing-tests-test-execution-order",
+        "type": "doc"
+      },
+      {
+        "label": "Awaitility",
+        "url": "https://github.com/awaitility/awaitility",
+        "type": "doc"
+      },
+      {
+        "label": "Luo et al., \"An Empirical Analysis of Flaky Tests\", FSE 2014",
+        "url": "https://doi.org/10.1145/2635868.2635920",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "testing-concurrent-code-with-lincheck",
+    "id": 31,
+    "session": "Writing Good Unit Tests",
+    "category": "Java",
+    "title": "Testing Concurrent Code with Lincheck",
+    "summary": "A race condition that appears 0 to 3 times in 20,000 executions, found in 1 second with the exact sequence of steps that causes it.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Lincheck: repository and documentation",
+        "url": "https://github.com/JetBrains/lincheck",
+        "type": "doc"
+      },
+      {
+        "label": "jcstress: Java Concurrency Stress tests",
+        "url": "https://github.com/openjdk/jcstress",
+        "type": "doc"
+      },
+      {
+        "label": "Koval et al., \"Lincheck: A Practical Framework for Testing Concurrent Data Structures on JVM\", CAV 2023",
+        "url": "https://doi.org/10.1007/978-3-031-37706-8_8",
+        "type": "doc"
+      }
+    ]
   },
   {
     "slug": "test-doubles-stubs-and-mocking",
