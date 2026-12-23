@@ -122,13 +122,20 @@ jobs:
           if grep -n "NODE_ENV" backend/src/auth/auth.controller.ts; then
             echo "auth.controller.ts must use dev-auth.ts, not NODE_ENV"; exit 1
           fi
-          if grep -n "ENABLE_DEV_AUTH" Dockerfile deploy.sh .github/workflows/deploy.yml; then
+          if grep -n "ENABLE_DEV_AUTH" Dockerfile .ci/pi/compose.yml deploy.sh .github/workflows/deploy.yml; then
             echo "ENABLE_DEV_AUTH must never be set for production images or deploys"; exit 1
           fi
 
       - name: The database does not trust the network and the app is not its superuser
         run: |
           set -euo pipefail
+          pi=.ci/pi/compose.yml
+          if grep -n "POSTGRES_HOST_AUTH_METHOD" "$pi"; then
+            echo "$pi must not set POSTGRES_HOST_AUTH_METHOD"; exit 1
+          fi
+          grep -q 'POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?' "$pi" || { echo "$pi must require a superuser password"; exit 1; }
+          grep -qE 'DATABASE_URL: postgres://university_app:[$][{]DB_PASSWORD:\?' "$pi" || { echo "the api must log in as university_app with a required password"; exit 1; }
+          # The stacks of the old host, kept as a way back.
           if grep -n "POSTGRES_HOST_AUTH_METHOD" .ci/stack-db.yml; then
             echo "stack-db.yml must not set POSTGRES_HOST_AUTH_METHOD (trust lets any container on proxy_net in)"; exit 1
           fi

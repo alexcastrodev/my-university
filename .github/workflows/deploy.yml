@@ -1,9 +1,10 @@
-name: Deploy
+name: Deploy to pizito (the old host)
 
+# Production is on the Raspberry Pi since 2026-12-23: arm-images.yml builds the images and .ci/pi/update.sh puts them on.
+# This one is only a way back, started by hand: it brings the site up on pizito again, with the data of that day. The
+# databases (stack university-db) and the DNS of the site have to go back to pizito too.
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
 
 concurrency:
   group: deploy-main
