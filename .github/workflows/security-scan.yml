@@ -70,7 +70,7 @@ jobs:
       # GHSA-vfj7-8cjw-p6xm (braces) has no fixed version and is accepted in pnpm-workspace.yaml,
       # so a PR that touches it is not blocked for it.
       - name: Review dependency changes
-        uses: actions/dependency-review-action@v5.0.0
+        uses: actions/dependency-review-action@v5.0.1
         with:
           fail-on-severity: high
           license-check: false
