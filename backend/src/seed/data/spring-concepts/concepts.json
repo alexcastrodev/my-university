@@ -1074,6 +1074,44 @@
     ]
   },
   {
+    "slug": "server-sent-events-with-sseemitter",
+    "id": 119,
+    "category": "Spring Boot",
+    "title": "Server-Sent Events with SseEmitter",
+    "topic": "Spring MVC & Web",
+    "related": [
+      {
+        "label": "Spring WebFlux: Reactive Controllers & Functional Endpoints",
+        "slug": "spring-webflux-reactive-controllers",
+        "feature": "spring-concepts"
+      },
+      {
+        "label": "Virtual Threads and Graceful Shutdown in Spring Boot",
+        "slug": "virtual-threads-and-graceful-shutdown-in-spring-boot",
+        "feature": "spring-concepts"
+      },
+      {
+        "label": "DispatcherServlet Internals: Handler Mapping, Adapters, and Message Converters",
+        "slug": "spring-mvc-dispatcherservlet-internals",
+        "feature": "spring-concepts"
+      }
+    ],
+    "summary": "Send news to the browser over ordinary HTTP. A single client that stopped reading blocked publishing for 60 seconds; with one queue per client, the slowest publication took 6 ms. And how to resume from where it stopped.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Spring Framework: Asynchronous Requests",
+        "url": "https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-ann-async.html",
+        "type": "doc"
+      },
+      {
+        "label": "HTML Standard: Server-sent events",
+        "url": "https://html.spec.whatwg.org/multipage/server-sent-events.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "spring-jdbc-persistence-with-jdbctemplate",
     "id": 13,
     "category": "Spring Boot",
