@@ -1786,6 +1786,97 @@
     ]
   },
   {
+    "slug": "compact-source-files-instance-main-and-module-imports",
+    "id": 105,
+    "session": "Modern Syntax",
+    "title": "Compact Source Files, Instance Main Methods, and Module Imports",
+    "topic": "Language Features",
+    "related": [
+      {
+        "label": "The Java Platform Module System (JPMS)",
+        "slug": "java-platform-module-system",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "JShell: The Java REPL",
+        "slug": "jshell-repl",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "var: Local Variable Type Inference",
+        "slug": "var-local-type-inference",
+        "feature": "java-concepts"
+      }
+    ],
+    "summary": "The first Java program is now one method: the final Java 25 rules for files with no class, which main the launcher picks, why println alone does not compile, and how to resolve the ambiguous names that import module creates.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "JEP 512: Compact Source Files and Instance Main Methods",
+        "url": "https://openjdk.org/jeps/512",
+        "type": "doc"
+      },
+      {
+        "label": "JEP 511: Module Import Declarations",
+        "url": "https://openjdk.org/jeps/511",
+        "type": "doc"
+      },
+      {
+        "label": "Growing a Language (Steele, 1999)",
+        "url": "https://doi.org/10.1023/A:1010085415024",
+        "type": "doc"
+      },
+      {
+        "label": "java.lang.IO (Java SE 25 API)",
+        "url": "https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IO.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "wrapper-types-autoboxing-and-the-integer-cache",
+    "id": 106,
+    "session": "Types, Generics and Classes",
+    "title": "Wrapper Types, Autoboxing, and the Integer Cache",
+    "topic": "Language Features",
+    "related": [
+      {
+        "label": "Generics: Bounded Types, Wildcards, and Erasure",
+        "slug": "generics",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "The equals(), hashCode(), and toString() Contracts",
+        "slug": "equals-hashcode-and-tostring-contracts",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Project Valhalla: Value Classes",
+        "slug": "project-valhalla",
+        "feature": "java-concepts"
+      }
+    ],
+    "summary": "Why 127 == 127 is true and 128 == 128 is false, where the compiler turns int into Integer without telling you, where the NullPointerException in unboxing comes from, and what boxing costs in time and memory.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Java Language Specification 25, chapter 5: boxing and unboxing conversion",
+        "url": "https://docs.oracle.com/javase/specs/jls/se25/html/jls-5.html",
+        "type": "doc"
+      },
+      {
+        "label": "Integer (Java SE 25 API)",
+        "url": "https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Integer.html",
+        "type": "doc"
+      },
+      {
+        "label": "JEP 390: Warnings for Value-Based Classes",
+        "url": "https://openjdk.org/jeps/390",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "pattern-matching",
     "id": 2,
     "session": "Modern Syntax",
@@ -4972,6 +5063,54 @@
       {
         "label": "JEP 380: Unix-Domain Socket Channels",
         "url": "https://openjdk.org/jeps/380",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "tls-in-java-sslcontext-truststores-and-mtls",
+    "id": 107,
+    "session": "HTTP and Web",
+    "title": "TLS in Java: SSLContext, Truststores, and mTLS",
+    "topic": "I/O & Networking",
+    "related": [
+      {
+        "label": "HttpClient: The Modern java.net.http API",
+        "slug": "httpclient-and-java-net-http",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "The JDK's Built-in HTTP Server",
+        "slug": "jdk-builtin-http-server",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Cryptography in Java: MessageDigest, Cipher, and KeyStore",
+        "slug": "cryptography-in-java-security-apis",
+        "feature": "java-concepts"
+      }
+    ],
+    "summary": "What Java checks in a TLS connection, how to trust an internal certificate authority without turning validation off, how to require a client certificate, and what each error means, from PKIX path building failed to header parser received no bytes.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "The Most Dangerous Code in the World: Validating SSL Certificates in Non-Browser Software (Georgiev et al., 2012)",
+        "url": "https://doi.org/10.1145/2382196.2382204",
+        "type": "doc"
+      },
+      {
+        "label": "Java Secure Socket Extension (JSSE) Reference Guide, Java SE 25",
+        "url": "https://docs.oracle.com/en/java/javase/25/security/java-secure-socket-extension-jsse-reference-guide.html",
+        "type": "doc"
+      },
+      {
+        "label": "The keytool command, Java SE 25",
+        "url": "https://docs.oracle.com/en/java/javase/25/docs/specs/man/keytool.html",
+        "type": "doc"
+      },
+      {
+        "label": "SSLParameters (Java SE 25 API)",
+        "url": "https://docs.oracle.com/en/java/javase/25/docs/api/java.base/javax/net/ssl/SSLParameters.html",
         "type": "doc"
       }
     ]
