@@ -1359,6 +1359,76 @@
     ]
   },
   {
+    "slug": "software-supply-chain-and-ci-cd-security",
+    "id": 83,
+    "session": "Resilience, Observability, Delivery and Security",
+    "title": "Software Supply Chain and CI/CD Security",
+    "topic": "Security in Distributed Systems",
+    "summary": "What each security check in a pipeline catches and what it misses: secret scanning, dependency and image scanning, SBOM, pinned actions, install scripts, signatures and provenance. Every check was run on a small example, and the lesson shows the output.",
+    "publishedAt": "2026-12-23",
+    "difficulty": "Intermediate",
+    "readingTime": 14,
+    "tags": [
+      "Security",
+      "CI/CD",
+      "Supply Chain",
+      "Reliability"
+    ],
+    "prerequisites": [],
+    "related": [
+      {
+        "label": "Authentication and Authorization at Scale",
+        "slug": "authentication-and-authorization-at-scale"
+      },
+      {
+        "label": "Progressive Delivery: Canary, Blue-Green, and Feature Flags",
+        "slug": "progressive-delivery-canary-blue-green-and-feature-flags"
+      }
+    ],
+    "references": [
+      {
+        "label": "Reflections on Trusting Trust (Ken Thompson, Communications of the ACM, 1984)",
+        "url": "https://doi.org/10.1145/358198.358210",
+        "type": "paper"
+      },
+      {
+        "label": "Backstabber's Knife Collection: A Review of Open Source Software Supply Chain Attacks (Ohm, Plate, Sykosch and Meier, DIMVA 2020)",
+        "url": "https://arxiv.org/abs/2005.09535",
+        "type": "paper"
+      },
+      {
+        "label": "SLSA v1.2: Build Track",
+        "url": "https://slsa.dev/spec/v1.2/build-track-basics",
+        "type": "doc"
+      },
+      {
+        "label": "GitHub Docs: Secure use reference for GitHub Actions",
+        "url": "https://docs.github.com/en/actions/reference/security/secure-use",
+        "type": "doc"
+      },
+      {
+        "label": "GitHub Docs: Artifact attestations",
+        "url": "https://docs.github.com/en/actions/concepts/security/artifact-attestations",
+        "type": "doc"
+      },
+      {
+        "label": "CVE-2025-30066: tj-actions/changed-files",
+        "url": "https://github.com/advisories/GHSA-mrrh-fwg8-r2c3",
+        "type": "doc"
+      },
+      {
+        "label": "OWASP Top 10 CI/CD Security Risks",
+        "url": "https://owasp.org/www-project-top-10-ci-cd-security-risks/",
+        "type": "doc"
+      },
+      {
+        "label": "Sigstore: Signing with Cosign",
+        "url": "https://docs.sigstore.dev/cosign/signing/overview/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "polyglot-persistence",
     "id": 13,
     "session": "Data Storage and Modeling",
