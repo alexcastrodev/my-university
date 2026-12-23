@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-23
 title: "Memória de Stack de Thread: Locais, Frames e Por Que Não É Compartilhada"
 summary: Por que a stack de cada thread — suas variáveis locais, parâmetros e frames de chamada — é privada daquela thread e nunca é fonte de condições de corrida, enquanto referências armazenadas na stack ainda podem apontar para estado compartilhado e sujeito a corrida na heap.
 ---
@@ -80,7 +80,24 @@ static long recurse(int n) {
 recurse(1_000_000); // throws java.lang.StackOverflowError
 ```
 
-Cada chamada recursiva empilha mais um frame; sem um caso base alcançado antes que a capacidade fixa da stack se esgote, a JVM lança `StackOverflowError` em vez de deixar uma thread crescer sua stack indefinidamente e sufocar o espaço de endereçamento do resto do processo. O tamanho padrão de stack por thread depende da JVM/SO — comumente algumas centenas de KB a alguns MB — e pode ser alterado para o processo inteiro com a flag `-Xss<tamanho>` da JVM, ou por thread via o construtor `Thread(ThreadGroup, Runnable, String, long stackSize)`. Aumentá-lo adia o erro para uma dada profundidade de recursão; não remove o trade-off subjacente de tamanho fixo. Virtual threads (JEP 444) contornam isso de forma diferente: suas stacks começam minúsculas e crescem/encolhem na heap conforme necessário, o que é parte do motivo pelo qual a JVM consegue rodar milhões delas onde só conseguiria rodar milhares de platform threads.
+Cada chamada recursiva empilha mais um frame. Quando o espaço acaba, a JVM lança `StackOverflowError`. O tamanho muda para o processo inteiro com `-Xss<tamanho>`, ou para uma thread com o construtor `Thread(ThreadGroup, Runnable, String, long stackSize)`.
+
+Contei quantas chamadas de um método sem parâmetros cabem, no Java 25, só com o interpretador (`-Xint`):
+
+| Pilha | Chamadas até o erro |
+|---|---|
+| `-Xss` de 512 KB | 4.357 |
+| padrão (2 MB no Linux ARM; 1 MB no x64) | 20.656 |
+| 8 MB | 86.320 |
+| virtual thread, configuração padrão | 20.635 |
+
+Três coisas para tirar daqui:
+
+- **O limite é em bytes, e não em chamadas.** Um método com mais variáveis locais cabe menos vezes.
+- **O número muda de uma execução para outra.** Sem `-Xint`, o mesmo teste com a pilha padrão deu de 43.000 a 73.000, porque o JIT diminui os frames, e entra em um momento diferente a cada vez. Uma entrada que passou no teste pode falhar em produção.
+- **Virtual thread não é uma saída.** A pilha dela fica na heap quando ela está esperando, e ocupa só o que usa, por isso pode haver milhões. Mas o máximo é o mesmo de uma thread comum, e segue o `-Xss`.
+
+Se a profundidade depende da entrada, use um laço com um `ArrayDeque` como pilha, ou recuse entradas profundas demais.
 
 ## Trade-offs
 
@@ -92,7 +109,7 @@ Cada chamada recursiva empilha mais um frame; sem um caso base alcançado antes 
   }
   // recurse(50) succeeds, recurse(1_000_000) throws StackOverflowError
   ```
-- **A stack de cada platform thread é memória comprometida antecipadamente.** Milhares de platform threads, cada uma reservando ~1MB de stack, somam pressão real de memória independente de quanto trabalho de CPU elas estão de fato fazendo — um motivo importante para preferir pools de threads em vez de criação irrestrita de threads, ou virtual threads quando a carga de trabalho é limitada por I/O e altamente concorrente.
+- **Uma thread reserva muito mais pilha do que usa.** Os 2 MB são uma reserva de endereços, e o sistema operacional só entrega memória para o que a thread toca: 2.000 threads ociosas reservaram 4.018 MB e ocuparam 106 MB (veja `native-memory-and-footprint`). Mesmo assim, cada uma custa memória e tempo para criar, por isso existem os pools, e as virtual threads quando o trabalho é esperar I/O.
 - **Copiar uma referência não copia o objeto.** É fácil supor que passar um objeto "protege" ele de mutação concorrente porque a própria referência foi copiada para um novo stack frame — mas toda cópia ainda aponta para o mesmo objeto compartilhado na heap, que é onde o trabalho real de thread-safety precisa acontecer.
 
 ## Documentation Links

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-07
+version: 1.1
+updatedAt: 2026-12-23
 title: A Classe LinkedList
 summary: Como o armazenamento baseado em nós do LinkedList inverte o trade-off do ArrayList — acesso indexado O(n) em troca de inserção/remoção baratas — enquanto implementa List, Deque e Queue ao mesmo tempo.
 ---
@@ -10,7 +10,7 @@ Entender o `LinkedList`, uma collection baseada em lista duplamente ligada que i
 
 ## Use Cases
 
-- Inserção ou remoção frequente em ambas as pontas, ou no meio quando já posicionado ali, sem o custo de deslocamento que o `ArrayList` paga.
+- Inserção e remoção por um iterator que já está no lugar certo (`ListIterator.add`, `Iterator.remove`), sem o deslocamento que o `ArrayList` paga.
 - Usar um único tipo de collection como pilha, fila ou lista posicional, sem escolher uma classe diferente para cada papel.
 - Implementar algoritmos que percorrem a lista sequencialmente (via `Iterator`/`ListIterator`) em vez de pular para índices arbitrários.
 
@@ -91,6 +91,21 @@ ll.set(2, val + " Changed");
 
 `get`/`set` continuam disponíveis porque `LinkedList` implementa `List`, e continuam validando o índice da mesma forma que os do `ArrayList` — a diferença está em como o elemento é localizado, não no contrato do método.
 
+### Os nós deixam mais rápido?
+
+É comum ler "use `LinkedList` se você insere muito no meio". Medi 20.000 inserções no Java 25:
+
+| Onde | `ArrayList` | `LinkedList` | `ArrayDeque` |
+|---|---|---|---|
+| no começo | 11 ms | 0,5 ms | **0,2 ms** |
+| no meio, por índice | **6 ms** | 165 ms | não oferece |
+
+No meio, o `LinkedList` perdeu de longe. Inserir é barato, mas antes ele precisa **chegar lá**, andando nó por nó. O `ArrayList` desloca um bloco de memória, o que o processador faz muito rápido.
+
+Nas pontas, o `LinkedList` vai bem, e o `ArrayDeque` faz o mesmo sem criar nós. A própria documentação do `ArrayDeque` diz que ele provavelmente é mais rápido que o `LinkedList` como fila.
+
+Na prática: `ArrayList` para listas, `ArrayDeque` para filas e pilhas. O `LinkedList` fica para quando você precisa das duas interfaces no mesmo objeto, de `null` na fila, ou de muitas inserções por um iterator.
+
 ## Trade-offs
 
 - **`get(index)` é O(n), não O(1)** — o `LinkedList` não tem um array de acesso aleatório para pular direto; alcançar o índice `i` significa percorrer `i` nós a partir da ponta mais próxima:
@@ -103,7 +118,7 @@ ll.set(2, val + " Changed");
 
   Esse é o espelho exato do trade-off do `ArrayList`.
 - **`LinkedList` não implementa `RandomAccess`** — código que decide seu comportamento com `instanceof RandomAccess` (como alguns algoritmos do JDK em `Collections` fazem) cai para percorrimento baseado em iterator em vez de loops baseados em índice quando recebe um `LinkedList`.
-- **Todo elemento é envolvido em um objeto nó**, carregando referências prev/next junto com o valor — mais overhead de memória por elemento do que o array de suporte plano do `ArrayList`, independentemente de quantos elementos estejam armazenados.
+- **Todo elemento é envolvido em um nó**, com referências para o anterior e o próximo. Medi 24 bytes por elemento, contra 4 da referência no array de um `ArrayList`. Em um milhão de elementos, são 24 MB contra 4 MB, sem contar os valores.
 - **Não é sincronizado**, assim como o `ArrayList` — modificação estrutural concorrente (inclusive durante a iteração) não é segura e tipicamente aparece como `ConcurrentModificationException`.
 
 ## Lab

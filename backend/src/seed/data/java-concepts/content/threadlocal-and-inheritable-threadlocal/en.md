@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-21
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -35,7 +35,7 @@ Both threads call `get()`/`set()` on the exact same `CURRENT_USER` object, yet n
 
 ### The mechanism: each Thread owns a ThreadLocalMap, keyed by the ThreadLocal itself
 
-The isolation isn't magic — it's a hash map. Every `Thread` object carries an internal `ThreadLocalMap` field. Calling `threadLocal.set(value)` doesn't store anything inside the `ThreadLocal` instance; it looks up `Thread.currentThread()`'s own map and stores the value there, keyed by the `ThreadLocal` instance itself (via `System.identityHashCode`, not `equals`/`hashCode`):
+The isolation is not magic: it is a hash map. Every `Thread` object has an internal `ThreadLocalMap` field. Calling `threadLocal.set(value)` stores nothing inside the `ThreadLocal`: it gets the map of `Thread.currentThread()` and stores the value there, with the `ThreadLocal` itself as the key. The comparison is by identity, and the position in the table comes from a number that each `ThreadLocal` receives when it is created:
 
 ```java
 // conceptually, what set() does:
@@ -115,7 +115,21 @@ child.start();
 TRACE_ID.set("trace-xyz");   // parent's own value changes; child already has its copy
 ```
 
-Two consequences follow from "copy at creation": a thread pool's worker threads are created once and reused for many tasks, so an `InheritableThreadLocal` bound on the *submitting* thread is copied only into a worker thread's map the first time that worker is spawned — later tasks submitted by other callers do not get a fresh copy, because no new `Thread` is being created per task. And by default the copy is a plain reference copy (`childValue()` returns the parent's value unchanged), so a *mutable* value shared this way is the same object in both parent and child, with no synchronization between them — overriding `childValue(T parentValue)` is how a subclass can deep-copy or transform it instead.
+Two consequences follow from "copy at creation". The first one is dangerous with thread pools. The worker is created once, and keeps the value of **whoever submitted the task that created it**:
+
+```java
+static final InheritableThreadLocal<String> USER = new InheritableThreadLocal<>();
+var pool = Executors.newFixedThreadPool(1);
+
+USER.set("alice");
+pool.submit(USER::get).get();   // "alice": the worker was created now
+USER.set("carol");
+pool.submit(USER::get).get();   // "alice" again: carol's task runs as alice
+```
+
+If the value is the logged-in user, one person's task runs with the identity of another. To carry context to a pool, pass the value as a parameter of the task, or set it and clean it inside the task.
+
+The second one: the copy is only of the reference (`childValue()` returns the value of the parent). If the value is mutable, parent and child use the same object, with no synchronization. Overriding `childValue(T parentValue)` lets you make a real copy.
 
 ## Trade-offs
 
@@ -128,7 +142,7 @@ Two consequences follow from "copy at creation": a thread pool's worker threads 
   BUFFER.remove();       // never reached — must be in finally
   ```
 
-- **`InheritableThreadLocal` only fires on `new Thread(...)`, not on `ExecutorService.submit(...)` to an already-running pool.** Code that expects context to "just flow" into submitted tasks the way it flows into a manually created child thread will find it silently missing, because the worker thread already existed before the value was set.
+- **`InheritableThreadLocal` does not work with pools.** The copy happens when the thread is created, and not in `submit(...)`. The task does not see an empty value, which would be easy to notice: it sees the value of whoever caused the worker to be created. It does work with virtual threads created one per task, because there each task has a new thread.
 - **Stale reads look like correct reads.** `get()` returning `null` or an initial value is indistinguishable from "nothing was ever set on this thread" — a leaked or stale value from a previous task on the same pooled thread returns just as cleanly as a fresh one, with no exception to signal the mistake.
 - **`ScopedValue` removes the whole class of leak by construction where it applies** — see the `scoped-values` concept for the immutable, auto-torn-down alternative; it covers request-context propagation and structured-concurrency fan-out, the two cases `ThreadLocal`/`InheritableThreadLocal` are most often reached for today.
 

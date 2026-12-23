@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-21
+version: 1.1
+updatedAt: 2026-12-23
 title: ThreadLocal: Estado por Thread, Vazamentos e InheritableThreadLocal
 summary: ThreadLocal dá a cada thread sua própria cópia isolada de uma variável através de um mapa por thread, o que é poderoso mas vaza em threads de pool a menos que seja combinado com remove, e InheritableThreadLocal copia esse valor para threads filhas apenas no momento da criação.
 ---
@@ -37,7 +37,7 @@ Ambas as threads chamam `get()`/`set()` no exato mesmo objeto `CURRENT_USER`, ma
 
 ### O mecanismo: cada Thread possui um ThreadLocalMap, indexado pelo próprio ThreadLocal
 
-A isolação não é mágica — é um hash map. Todo objeto `Thread` carrega um campo interno `ThreadLocalMap`. Chamar `threadLocal.set(value)` não armazena nada dentro da instância de `ThreadLocal`; ela busca o mapa da própria `Thread.currentThread()` e armazena o valor lá, indexado pela própria instância de `ThreadLocal` (via `System.identityHashCode`, não `equals`/`hashCode`):
+O isolamento não é mágica: é um hash map. Todo objeto `Thread` tem um campo interno `ThreadLocalMap`. Chamar `threadLocal.set(value)` não guarda nada dentro do `ThreadLocal`: ele pega o mapa da `Thread.currentThread()` e guarda o valor lá, com o próprio `ThreadLocal` como chave. A comparação é por identidade, e a posição na tabela vem de um número que cada `ThreadLocal` recebe ao ser criado:
 
 ```java
 // conceitualmente, o que set() faz:
@@ -117,7 +117,21 @@ child.start();
 TRACE_ID.set("trace-xyz");   // o valor da própria pai muda; a filha já tem sua cópia
 ```
 
-Duas consequências decorrem de "cópia na criação": as threads worker de um pool são criadas uma vez e reutilizadas para muitas tarefas, então um `InheritableThreadLocal` vinculado na thread *submissora* é copiado para o mapa de uma worker apenas na primeira vez que essa worker é gerada — tarefas posteriores submetidas por outros chamadores não recebem uma cópia nova, porque nenhuma `Thread` nova está sendo criada por tarefa. E por padrão a cópia é uma simples cópia de referência (`childValue()` retorna o valor da pai sem alteração), então um valor *mutável* compartilhado dessa forma é o mesmo objeto tanto na pai quanto na filha, sem nenhuma sincronização entre elas — sobrescrever `childValue(T parentValue)` é como uma subclasse pode fazer uma cópia profunda ou transformá-lo em vez disso.
+Duas consequências decorrem da "cópia na criação". A primeira é perigosa com pools de threads. A worker é criada uma vez, e fica com o valor de **quem submeteu a tarefa que a criou**:
+
+```java
+static final InheritableThreadLocal<String> USER = new InheritableThreadLocal<>();
+var pool = Executors.newFixedThreadPool(1);
+
+USER.set("alice");
+pool.submit(USER::get).get();   // "alice": a worker foi criada agora
+USER.set("carol");
+pool.submit(USER::get).get();   // "alice" de novo: a tarefa da carol roda como alice
+```
+
+Se o valor é o usuário logado, a tarefa de uma pessoa roda com a identidade de outra. Para levar contexto a um pool, passe o valor como parâmetro da tarefa, ou defina e limpe dentro dela.
+
+A segunda: a cópia é só da referência (`childValue()` retorna o valor da thread pai). Se o valor é mutável, pai e filha usam o mesmo objeto, sem sincronização. Sobrescrever `childValue(T parentValue)` permite fazer uma cópia de verdade.
 
 ## Trade-offs
 
@@ -130,7 +144,7 @@ Duas consequências decorrem de "cópia na criação": as threads worker de um p
   BUFFER.remove();       // nunca alcançado — precisa estar em um finally
   ```
 
-- **`InheritableThreadLocal` só dispara em `new Thread(...)`, não em `ExecutorService.submit(...)` para um pool já em execução.** Código que espera que o contexto "simplesmente flua" para tarefas submetidas, da mesma forma que flui para uma thread filha criada manualmente, vai descobrir que ele simplesmente não chega, porque a thread worker já existia antes do valor ser definido.
+- **`InheritableThreadLocal` não funciona com pools.** A cópia acontece quando a thread é criada, e não no `submit(...)`. A tarefa não vê um valor vazio, que seria fácil de notar: ela vê o valor de quem fez a worker ser criada. Com virtual threads criadas uma por tarefa ele funciona, porque ali cada tarefa tem uma thread nova.
 - **Leituras obsoletas parecem leituras corretas.** `get()` retornando `null` ou um valor inicial é indistinguível de "nada foi definido nesta thread" — um valor vazado ou obsoleto de uma tarefa anterior na mesma thread de pool retorna de forma tão limpa quanto um valor novo, sem nenhuma exceção para sinalizar o erro.
 - **`ScopedValue` elimina toda essa classe de vazamento por construção onde se aplica** — veja o conceito `scoped-values` para a alternativa imutável e com desmontagem automática; ele cobre propagação de contexto de requisição e fan-out de concorrência estruturada, os dois casos para os quais `ThreadLocal`/`InheritableThreadLocal` são mais buscados hoje.
 

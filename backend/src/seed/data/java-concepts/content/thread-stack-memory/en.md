@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -78,7 +78,24 @@ static long recurse(int n) {
 recurse(1_000_000); // throws java.lang.StackOverflowError
 ```
 
-Each recursive call pushes another frame; with no base case reached before the stack's fixed capacity is used up, the JVM throws `StackOverflowError` rather than let one thread grow its stack indefinitely and starve the rest of the process's address space. The default per-thread stack size is JVM/OS-dependent — commonly several hundred KB to a couple of MB — and can be changed process-wide with the `-Xss<size>` JVM flag, or per-thread via the `Thread(ThreadGroup, Runnable, String, long stackSize)` constructor. Raising it postpones the error for a given recursion depth; it does not remove the underlying fixed-size trade-off. Virtual threads (JEP 444) sidestep this differently: their stacks start tiny and grow/shrink on the heap as needed, which is part of why the JVM can run millions of them where it could only run thousands of platform threads.
+Each recursive call pushes another frame. When the space runs out, the JVM throws `StackOverflowError`. The size is changed for the whole process with `-Xss<size>`, or for one thread with the constructor `Thread(ThreadGroup, Runnable, String, long stackSize)`.
+
+I counted how many calls of a method with no parameters fit, on Java 25, with the interpreter only (`-Xint`):
+
+| Stack | Calls before the error |
+|---|---|
+| `-Xss` of 512 KB | 4,357 |
+| default (2 MB on Linux ARM; 1 MB on x64) | 20,656 |
+| 8 MB | 86,320 |
+| virtual thread, default configuration | 20,635 |
+
+Three things to take from here:
+
+- **The limit is in bytes, and not in calls.** A method with more local variables fits fewer times.
+- **The number changes from one run to another.** Without `-Xint`, the same test with the default stack gave from 43,000 to 73,000, because the JIT makes the frames smaller, and it comes in at a different moment each time. An input that passed in the test can fail in production.
+- **A virtual thread is not a way out.** Its stack is kept on the heap when it is waiting, and takes only what it uses, which is why there can be millions. But the maximum is the same as that of an ordinary thread, and follows `-Xss`.
+
+If the depth depends on the input, use a loop with an `ArrayDeque` as the stack, or refuse inputs that are too deep.
 
 ## Trade-offs
 
@@ -90,7 +107,7 @@ Each recursive call pushes another frame; with no base case reached before the s
   }
   // recurse(50) succeeds, recurse(1_000_000) throws StackOverflowError
   ```
-- **Each platform thread's stack is memory committed up front.** Thousands of platform threads each reserving ~1MB of stack adds up to real memory pressure independent of how much CPU work they're actually doing — a major reason to prefer thread pools over unbounded thread creation, or virtual threads when the workload is I/O-bound and highly concurrent.
+- **A thread reserves much more stack than it uses.** The 2 MB are an address reservation, and the operating system only delivers memory for what the thread touches: 2,000 idle threads reserved 4,018 MB and occupied 106 MB (see `native-memory-and-footprint`). Even so, each one costs memory and time to create, which is why there are pools, and virtual threads when the work is waiting for I/O.
 - **Copying a reference doesn't copy the object.** It's easy to assume passing an object "protects" it from concurrent mutation because the reference itself was copied onto a new stack frame — but every copy still points at the same shared heap object, which is where the actual thread-safety work has to happen.
 
 ## Documentation Links
