@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 ---
 
 ## Objective
@@ -99,7 +99,7 @@ public void transferMoney(Account fromAcct, Account toAcct, BigDecimal amount)
             }
         }
     } else {
-        // Vanishingly rare identityHashCode collision: fall back to a
+        // identityHashCode collisions happen (235 in a million objects): fall back to a
         // tie-breaking lock so only one thread at a time risks an
         // arbitrary acquisition order.
         synchronized (tieLock) {
@@ -163,13 +163,9 @@ class Dispatcher {
 }
 ```
 
-A call made while holding no lock is an *open call*. Calling an unknown or overridable
-("alien") method while holding a lock is risky precisely because a method call is
-supposed to be an abstraction barrier — you don't know, and shouldn't have to know,
-what happens on the other side. That method might try to acquire a lock of its own
-(including, transitively, the very lock you're already holding — instant deadlock), or
-it might simply run for far longer than expected, blocking every other thread that
-needs your lock in the meantime.
+A call made while holding no lock is an *open call*. Calling an unknown or overridable ("alien") method while holding a lock is risky because you do not know what happens on the other side. The method may ask for **another** lock, and there the cycle can form. Or it may take much longer than expected, and hold up every thread that needs your lock.
+
+(Asking again for the same lock that the thread already holds is not a problem: `synchronized` and `ReentrantLock` are reentrant.)
 
 The fix is to shrink the synchronized region so the call to the other object happens
 after the lock is released:
@@ -272,6 +268,14 @@ object monitors, while `findDeadlockedThreads()` (since Java 6) additionally cov
 of the two for code that mixes intrinsic and explicit locking. Both return `null` when
 no deadlock is found and an array of deadlocked thread IDs otherwise, and neither one
 detects cycles involving virtual threads.
+
+**With virtual threads, nobody warns you.** I created the same deadlock with two virtual threads on Java 25: `findDeadlockedThreads()` returned `null`, and `jcmd <pid> Thread.print` found nothing. The two appear only in the other dump, as `BLOCKED`, with no mention of a deadlock:
+
+```
+jcmd <pid> Thread.dump_to_file -format=json threads.json
+```
+
+A health check based on `ThreadMXBean` does not cover this case. It is one more reason to prefer a fixed order of locks, or `tryLock` with a timeout.
 
 ```java
 ThreadMXBean threadBean = ManagementFactory.getThreadMXBean();

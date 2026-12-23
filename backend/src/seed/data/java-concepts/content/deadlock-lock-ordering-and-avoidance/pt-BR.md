@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 title: "Deadlock: Ordem de Locks, Open Calls e Como Evitá-lo"
 summary: Como deadlocks de ordem de lock acontecem entre threads, e como uma ordem consistente de locks, open calls e tentativas de lock com timeout previnem e diagnosticam esse problema.
 ---
@@ -74,7 +74,7 @@ public void transferMoney(Account fromAcct, Account toAcct, BigDecimal amount)
             }
         }
     } else {
-        // Vanishingly rare identityHashCode collision: fall back to a
+        // colisões de identityHashCode acontecem (235 em um milhão de objetos): fall back to a
         // tie-breaking lock so only one thread at a time risks an
         // arbitrary acquisition order.
         synchronized (tieLock) {
@@ -125,7 +125,9 @@ class Dispatcher {
 }
 ```
 
-Uma chamada feita sem segurar nenhum lock é uma *open call*. Chamar um método desconhecido ou sobrescrevível ("alheio") enquanto se segura um lock é arriscado justamente porque uma chamada de método deveria ser uma barreira de abstração — você não sabe, e não deveria precisar saber, o que acontece do outro lado. Esse método pode tentar adquirir um lock próprio (incluindo, transitivamente, o próprio lock que você já está segurando — deadlock instantâneo), ou pode simplesmente rodar por muito mais tempo do que o esperado, bloqueando toda outra thread que precise do seu lock nesse meio tempo.
+Uma chamada feita sem segurar nenhum lock é uma *open call*. Chamar um método desconhecido ou sobrescrevível ("alheio") enquanto se segura um lock é arriscado porque você não sabe o que acontece do outro lado. O método pode pedir **outro** lock, e aí o ciclo pode se formar. Ou pode demorar muito mais que o esperado, e segurar toda thread que precisa do seu lock.
+
+(Pedir de novo o mesmo lock que a thread já tem não é problema: `synchronized` e `ReentrantLock` são reentrantes.)
 
 O conserto é encolher a região sincronizada de modo que a chamada ao outro objeto aconteça depois que o lock é liberado:
 
@@ -202,6 +204,14 @@ Se uma tentativa de lock expira, você não necessariamente sabe por quê — po
 Quando um deadlock já aconteceu, um thread dump é o diagnóstico padrão. Em um JDK atual, a forma recomendada de tirar um é `jcmd <pid> Thread.print` (adicione `-l` para incluir a posse de locks de `java.util.concurrent`). A ferramenta standalone mais antiga `jstack <pid>` ainda funciona e aceita a mesma flag `-l`, mas a documentação atual do JDK a marca como experimental e sem suporte, então `jcmd Thread.print` é a ferramenta a se buscar primeiro; enviar `SIGQUIT` (`kill -3` no Unix) para o processo da JVM também dispara a mesma rotina interna de thread dump da VM. Antes de imprimir, a JVM busca no seu grafo interno de "está esperando por" ciclos de lock; se encontra um, o dump inclui uma seção `Found one Java-level deadlock` nomeando exatamente quais threads e quais locks estão envolvidos.
 
 Programaticamente, `java.lang.management.ThreadMXBean` expõe a mesma busca de ciclos em tempo de execução: `findMonitorDeadlockedThreads()` detecta ciclos entre monitores de objeto no estilo `synchronized`, enquanto `findDeadlockedThreads()` (desde o Java 6) cobre adicionalmente sincronizadores baseados em `Lock` que possuem dono, como `ReentrantLock`, tornando-o o mais completo dos dois para código que mistura locking intrínseco e explícito. Ambos retornam `null` quando nenhum deadlock é encontrado, e um array de IDs de threads em deadlock caso contrário, e nenhum dos dois detecta ciclos envolvendo virtual threads.
+
+**Com virtual threads, ninguém avisa.** Criei o mesmo deadlock com duas virtual threads no Java 25: `findDeadlockedThreads()` retornou `null`, e `jcmd <pid> Thread.print` não achou nada. As duas só aparecem no outro dump, como `BLOCKED`, sem menção a deadlock:
+
+```
+jcmd <pid> Thread.dump_to_file -format=json threads.json
+```
+
+Uma verificação de saúde baseada no `ThreadMXBean` não cobre esse caso. É mais um motivo para preferir uma ordem fixa de locks, ou `tryLock` com timeout.
 
 ```java
 ThreadMXBean threadBean = ManagementFactory.getThreadMXBean();

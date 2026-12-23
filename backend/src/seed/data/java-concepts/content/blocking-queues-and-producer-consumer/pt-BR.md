@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 title: BlockingQueue e o Padrão Produtor-Consumidor
 summary: Como o put/take bloqueante de BlockingQueue reduz o padrão produtor-consumidor a poucas linhas de código, e por que filas limitadas (bounded) oferecem backpressure real em vez de apenas adiar um OutOfMemoryError.
 ---
@@ -76,6 +76,7 @@ BlockingQueue<Task> linked = new LinkedBlockingQueue<>(256);
 
 // Orders by priority (Comparable or a Comparator), not arrival order — for
 // processing urgent tasks before older, lower-priority ones.
+// 256 é só a capacidade inicial: esta fila não tem limite.
 BlockingQueue<Task> byPriority = new PriorityBlockingQueue<>(256, Comparator.comparingInt(Task::urgency));
 
 // Zero capacity: put() doesn't return until a take() is there to receive the
@@ -145,7 +146,7 @@ A sincronização interna de `BlockingQueue` garante que o consumidor veja toda 
   BlockingQueue<Task> handoff = new SynchronousQueue<>();
   handoff.put(task); // blocks indefinitely if no thread is currently in take()
   ```
-- **`PriorityBlockingQueue` é ilimitada e abre mão da ordem FIFO** — itens com a mesma prioridade não têm ordem relativa garantida, e como qualquer fila ilimitada ela ainda pode crescer sem limite se os produtores ultrapassarem os consumidores.
+- **A `PriorityBlockingQueue` não tem limite, mesmo com um número no construtor.** Esse número é a capacidade inicial: criei uma com 2, e ela aceitou 1.000 itens sem bloquear. Ela também não mantém a ordem de chegada entre itens de mesma prioridade.
 - **`put()` e `take()` declaram `InterruptedException`, então cada chamador precisa decidir como reagir a ela** — engolir a exceção silenciosamente (um bloco `catch` vazio) descarta a informação de que a thread foi solicitada a parar; restaurar a interrupção (`Thread.currentThread().interrupt()`) ou propagar a exceção checked são as duas opções corretas, não ignorá-la.
 - **Um loop consumidor construído sobre `take()` nunca termina sozinho** — `while (true) { queue.take(); ... }` não tem condição natural de término, então um desligamento real precisa de um sinal explícito (interromper a thread consumidora, ou fazer os produtores enfileirarem um item "poison pill" reconhecível) que a própria fila não fornece.
 

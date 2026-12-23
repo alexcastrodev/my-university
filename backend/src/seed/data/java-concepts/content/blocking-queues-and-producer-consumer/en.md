@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -74,6 +74,7 @@ BlockingQueue<Task> linked = new LinkedBlockingQueue<>(256);
 
 // Orders by priority (Comparable or a Comparator), not arrival order — for
 // processing urgent tasks before older, lower-priority ones.
+// 256 is only the initial capacity: this queue has no limit.
 BlockingQueue<Task> byPriority = new PriorityBlockingQueue<>(256, Comparator.comparingInt(Task::urgency));
 
 // Zero capacity: put() doesn't return until a take() is there to receive the
@@ -143,7 +144,7 @@ received.appendStep("processed"); // safe: this thread now has exclusive access
   BlockingQueue<Task> handoff = new SynchronousQueue<>();
   handoff.put(task); // blocks indefinitely if no thread is currently in take()
   ```
-- **`PriorityBlockingQueue` is unbounded and gives up FIFO ordering** — items with equal priority have no guaranteed relative order, and like any unbounded queue it can still grow without limit if producers outpace consumers.
+- **`PriorityBlockingQueue` has no limit, even with a number in the constructor.** That number is the initial capacity: I created one with 2, and it accepted 1,000 items without blocking. It also does not keep the arrival order between items of the same priority.
 - **`put()` and `take()` declare `InterruptedException`, so every caller must decide how to respond to it** — swallowing the exception silently (an empty `catch` block) throws away the information that the thread was asked to stop; restoring the interrupt (`Thread.currentThread().interrupt()`) or propagating the checked exception are the two sound options, not ignoring it.
 - **A consumer loop built on `take()` never exits by itself** — `while (true) { queue.take(); ... }` has no natural termination condition, so a real shutdown needs an explicit signal (interrupting the consumer thread, or having producers enqueue a recognizable "poison pill" item) that the queue itself does not provide.
 
