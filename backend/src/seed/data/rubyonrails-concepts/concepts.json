@@ -1,5 +1,109 @@
 [
   {
+    "slug": "active-record-associations-polymorphic-sti-and-delegated-types",
+    "id": 22,
+    "title": "Active Record Associations: Polymorphic, STI, and Delegated Types",
+    "topic": "Database & ActiveRecord",
+    "summary": "Three ways for a table to point at more than one kind of thing, compared by the SQL they generate and by what the database still guarantees. Each one charges in a different place.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Validations, Callbacks, and Concerns",
+        "slug": "validations-callbacks-and-concerns",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Eager Loading Strategy and Bulk Database Operations",
+        "slug": "eager-loading-and-bulk-operations",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Zero-Downtime Schema Migrations at Scale",
+        "slug": "zero-downtime-schema-migrations",
+        "feature": "rubyonrails-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Active Record Associations: polymorphic, STI and delegated types, Rails Guides",
+        "url": "https://guides.rubyonrails.org/association_basics.html",
+        "type": "doc"
+      },
+      {
+        "label": "ActiveRecord::DelegatedType, Rails API",
+        "url": "https://api.rubyonrails.org/classes/ActiveRecord/DelegatedType.html",
+        "type": "doc"
+      },
+      {
+        "label": "ActiveRecord::Inheritance, Rails API",
+        "url": "https://api.rubyonrails.org/classes/ActiveRecord/Inheritance.html",
+        "type": "doc"
+      },
+      {
+        "label": "Single Table Inheritance, Patterns of Enterprise Application Architecture (Martin Fowler)",
+        "url": "https://martinfowler.com/eaaCatalog/singleTableInheritance.html",
+        "type": "doc"
+      },
+      {
+        "label": "Constraints, PostgreSQL docs",
+        "url": "https://www.postgresql.org/docs/current/ddl-constraints.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "validations-callbacks-and-concerns",
+    "id": 23,
+    "title": "Validations, Callbacks, and Concerns",
+    "topic": "Database & ActiveRecord",
+    "summary": "A validation is not a guarantee, a callback runs inside a transaction you may not be seeing, and a concern moves code without separating responsibilities. The limits of each, with real outputs.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Active Record Associations: Polymorphic, STI, and Delegated Types",
+        "slug": "active-record-associations-polymorphic-sti-and-delegated-types",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Transactions, Locking, and after_commit",
+        "slug": "transactions-locking-and-after-commit",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "N+1 Queries and Query Methods in Model Instance Methods",
+        "slug": "n-plus-one-and-query-methods-in-models",
+        "feature": "rubyonrails-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Active Record Validations, Rails Guides",
+        "url": "https://guides.rubyonrails.org/active_record_validations.html",
+        "type": "doc"
+      },
+      {
+        "label": "Active Record Callbacks, Rails Guides",
+        "url": "https://guides.rubyonrails.org/active_record_callbacks.html",
+        "type": "doc"
+      },
+      {
+        "label": "ActiveSupport::Concern, Rails API",
+        "url": "https://api.rubyonrails.org/classes/ActiveSupport/Concern.html",
+        "type": "doc"
+      },
+      {
+        "label": "ActiveRecord::Relation: create_or_find_by, Rails API",
+        "url": "https://api.rubyonrails.org/classes/ActiveRecord/Relation.html",
+        "type": "doc"
+      },
+      {
+        "label": "ActiveModel::Attributes::Normalization, Rails API",
+        "url": "https://api.rubyonrails.org/classes/ActiveModel/Attributes/Normalization/ClassMethods.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "n-plus-one-and-query-methods-in-models",
     "id": 1,
     "title": "N+1 Queries and Query Methods in Model Instance Methods",
@@ -37,6 +141,63 @@
       {
         "label": "The Complete Guide to Rails Performance — Common ActiveRecord Pitfalls",
         "url": "https://pragprog.com/titles/nragilperf/the-complete-guide-to-rails-performance/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "transactions-locking-and-after-commit",
+    "id": 24,
+    "title": "Transactions, Locking, and after_commit",
+    "topic": "Database & ActiveRecord",
+    "summary": "Ten threads added 1 to a balance 200 times and the total was 28. How to protect a contested value, what a nested transaction really does, and when it is safe to tell the outside world.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Validations, Callbacks, and Concerns",
+        "slug": "validations-callbacks-and-concerns",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Background Jobs: Idempotency, Fan-out/Fan-in, and Queue Choice",
+        "slug": "background-jobs-idempotency-and-fan-out",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Connection Pooling and pgbouncer Math",
+        "slug": "connection-pooling-and-pgbouncer",
+        "feature": "rubyonrails-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "ActiveRecord::Transactions, Rails API",
+        "url": "https://api.rubyonrails.org/classes/ActiveRecord/Transactions/ClassMethods.html",
+        "type": "doc"
+      },
+      {
+        "label": "ActiveRecord::Locking::Pessimistic, Rails API",
+        "url": "https://api.rubyonrails.org/classes/ActiveRecord/Locking/Pessimistic.html",
+        "type": "doc"
+      },
+      {
+        "label": "ActiveRecord::Locking::Optimistic, Rails API",
+        "url": "https://api.rubyonrails.org/classes/ActiveRecord/Locking/Optimistic.html",
+        "type": "doc"
+      },
+      {
+        "label": "Active Job Basics: transactional integrity, Rails Guides",
+        "url": "https://guides.rubyonrails.org/active_job_basics.html",
+        "type": "doc"
+      },
+      {
+        "label": "Explicit Locking, PostgreSQL docs",
+        "url": "https://www.postgresql.org/docs/current/explicit-locking.html",
+        "type": "doc"
+      },
+      {
+        "label": "Optimistic Offline Lock, Patterns of Enterprise Application Architecture (Martin Fowler)",
+        "url": "https://martinfowler.com/eaaCatalog/optimisticOfflineLock.html",
         "type": "doc"
       }
     ]
