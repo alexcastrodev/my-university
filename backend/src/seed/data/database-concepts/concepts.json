@@ -6151,6 +6151,113 @@
     ]
   },
   {
+    "slug": "constraints-vs-application-validation",
+    "id": 143,
+    "session": "Queries, Indexes and Schema",
+    "category": "PostgreSQL",
+    "title": "Constraints vs. Application Validation",
+    "topic": "Queries, Indexes & Schema",
+    "related": [
+      {
+        "label": "PostgreSQL MVCC, VACUUM, and Isolation Levels",
+        "slug": "postgresql-mvcc-vacuum-and-isolation-levels",
+        "feature": "database-concepts"
+      },
+      {
+        "label": "Changing Large PostgreSQL Tables Without Downtime",
+        "slug": "postgresql-changing-large-tables-without-downtime",
+        "feature": "database-concepts"
+      }
+    ],
+    "summary": "Checking in the code before saving let up to 35 duplicate e-mails through, even inside a transaction. Which rules are safe in the application and which only the database guarantees.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "PostgreSQL 18: Constraints",
+        "url": "https://www.postgresql.org/docs/18/ddl-constraints.html",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL 18: Transaction Isolation",
+        "url": "https://www.postgresql.org/docs/18/transaction-iso.html",
+        "type": "doc"
+      },
+      {
+        "label": "Bailis et al., \"Feral Concurrency Control\", SIGMOD 2015",
+        "url": "https://doi.org/10.1145/2723372.2737784",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "postgresql-job-queue-with-skip-locked",
+    "id": 144,
+    "session": "Queries, Indexes and Schema",
+    "category": "PostgreSQL",
+    "title": "PostgreSQL Job Queue with SKIP LOCKED",
+    "topic": "Queries, Indexes & Schema",
+    "related": [
+      {
+        "label": "PostgreSQL MVCC, VACUUM, and Isolation Levels",
+        "slug": "postgresql-mvcc-vacuum-and-isolation-levels",
+        "feature": "database-concepts"
+      },
+      {
+        "label": "PostgreSQL Table Partitioning",
+        "slug": "postgresql-table-partitioning",
+        "feature": "database-concepts"
+      }
+    ],
+    "summary": "Eight workers on the same queue: without a lock the same job was done up to 8 times; with FOR UPDATE almost everything stopped; with SKIP LOCKED, 10 thousand jobs without a single repetition.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "PostgreSQL 18: SELECT, The Locking Clause",
+        "url": "https://www.postgresql.org/docs/18/sql-select.html",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL 18: Explicit Locking",
+        "url": "https://www.postgresql.org/docs/18/explicit-locking.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "postgresql-changing-large-tables-without-downtime",
+    "id": 145,
+    "session": "Queries, Indexes and Schema",
+    "category": "PostgreSQL",
+    "title": "Changing Large PostgreSQL Tables Without Downtime",
+    "topic": "Queries, Indexes & Schema",
+    "related": [
+      {
+        "label": "Reducing Contention with Concurrent Index Creation",
+        "slug": "postgresql-concurrent-index-creation",
+        "feature": "database-concepts"
+      },
+      {
+        "label": "Constraints vs. Application Validation",
+        "slug": "constraints-vs-application-validation",
+        "feature": "database-concepts"
+      }
+    ],
+    "summary": "A 0.7 ms ALTER TABLE that stopped a table for 4 seconds, which changes are instant and which rewrite everything, and how to split the slow ones into steps that do not block.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "PostgreSQL 18: ALTER TABLE",
+        "url": "https://www.postgresql.org/docs/18/sql-altertable.html",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL 18: Explicit Locking",
+        "url": "https://www.postgresql.org/docs/18/explicit-locking.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "postgresql-jsonb-in-practice",
     "id": 140,
     "session": "Queries, Indexes and Schema",
@@ -6263,6 +6370,50 @@
       {
         "label": "Rizvi et al., \"Extending Query Rewriting Techniques for Fine-Grained Access Control\", SIGMOD 2004",
         "url": "https://doi.org/10.1145/1007568.1007631",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "bitemporal-data-and-temporal-constraints",
+    "id": 146,
+    "session": "Queries, Indexes and Schema",
+    "category": "PostgreSQL",
+    "title": "Bitemporal Data and Temporal Constraints",
+    "topic": "Queries, Indexes & Schema",
+    "related": [
+      {
+        "label": "Date Gaps, Missing Dates, and Overlapping Ranges",
+        "slug": "sql-date-gaps-and-overlapping-ranges",
+        "feature": "database-concepts"
+      },
+      {
+        "label": "Constraints vs. Application Validation",
+        "slug": "constraints-vs-application-validation",
+        "feature": "database-concepts"
+      }
+    ],
+    "summary": "Was the February salary 3,000 or 3,500? It depends on when you ask. How to keep the time of the fact and the time of the record, and how PostgreSQL 18 prevents overlapping periods.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "PostgreSQL 18: CREATE TABLE, WITHOUT OVERLAPS and PERIOD",
+        "url": "https://www.postgresql.org/docs/18/sql-createtable.html",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL 18: Range Types",
+        "url": "https://www.postgresql.org/docs/18/rangetypes.html",
+        "type": "doc"
+      },
+      {
+        "label": "Martin Fowler, \"Bitemporal History\"",
+        "url": "https://martinfowler.com/articles/bitemporal-history.html",
+        "type": "doc"
+      },
+      {
+        "label": "Richard Snodgrass, \"Developing Time-Oriented Database Applications in SQL\"",
+        "url": "https://www2.cs.arizona.edu/~rts/tdbbook.pdf",
         "type": "doc"
       }
     ]
