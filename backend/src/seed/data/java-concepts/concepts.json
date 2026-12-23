@@ -3308,6 +3308,54 @@
     ]
   },
   {
+    "slug": "null-safety-with-jspecify-and-nullaway",
+    "id": 122,
+    "session": "Design, Errors and Serialization",
+    "title": "Null Safety with JSpecify and NullAway",
+    "topic": "API Design & Craft",
+    "related": [
+      {
+        "label": "Optional: Correct Usage and the API's Own Warnings",
+        "slug": "optional-correct-usage",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Parameter Validation and Failing Fast",
+        "slug": "parameter-validation-and-fail-fast",
+        "feature": "java-concepts"
+      }
+    ],
+    "summary": "javac accepted a class with six null errors, and NullAway stopped the build. How to turn it on one package at a time, what Spring 7 has already annotated, and the null that got past both.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "JSpecify: Nullness User Guide",
+        "url": "https://jspecify.dev/docs/user-guide/",
+        "type": "doc"
+      },
+      {
+        "label": "NullAway: Practical Type-Based Null Safety for Java (2019)",
+        "url": "https://arxiv.org/abs/1907.02127",
+        "type": "doc"
+      },
+      {
+        "label": "NullAway: installation and options",
+        "url": "https://github.com/uber/NullAway",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Framework: Null-safety",
+        "url": "https://docs.spring.io/spring-framework/reference/core/null-safety.html",
+        "type": "doc"
+      },
+      {
+        "label": "JEP draft: Null-Restricted and Nullable Types",
+        "url": "https://openjdk.org/jeps/8303099",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "data-oriented-programming",
     "id": 84,
     "session": "Design, Errors and Serialization",
