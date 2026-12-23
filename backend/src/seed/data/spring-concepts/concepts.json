@@ -3099,6 +3099,54 @@
     ]
   },
   {
+    "slug": "multi-tenancy-with-hibernate-tenant-id",
+    "id": 131,
+    "category": "Spring Boot",
+    "title": "Multi-Tenancy in Spring Boot with Hibernate @TenantId",
+    "topic": "Production Patterns",
+    "related": [
+      {
+        "label": "PostgreSQL Row-Level Security",
+        "slug": "postgresql-row-level-security",
+        "feature": "database-concepts"
+      },
+      {
+        "label": "Object-Level Authorization: The User Who Changes the Id",
+        "slug": "object-level-authorization-and-idor",
+        "feature": "spring-concepts"
+      }
+    ],
+    "summary": "Hibernate filters the data of each company by itself. In nine situations tested, it protected in seven and leaked in two: native SQL and the cache.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Hibernate ORM User Guide: Multitenancy",
+        "url": "https://docs.hibernate.org/orm/7.1/userguide/html_single/",
+        "type": "doc"
+      },
+      {
+        "label": "Hibernate: @TenantId",
+        "url": "https://docs.jboss.org/hibernate/orm/7.1/javadocs/org/hibernate/annotations/TenantId.html",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL 18: Row Security Policies",
+        "url": "https://www.postgresql.org/docs/18/ddl-rowsecurity.html",
+        "type": "doc"
+      },
+      {
+        "label": "AWS: SaaS Tenant Isolation Strategies",
+        "url": "https://docs.aws.amazon.com/whitepapers/latest/saas-tenant-isolation-strategies/saas-tenant-isolation-strategies.html",
+        "type": "doc"
+      },
+      {
+        "label": "Azure Architecture Center: storage and data in multitenant solutions",
+        "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/multitenant/approaches/storage-data",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "spring-security-authentication-architecture",
     "id": 2,
     "session": "Authentication Architecture",
