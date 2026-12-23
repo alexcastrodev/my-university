@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-07
+version: 1.1
+updatedAt: 2026-12-23
 title: A Classe ArrayList
 summary: Como o armazenamento em array redimensionável do ArrayList oferece acesso indexado O(1) ao custo de inserções/remoções O(n) fora do final, e como gerenciar sua capacidade diretamente.
 ---
@@ -98,7 +98,7 @@ Integer[] ia2 = al.toArray(Integer[]::new); // JDK 11+, equivalent, no throwaway
   al.add(1, "x");   // shifts b, c, d one slot right
   ```
 
-  Uma `LinkedList` inverte esse trade-off.
+  Uma `LinkedList` não resolve: ela não desloca, mas antes precisa andar até a posição. Em 20.000 inserções no meio por índice, levou 165 ms, contra 6 ms do `ArrayList`. Veja `linked-list`.
 - **Um `ArrayList()` sem argumentos não aloca seu array subjacente até que o primeiro elemento seja adicionado** — `size()` é `0` imediatamente, mas nenhum array de 10 slots existe ainda; a alocação é adiada até a primeira chamada de `add()`, não no construtor.
 - **`ArrayList` não é sincronizado** — modificá-lo concorrentemente a partir de múltiplas threads, ou modificá-lo estruturalmente enquanto itera (fora pelo próprio `remove()` do iterator), produz comportamento indefinido ou uma `ConcurrentModificationException`:
 
@@ -107,6 +107,24 @@ Integer[] ia2 = al.toArray(Integer[]::new); // JDK 11+, equivalent, no throwaway
   for (String s : al) {
       al.add("c"); // ConcurrentModificationException on the next iteration
   }
+  ```
+
+  Não conte com a exceção para achar o erro. Remover o **penúltimo** elemento não lança nada, e o laço termina sem visitar o último:
+
+  ```java
+  var l = new ArrayList<>(List.of("a", "b", "c"));
+  for (String s : l) {
+      if (s.equals("b")) l.remove(s);   // sem exceção, e "c" nunca é visitado
+  }
+  l.removeIf("b"::equals);              // o jeito certo
+  ```
+
+- **`remove(1)` remove por posição, e não por valor:**
+
+  ```java
+  var n = new ArrayList<>(List.of(10, 20, 30, 1));
+  n.remove(1);                    // [10, 30, 1]: saiu o elemento do índice 1
+  n.remove(Integer.valueOf(1));   // [10, 30]: saiu o valor 1
   ```
 
 ## Lab

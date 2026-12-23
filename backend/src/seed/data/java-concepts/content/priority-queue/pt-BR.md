@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-07
+version: 1.1
+updatedAt: 2026-12-23
 title: A Classe PriorityQueue
 summary: Como o PriorityQueue ordena elementos por comparator em vez da ordem de inserção, via um heap, e por que iterar sobre ele não visita os elementos em ordem de prioridade da forma como poll() repetido faz.
 ---
@@ -95,8 +95,15 @@ Para recuperar elementos em ordem de prioridade, chamadas repetidas de `poll()` 
   List<Integer> viaPoll = new ArrayList<>();
   while (!pq.isEmpty()) viaPoll.add(pq.poll());            // [1, 2, 3] — actually sorted
   ```
-- **`offer`/`poll`/`remove` são O(log n); `peek`/`element` são O(1)** — o heap só garante que a cabeça é o elemento extremo, não que o resto do array está ordenado, o que é o que torna inserção/remoção logarítmicas em vez do O(n log n) que uma ordenação completa custaria.
-- **Os elementos precisam ser mutuamente comparáveis, ou um `Comparator` precisa ser fornecido** — assim como com `TreeSet`, uma falha de comparação aparece como `ClassCastException` no ponto em que uma operação de ordenação roda, não em tempo de compilação nem no momento da inserção isoladamente.
+- **`offer` e `poll` são O(log n), `peek` é O(1), e `remove(Object)` e `contains` são O(n).** O heap só garante que a cabeça é o menor. Para achar qualquer outro elemento, ele precisa olhar um por um.
+- **Empates não saem na ordem de chegada.** Pus cinco tarefas com a mesma prioridade, de `a` a `e`, e elas saíram como `a, e, d, c, b`. Se a ordem importa, acrescente um número de sequência para desempatar:
+
+  ```java
+  record Task(String name, int priority, long seq) {}
+  Comparator.comparingInt(Task::priority).thenComparingLong(Task::seq);
+  ```
+- **Mudar a prioridade de um elemento que já está na fila não o move.** Pus 1, 2 e 3, mudei o terceiro para 0, e o `poll()` ainda devolveu o 1. Remova, mude e adicione de novo, ou use elementos imutáveis.
+- **Os elementos precisam ser comparáveis, ou você precisa fornecer um `Comparator`.** O compilador não verifica: o primeiro `add` de um objeto que não é `Comparable` lança `ClassCastException`.
 - **Elementos `null` são rejeitados de imediato** (`NullPointerException`), pelo mesmo motivo que `Queue` proíbe `null` em outros lugares: `null` dobra como sentinela de fila-vazia para `peek()`/`poll()`.
 
 ## Lab

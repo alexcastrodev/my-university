@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-18
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -110,24 +110,44 @@ ScopedValue.where(USER, "alice")
 
 Both bindings share one scope: they take effect together when `run()` starts and are torn down together when it returns. This is the normal way to establish a whole request context in one place, instead of nesting a `run()` per key.
 
-### Inheritance by child threads and `StructuredTaskScope`
+### Inheritance: only by the subtasks of a `StructuredTaskScope`
 
-A scoped value binding is visible to threads created *inside* its extent, without any `InheritableThreadLocal` equivalent and without copying the value per thread:
+A thread created inside the extent does **not** inherit the binding. The exception is the subtasks of a `StructuredTaskScope`, which see it with no copy of the value per thread:
 
 ```java
 static final ScopedValue<String> REQUEST_ID = ScopedValue.newInstance();
 
-ScopedValue.where(REQUEST_ID, "req-42").run(() -> {
+ScopedValue.where(REQUEST_ID, "req-42").call(() -> {   // call(), because join() throws InterruptedException
     try (var scope = StructuredTaskScope.open()) {
         var user  = scope.fork(() -> fetchUser(REQUEST_ID.get()));    // sees "req-42"
         var order = scope.fork(() -> fetchOrder(REQUEST_ID.get()));   // sees "req-42"
         scope.join();
-        render(user.get(), order.get());
+        return render(user.get(), order.get());
     }
 });
 ```
 
-This is where the two Java 25 concurrency features fit together: `StructuredTaskScope` guarantees the forked subtasks finish before the `try` block exits, which means they are guaranteed to finish *inside* the scoped value's extent — so the binding they read cannot be torn down while they are still running. A plain `Thread.start()` inside the extent inherits the binding too, but nothing forces that thread to end before the scope does; a binding that outlives its structure is exactly what `StructureViolationException` exists to report. The sibling `structured-concurrency` concept covers the scope side of this pairing; note that `StructuredTaskScope` is still a preview API in Java 25 while `ScopedValue` is final.
+I read the value from each kind of thread, all started inside the extent, on Java 25:
+
+| Who reads | Result |
+|---|---|
+| subtask of `StructuredTaskScope` | `req-42` |
+| `Thread.ofPlatform().start(...)` | `NoSuchElementException` |
+| `Thread.ofVirtual().start(...)` | `NoSuchElementException` |
+| `newVirtualThreadPerTaskExecutor()` | `NoSuchElementException` |
+| `CompletableFuture.supplyAsync(...)` | `NoSuchElementException` |
+| `parallelStream()` | **`req-42` in some elements, error in others** |
+
+It is on purpose. `StructuredTaskScope` guarantees that the subtasks finish before the `try` block ends, so the value is always valid while they run. An ordinary thread gives no such guarantee.
+
+The last line is the trap: in a `parallelStream()`, part of the work runs on the thread that called it, and that part works. In the other cases, read the value before and bind it again inside the task:
+
+```java
+String id = REQUEST_ID.get();
+executor.submit(() -> ScopedValue.where(REQUEST_ID, id).call(() -> fetchUser(REQUEST_ID.get())));
+```
+
+The `structured-concurrency` concept covers the scope side. `StructuredTaskScope` is still in preview in Java 25, while `ScopedValue` is final.
 
 ### How this relates to the memory model
 
@@ -165,7 +185,7 @@ The companion `visibility-and-safe-publication` concept covers what it takes to 
 
 - **Retrofitting an existing `ThreadLocal`-based stack is not a mechanical rename.** The bind site has to be hoisted to a point that encloses every read — typically a servlet filter or handler wrapper — and any library on the path that reads the old `ThreadLocal` keeps needing it, so mixed setups are common during migration.
 
-- **Interop with frameworks and thread pools you don't control.** A task handed to an executor you did not create runs on a thread outside your extent, so the binding does not follow it; the value has to be captured explicitly and rebound inside the task if it needs to cross that boundary.
+- **It does not reach executors, and neither the ones you created.** A task in an executor, in a `CompletableFuture` or in an ordinary thread does not see the binding. The value has to be read before and bound again inside the task.
 
 ## Lab
 
