@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-07
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -96,7 +96,7 @@ Integer[] ia2 = al.toArray(Integer[]::new); // JDK 11+, equivalent, no throwaway
   al.add(1, "x");   // shifts b, c, d one slot right
   ```
 
-  A `LinkedList` inverts this trade-off.
+  A `LinkedList` does not solve it: it does not shift, but it has to walk to the position first. In 20,000 insertions in the middle by index, it took 165 ms, against 6 ms for `ArrayList`. See `linked-list`.
 - **A no-arg `ArrayList()` doesn't allocate its backing array until the first element is added** — `size()` is `0` immediately, but no 10-slot array exists yet; the allocation is deferred to the first `add()` call, not the constructor.
 - **`ArrayList` is not synchronized** — concurrently modifying it from multiple threads, or structurally modifying it while iterating (other than through the iterator's own `remove()`), produces undefined behavior or a `ConcurrentModificationException`:
 
@@ -105,6 +105,24 @@ Integer[] ia2 = al.toArray(Integer[]::new); // JDK 11+, equivalent, no throwaway
   for (String s : al) {
       al.add("c"); // ConcurrentModificationException on the next iteration
   }
+  ```
+
+  Do not count on the exception to find the mistake. Removing the **second to last** element does not throw anything, and the loop ends without visiting the last one:
+
+  ```java
+  var l = new ArrayList<>(List.of("a", "b", "c"));
+  for (String s : l) {
+      if (s.equals("b")) l.remove(s);   // no exception, and "c" is never visited
+  }
+  l.removeIf("b"::equals);              // the right way
+  ```
+
+- **`remove(1)` removes by position, and not by value:**
+
+  ```java
+  var n = new ArrayList<>(List.of(10, 20, 30, 1));
+  n.remove(1);                    // [10, 30, 1]: the element at index 1 left
+  n.remove(Integer.valueOf(1));   // [10, 30]: the value 1 left
   ```
 
 ## Lab

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-07
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -93,8 +93,15 @@ To retrieve elements in priority order, repeated `poll()` (or `remove()`) calls 
   List<Integer> viaPoll = new ArrayList<>();
   while (!pq.isEmpty()) viaPoll.add(pq.poll());            // [1, 2, 3] — actually sorted
   ```
-- **`offer`/`poll`/`remove` are O(log n); `peek`/`element` are O(1)** — the heap only guarantees the head is the extreme element, not that the rest of the array is sorted, which is what makes insertion/removal logarithmic instead of the O(n log n) a full sort would cost.
-- **Elements must be mutually comparable, or a `Comparator` must be supplied** — as with `TreeSet`, a comparison failure surfaces as a `ClassCastException` at the point an ordering operation runs, not at compile time or insertion time in isolation.
+- **`offer` and `poll` are O(log n), `peek` is O(1), and `remove(Object)` and `contains` are O(n).** The heap only guarantees that the head is the smallest. To find any other element, it has to look at them one by one.
+- **Ties do not come out in arrival order.** I put in five tasks with the same priority, from `a` to `e`, and they came out as `a, e, d, c, b`. If the order matters, add a sequence number to break the tie:
+
+  ```java
+  record Task(String name, int priority, long seq) {}
+  Comparator.comparingInt(Task::priority).thenComparingLong(Task::seq);
+  ```
+- **Changing the priority of an element that is already in the queue does not move it.** I put in 1, 2 and 3, changed the third one to 0, and `poll()` still returned the 1. Remove, change, and add again, or use immutable elements.
+- **The elements must be comparable, or you must supply a `Comparator`.** The compiler does not check it: the first `add` of an object that is not `Comparable` throws `ClassCastException`.
 - **`null` elements are rejected outright** (`NullPointerException`), for the same reason `Queue` disallows `null` elsewhere: `null` doubles as the empty-queue sentinel for `peek()`/`poll()`.
 
 ## Lab
