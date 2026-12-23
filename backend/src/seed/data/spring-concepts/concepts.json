@@ -3124,6 +3124,39 @@
     ]
   },
   {
+    "slug": "streaming-large-exports-without-running-out-of-memory",
+    "id": 135,
+    "category": "Spring Boot",
+    "title": "Streaming Large Exports Without Running Out of Memory",
+    "topic": "Production Patterns",
+    "related": [
+      {
+        "label": "Connection Pool Sizing with HikariCP",
+        "slug": "connection-pool-sizing-with-hikaricp",
+        "feature": "spring-concepts"
+      },
+      {
+        "label": "Bulk Inserts: From saveAll to COPY",
+        "slug": "bulk-inserts-from-saveall-to-copy",
+        "feature": "spring-concepts"
+      }
+    ],
+    "summary": "With 2 million rows and a 256 MB heap, four common ways of exporting ran out of memory. The fifth used 44 MB. And the time limit that delivers the file cut, with status 200.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Spring Framework: Asynchronous Requests",
+        "url": "https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-ann-async.html",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL JDBC: Getting results based on a cursor",
+        "url": "https://jdbc.postgresql.org/documentation/query/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "idempotent-endpoints-in-spring",
     "id": 123,
     "category": "Spring Boot",
@@ -3152,6 +3185,54 @@
       {
         "label": "Stripe API: Idempotent requests",
         "url": "https://docs.stripe.com/api/idempotent_requests",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "long-running-operations-with-202-and-status",
+    "id": 136,
+    "category": "Spring Boot",
+    "title": "Long-Running Operations with 202 and a Status Resource",
+    "topic": "Production Patterns",
+    "related": [
+      {
+        "label": "Idempotent Endpoints in Spring",
+        "slug": "idempotent-endpoints-in-spring",
+        "feature": "spring-concepts"
+      },
+      {
+        "label": "PostgreSQL Job Queue with SKIP LOCKED",
+        "slug": "postgresql-job-queue-with-skip-locked",
+        "feature": "database-concepts"
+      },
+      {
+        "label": "Server-Sent Events with SseEmitter",
+        "slug": "server-sent-events-with-sseemitter",
+        "feature": "spring-concepts"
+      },
+      {
+        "label": "Webhooks: Signatures, Retries and Duplicates",
+        "slug": "webhooks-signatures-retries-and-duplicates",
+        "feature": "system-design"
+      }
+    ],
+    "summary": "The report takes 3 minutes, and the connection drops in 1. Answer at once with 202, follow the progress at an address, and what happens when the server is shut down in the middle, with one table in PostgreSQL.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Google AIP-151: Long-running operations",
+        "url": "https://google.aip.dev/151",
+        "type": "doc"
+      },
+      {
+        "label": "Azure Architecture Center: Asynchronous Request-Reply pattern",
+        "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/asynchronous-request-reply",
+        "type": "doc"
+      },
+      {
+        "label": "RFC 9110: 202 Accepted, 303 See Other and Retry-After",
+        "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
         "type": "doc"
       }
     ]
@@ -4121,6 +4202,55 @@
       {
         "label": "WHATWG Fetch Standard — the current specification defining CORS",
         "url": "https://fetch.spec.whatwg.org/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "security-headers-and-strict-csp-in-spring-security",
+    "id": 137,
+    "category": "Spring Security",
+    "session": "Filters, CSRF and CORS",
+    "title": "Security Headers and a Strict CSP in Spring Security",
+    "topic": "Spring Security",
+    "related": [
+      {
+        "label": "CORS: Same-Origin Policy, Preflight, and @CrossOrigin vs http.cors()",
+        "slug": "spring-security-cors-configuration",
+        "feature": "spring-concepts"
+      },
+      {
+        "label": "CSRF Protection: CsrfFilter, CsrfTokenRepository, and Practical Customization",
+        "slug": "spring-security-csrf-protection",
+        "feature": "spring-concepts"
+      },
+      {
+        "label": "Custom Filters in the Spring Security Filter Chain",
+        "slug": "spring-security-custom-filters-in-the-chain",
+        "feature": "spring-concepts"
+      }
+    ],
+    "summary": "The same page with an XSS hole, opened in Chrome: without CSP, both attacks ran. With a nonce, neither. What Spring Security already sends, and the part it cannot guess.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Weichselbaum et al., \"CSP Is Dead, Long Live CSP!\" (ACM CCS 2016)",
+        "url": "https://research.google/pubs/csp-is-dead-long-live-csp-on-the-insecurity-of-whitelists-and-the-future-of-content-security-policy/",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Security: Security HTTP Response Headers",
+        "url": "https://docs.spring.io/spring-security/reference/servlet/exploits/headers.html",
+        "type": "doc"
+      },
+      {
+        "label": "web.dev: Mitigate XSS with a strict Content Security Policy",
+        "url": "https://web.dev/articles/strict-csp",
+        "type": "doc"
+      },
+      {
+        "label": "W3C: Content Security Policy Level 3",
+        "url": "https://www.w3.org/TR/CSP3/",
         "type": "doc"
       }
     ]
