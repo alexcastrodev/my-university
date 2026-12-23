@@ -312,6 +312,47 @@
     ]
   },
   {
+    "slug": "spring-aop-proxies-aspects-and-self-invocation",
+    "id": 98,
+    "category": "Spring Boot",
+    "title": "Spring AOP: Proxies, Aspects, and Self-Invocation",
+    "topic": "Core Spring & Boot",
+    "related": [
+      {
+        "label": "@Transactional: Propagation, Isolation, and Proxy Pitfalls",
+        "slug": "transactional-propagation-isolation-and-proxy-pitfalls"
+      },
+      {
+        "label": "Method Security: Preauthorization and Postauthorization",
+        "slug": "spring-security-method-security-preauthorization-and-postauthorization"
+      }
+    ],
+    "summary": "How Spring wraps a bean in a proxy to apply @Transactional, @Cacheable and your own aspects, which calls the proxy intercepts, and why a call through this, a private method or a final method skips the aspect with no error.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Aspect-Oriented Programming (Kiczales et al., ECOOP 1997)",
+        "url": "https://doi.org/10.1007/BFb0053381",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Framework Reference: Proxying Mechanisms",
+        "url": "https://docs.spring.io/spring-framework/reference/core/aop/proxying.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Framework Reference: Aspect Oriented Programming with Spring",
+        "url": "https://docs.spring.io/spring-framework/reference/core/aop.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Framework Reference: Declaring Advice",
+        "url": "https://docs.spring.io/spring-framework/reference/core/aop/ataspectj/advice.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "spring-boot-actuator-endpoints",
     "id": 47,
     "category": "Spring Boot",
@@ -950,6 +991,107 @@
       {
         "label": "Vlad Mihalcea — The best way to use Java Records with JPA and Hibernate",
         "url": "https://vladmihalcea.com/java-records-jpa-hibernate/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "transactional-propagation-isolation-and-proxy-pitfalls",
+    "id": 99,
+    "category": "Spring Boot",
+    "title": "@Transactional: Propagation, Isolation, and Proxy Pitfalls",
+    "topic": "Data Access",
+    "related": [
+      {
+        "label": "Spring AOP: Proxies, Aspects, and Self-Invocation",
+        "slug": "spring-aop-proxies-aspects-and-self-invocation"
+      },
+      {
+        "label": "JPA Optimistic and Pessimistic Locking",
+        "slug": "jpa-optimistic-and-pessimistic-locking"
+      },
+      {
+        "label": "Spring Application Events: @EventListener and @TransactionalEventListener",
+        "slug": "spring-application-events"
+      }
+    ],
+    "summary": "What @Transactional decides for you: which exceptions roll back, what happens when one transactional method calls another, and why a transaction at READ COMMITTED still loses updates. With lost update and write skew reproduced on PostgreSQL 18.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "A Critique of ANSI SQL Isolation Levels (Berenson et al., 1995)",
+        "url": "https://doi.org/10.1145/568271.223785",
+        "type": "doc"
+      },
+      {
+        "label": "Serializable Snapshot Isolation in PostgreSQL (Ports and Grittner, 2012)",
+        "url": "https://doi.org/10.14778/2367502.2367523",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Framework Reference: Transaction Propagation",
+        "url": "https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/tx-propagation.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Framework Reference: Using @Transactional",
+        "url": "https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/annotations.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Framework Reference: Rolling Back a Declarative Transaction",
+        "url": "https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/rolling-back.html",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL: Transaction Isolation",
+        "url": "https://www.postgresql.org/docs/18/transaction-iso.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "jpa-optimistic-and-pessimistic-locking",
+    "id": 100,
+    "category": "Spring Boot",
+    "title": "JPA Optimistic and Pessimistic Locking",
+    "topic": "Data Access",
+    "related": [
+      {
+        "label": "@Transactional: Propagation, Isolation, and Proxy Pitfalls",
+        "slug": "transactional-propagation-isolation-and-proxy-pitfalls"
+      },
+      {
+        "label": "Hibernate's First-Level and Second-Level Cache",
+        "slug": "hibernate-first-and-second-level-cache"
+      }
+    ],
+    "summary": "How to stop one save from erasing another: @Version for edits made by people, pessimistic locks for frequent contention, an atomic UPDATE for simple arithmetic. With measured attempts and times, retry, SKIP LOCKED and the bulk update trap.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "On Optimistic Methods for Concurrency Control (Kung and Robinson, 1981)",
+        "url": "https://doi.org/10.1145/319566.319567",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Data JPA Reference: Locking",
+        "url": "https://docs.spring.io/spring-data/jpa/reference/jpa/locking.html",
+        "type": "doc"
+      },
+      {
+        "label": "Hibernate ORM User Guide: Locking",
+        "url": "https://docs.hibernate.org/orm/7.4/userguide/html_single/#locking",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Framework Reference: Resilience Features",
+        "url": "https://docs.spring.io/spring-framework/reference/core/resilience.html",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL: Explicit Locking",
+        "url": "https://www.postgresql.org/docs/18/explicit-locking.html",
         "type": "doc"
       }
     ]
