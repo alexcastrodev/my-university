@@ -2736,6 +2736,60 @@
     ]
   },
   {
+    "slug": "erasure-coding",
+    "id": 95,
+    "session": "Replication, Partitioning and Hashing",
+    "title": "Erasure Coding: Durability Without Three Copies",
+    "topic": "Replication & Consistency",
+    "summary": "Three copies occupy 3 times the space and survive the loss of 2. A 6+3 code occupies 1.5 and survives the loss of 3. How it works, with an XOR first, and the price that shows up at the time of repair.",
+    "publishedAt": "2026-12-23",
+    "difficulty": "Advanced",
+    "readingTime": 11,
+    "tags": [
+      "Storage",
+      "Durability",
+      "Replication",
+      "Cost"
+    ],
+    "prerequisites": [],
+    "related": [
+      {
+        "label": "Object Storage and the Direct-Upload Pattern",
+        "slug": "object-storage-and-direct-upload"
+      },
+      {
+        "label": "Single-Leader Replication",
+        "slug": "single-leader-replication"
+      },
+      {
+        "label": "Merkle Trees: Hash Trees for Efficient Verification and Anti-Entropy",
+        "slug": "merkle-trees"
+      }
+    ],
+    "references": [
+      {
+        "label": "Huang et al., \"Erasure Coding in Windows Azure Storage\" (USENIX ATC 2012)",
+        "url": "https://www.usenix.org/conference/atc12/technical-sessions/presentation/huang",
+        "type": "paper"
+      },
+      {
+        "label": "Muralidhar et al., \"f4: Facebook's Warm BLOB Storage System\" (OSDI 2014)",
+        "url": "https://www.usenix.org/conference/osdi14/technical-sessions/presentation/muralidhar",
+        "type": "paper"
+      },
+      {
+        "label": "Apache Hadoop: HDFS Erasure Coding",
+        "url": "https://hadoop.apache.org/docs/stable/hadoop-project-dist/hadoop-hdfs/HDFSErasureCoding.html",
+        "type": "doc"
+      },
+      {
+        "label": "Backblaze: Reed-Solomon coding explained, with Java code",
+        "url": "https://www.backblaze.com/blog/reed-solomon/",
+        "type": "engineering"
+      }
+    ]
+  },
+  {
     "slug": "merkle-trees",
     "id": 81,
     "session": "Replication, Partitioning and Hashing",
