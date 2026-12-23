@@ -216,6 +216,53 @@
     ]
   },
   {
+    "slug": "escape-analysis-and-scalar-replacement",
+    "id": 20,
+    "title": "Escape Analysis and Scalar Replacement: When the JIT Deletes the Allocation",
+    "topic": "Compilation & Bytecode",
+    "related": [
+      {
+        "label": "JIT Compilation and Tiered Compilation: C1, C2, and Warm-Up",
+        "slug": "jit-tiered-compilation",
+        "feature": "jvm-concepts"
+      },
+      {
+        "label": "Microbenchmarking Pitfalls and JMH",
+        "slug": "microbenchmarking-and-jmh",
+        "feature": "jvm-concepts"
+      },
+      {
+        "label": "Object Layout and Compact Object Headers",
+        "slug": "object-layout-and-compact-object-headers",
+        "feature": "jvm-concepts"
+      }
+    ],
+    "summary": "How the C2 compiler finds out that an object never leaves its method and replaces it with local values, why a single rare branch brings the allocation back, and what partial escape analysis changes, measured on JDK 21 and 25.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Choi et al., \"Escape Analysis for Java\" (OOPSLA 1999)",
+        "url": "https://doi.org/10.1145/320384.320386",
+        "type": "doc"
+      },
+      {
+        "label": "Stadler, Würthinger, Mössenböck, \"Partial Escape Analysis and Scalar Replacement for Java\" (CGO 2014)",
+        "url": "https://ssw.jku.at/Research/Papers/Stadler14/Stadler2014-CGO-PEA.pdf",
+        "type": "doc"
+      },
+      {
+        "label": "Aleksey Shipilëv, JVM Anatomy Quark #18: Scalar Replacement",
+        "url": "https://shipilev.net/jvm/anatomy-quarks/18-scalar-replacement/",
+        "type": "doc"
+      },
+      {
+        "label": "JDK-8287061: scalar replaced objects in allocation merges",
+        "url": "https://bugs.openjdk.org/browse/JDK-8287061",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "heap-analysis-and-oom-diagnosis",
     "id": 4,
     "title": "Heap Analysis and Reading OutOfMemoryError Correctly",
@@ -295,6 +342,63 @@
       {
         "label": "JEP 280: Indify String Concatenation",
         "url": "https://openjdk.org/jeps/280",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "object-layout-and-compact-object-headers",
+    "id": 21,
+    "title": "Object Layout and Compact Object Headers",
+    "topic": "Memory & Performance",
+    "related": [
+      {
+        "label": "Heap Analysis and Reading OutOfMemoryError Correctly",
+        "slug": "heap-analysis-and-oom-diagnosis",
+        "feature": "jvm-concepts"
+      },
+      {
+        "label": "String Performance: Compact Strings, Deduplication, and Concatenation",
+        "slug": "string-performance",
+        "feature": "jvm-concepts"
+      },
+      {
+        "label": "Escape Analysis and Scalar Replacement: When the JIT Deletes the Allocation",
+        "slug": "escape-analysis-and-scalar-replacement",
+        "feature": "jvm-concepts"
+      }
+    ],
+    "summary": "What a Java object really occupies: what lives in the header, how alignment rounds every size to a multiple of 8, and what changes with compact object headers, the default since JDK 27.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "JEP 450: Compact Object Headers (Experimental)",
+        "url": "https://openjdk.org/jeps/450",
+        "type": "doc"
+      },
+      {
+        "label": "JEP 519: Compact Object Headers",
+        "url": "https://openjdk.org/jeps/519",
+        "type": "doc"
+      },
+      {
+        "label": "JEP 534: Compact Object Headers by Default",
+        "url": "https://openjdk.org/jeps/534",
+        "type": "doc"
+      },
+      {
+        "label": "Bacon et al., \"Thin Locks: Featherweight Synchronization for Java\" (PLDI 1998)",
+        "url": "https://doi.org/10.1145/277650.277734",
+        "type": "doc"
+      },
+      {
+        "label": "Aleksey Shipilëv, JVM Anatomy Quark #24: Object Alignment",
+        "url": "https://shipilev.net/jvm/anatomy-quarks/24-object-alignment/",
+        "type": "doc"
+      },
+      {
+        "label": "Scott Oaks, \"Java Performance\", 2nd Edition (O'Reilly, 2020), Chapter 7 \"Heap Memory Best Practices\"",
+        "url": "https://www.oreilly.com/library/view/java-performance-2nd/9781492056102/",
         "type": "doc"
       }
     ]
@@ -678,6 +782,58 @@
     ]
   },
   {
+    "slug": "thread-dumps-and-diagnosing-hangs-with-jcmd",
+    "id": 22,
+    "title": "Thread Dumps: Diagnosing Hangs with jcmd",
+    "topic": "Profiling & Benchmarking",
+    "related": [
+      {
+        "label": "Java Flight Recorder: Low-Overhead Production Profiling",
+        "slug": "java-flight-recorder",
+        "feature": "jvm-concepts"
+      },
+      {
+        "label": "async-profiler and Flame Graphs",
+        "slug": "async-profiler-and-flame-graphs",
+        "feature": "jvm-concepts"
+      },
+      {
+        "label": "Thread Model: Legacy Control vs. Virtual Threads",
+        "slug": "thread-model-legacy-vs-virtual-threads",
+        "feature": "java-concepts"
+      }
+    ],
+    "summary": "How to take and read a thread dump, spot a thread that burns CPU and a deadlock, and why Thread.print does not show virtual threads that are stuck, with real JDK 25 output.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "The jcmd Command, JDK 25",
+        "url": "https://docs.oracle.com/en/java/javase/25/docs/specs/man/jcmd.html",
+        "type": "doc"
+      },
+      {
+        "label": "JEP 444: Virtual Threads",
+        "url": "https://openjdk.org/jeps/444",
+        "type": "doc"
+      },
+      {
+        "label": "JDK-8356870: updates to Thread.dump_to_file",
+        "url": "https://bugs.openjdk.org/browse/JDK-8356870",
+        "type": "doc"
+      },
+      {
+        "label": "Coffman, Elphick, Shoshani, \"System Deadlocks\" (ACM Computing Surveys, 1971)",
+        "url": "https://doi.org/10.1145/356586.356588",
+        "type": "doc"
+      },
+      {
+        "label": "Brian Goetz et al., \"Java Concurrency in Practice\" (Addison-Wesley, 2006), Chapter 10 \"Avoiding Liveness Hazards\"",
+        "url": "https://jcip.net/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "java-flight-recorder",
     "id": 6,
     "title": "Java Flight Recorder: Low-Overhead Production Profiling",
@@ -720,6 +876,58 @@
       {
         "label": "JEP 520: JFR Method Timing & Tracing",
         "url": "https://openjdk.org/jeps/520",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "async-profiler-and-flame-graphs",
+    "id": 23,
+    "title": "async-profiler and Flame Graphs",
+    "topic": "Profiling & Benchmarking",
+    "related": [
+      {
+        "label": "Java Flight Recorder: Low-Overhead Production Profiling",
+        "slug": "java-flight-recorder",
+        "feature": "jvm-concepts"
+      },
+      {
+        "label": "Microbenchmarking Pitfalls and JMH",
+        "slug": "microbenchmarking-and-jmh",
+        "feature": "jvm-concepts"
+      },
+      {
+        "label": "Thread Dumps: Diagnosing Hangs with jcmd",
+        "slug": "thread-dumps-and-diagnosing-hangs-with-jcmd",
+        "feature": "jvm-concepts"
+      }
+    ],
+    "summary": "How to find where a Java program spends CPU and allocates memory, read a flame graph without mistaking width for time, and why a profiler that samples at safepoints blames the wrong method.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "async-profiler",
+        "url": "https://github.com/async-profiler/async-profiler",
+        "type": "doc"
+      },
+      {
+        "label": "async-profiler: Profiling modes",
+        "url": "https://github.com/async-profiler/async-profiler/blob/master/docs/ProfilingModes.md",
+        "type": "doc"
+      },
+      {
+        "label": "Mytkowicz, Diwan, Hauswirth, Sweeney, \"Evaluating the Accuracy of Java Profilers\" (PLDI 2010)",
+        "url": "https://plv.colorado.edu/papers/mytkowicz-pldi10.pdf",
+        "type": "doc"
+      },
+      {
+        "label": "Brendan Gregg, \"The Flame Graph\" (Communications of the ACM, 2016)",
+        "url": "https://doi.org/10.1145/2909476",
+        "type": "doc"
+      },
+      {
+        "label": "Brendan Gregg: Flame Graphs",
+        "url": "https://www.brendangregg.com/flamegraphs.html",
         "type": "doc"
       }
     ]
