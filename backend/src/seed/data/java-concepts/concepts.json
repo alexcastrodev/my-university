@@ -4870,6 +4870,44 @@
     ]
   },
   {
+    "slug": "log-injection-and-secrets-in-logs",
+    "id": 126,
+    "session": "Tooling, Logging and Security",
+    "title": "Log Injection, and Secrets That Should Not Be There",
+    "topic": "Core APIs & Tooling",
+    "related": [
+      {
+        "label": "Logging in Java: SLF4J, Logback, and java.util.logging",
+        "slug": "logging-in-java",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Structured Logging and Request Correlation in Spring Boot",
+        "slug": "structured-logging-and-request-correlation",
+        "feature": "spring-concepts"
+      },
+      {
+        "label": "Dependency Security in Maven and Gradle",
+        "slug": "dependency-security-in-maven-and-gradle",
+        "feature": "java-concepts"
+      }
+    ],
+    "summary": "A single login attempt wrote two lines in the log, and the second said that the administrator got in. How to close it, why the exception escapes the most common fix, and the record that prints the password.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "CWE-117: Improper Output Neutralization for Logs",
+        "url": "https://cwe.mitre.org/data/definitions/117.html",
+        "type": "doc"
+      },
+      {
+        "label": "OWASP: Logging Cheat Sheet",
+        "url": "https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "runtime-environment-introspection",
     "id": 87,
     "session": "Reflection, Classloading and Runtime",

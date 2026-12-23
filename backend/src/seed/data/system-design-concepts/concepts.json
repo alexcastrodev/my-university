@@ -284,6 +284,50 @@
     ]
   },
   {
+    "slug": "gray-failure-and-outlier-detection",
+    "id": 96,
+    "session": "Failures, Time and Agreement",
+    "title": "Gray Failure: When the Dashboard Is Green and the Users Complain",
+    "topic": "Distributed Systems Fundamentals",
+    "summary": "A server that fails fast received 63% of the traffic, with 10 out of 10 healthy on the dashboard. Why the health check does not see it, and how to detect a failure from the side of whoever is calling.",
+    "publishedAt": "2026-12-23",
+    "difficulty": "Advanced",
+    "readingTime": 9,
+    "tags": [
+      "Reliability",
+      "Observability",
+      "Load Balancing",
+      "Distributed Systems"
+    ],
+    "prerequisites": [],
+    "related": [
+      {
+        "label": "Load Balancing Strategies",
+        "slug": "load-balancing-strategies"
+      },
+      {
+        "label": "Gossip and Failure Detection with SWIM",
+        "slug": "gossip-and-failure-detection-with-swim"
+      },
+      {
+        "label": "SLIs, SLOs, and Error Budgets",
+        "slug": "slos-slis-and-error-budgets"
+      }
+    ],
+    "references": [
+      {
+        "label": "Huang et al., \"Gray Failure: The Achilles' Heel of Cloud-Scale Systems\" (HotOS 2017)",
+        "url": "https://www.microsoft.com/en-us/research/publication/gray-failure-achilles-heel-cloud-scale-systems/",
+        "type": "paper"
+      },
+      {
+        "label": "Dean and Barroso, \"The Tail at Scale\" (Communications of the ACM, 2013)",
+        "url": "https://research.google/pubs/the-tail-at-scale/",
+        "type": "paper"
+      }
+    ]
+  },
+  {
     "slug": "horizontal-vs-vertical-scaling",
     "id": 19,
     "session": "Scaling and Infrastructure",
