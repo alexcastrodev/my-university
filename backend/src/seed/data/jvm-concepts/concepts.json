@@ -446,6 +446,43 @@
     ]
   },
   {
+    "slug": "jvm-cpu-limits-in-containers",
+    "id": 24,
+    "title": "The JVM with a CPU Limit in Containers",
+    "topic": "Memory & Performance",
+    "related": [
+      {
+        "label": "Managed Runtime Memory in Containers",
+        "slug": "managed-runtime-memory-in-containers",
+        "feature": "kubernetes-concepts"
+      },
+      {
+        "label": "Choosing a Garbage Collector: Serial, Parallel, G1, ZGC, and Shenandoah",
+        "slug": "choosing-a-garbage-collector",
+        "feature": "jvm-concepts"
+      }
+    ],
+    "summary": "With 42% of average CPU, a process was frozen for 89 ms. The limit is a quota of time, not of speed. What the JVM sees, how to see the throttling, why the start takes long and why the shutdown does not run.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Java SE 25: the java command",
+        "url": "https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html",
+        "type": "doc"
+      },
+      {
+        "label": "Linux kernel: CFS Bandwidth Control",
+        "url": "https://docs.kernel.org/scheduler/sched-bwc.html",
+        "type": "doc"
+      },
+      {
+        "label": "Kubernetes: Resource Management for Pods and Containers",
+        "url": "https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "heap-sizing-economics",
     "id": 19,
     "title": "Sizing the JVM Heap: RAM/CPU Economics in Practice",

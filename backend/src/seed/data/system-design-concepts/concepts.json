@@ -230,6 +230,60 @@
     ]
   },
   {
+    "slug": "gossip-and-failure-detection-with-swim",
+    "id": 90,
+    "session": "Failures, Time and Agreement",
+    "title": "Gossip and Failure Detection with SWIM",
+    "topic": "Distributed Systems Fundamentals",
+    "summary": "How thousands of machines know who is alive without all of them talking to all. A simulation of the SWIM protocol: 2 messages per node, with 10 or 10,000 nodes, and indirect probes that reduce the false accusations from 190 to 8 per period.",
+    "publishedAt": "2026-12-23",
+    "difficulty": "Advanced",
+    "readingTime": 7,
+    "tags": [
+      "Distributed Systems",
+      "Fault Tolerance",
+      "Scalability",
+      "Fundamentals"
+    ],
+    "prerequisites": [
+      {
+        "label": "The Trouble with Distributed Systems: Partial Failures, Clocks, and Pauses",
+        "slug": "distributed-systems-partial-failures"
+      }
+    ],
+    "related": [
+      {
+        "label": "Consensus and Coordination Services",
+        "slug": "consensus-and-coordination-services"
+      },
+      {
+        "label": "Consistent Hashing",
+        "slug": "consistent-hashing"
+      },
+      {
+        "label": "Merkle Trees: Hash Trees for Efficient Verification and Anti-Entropy",
+        "slug": "merkle-trees"
+      }
+    ],
+    "references": [
+      {
+        "label": "Das, Gupta and Motivala, \"SWIM: Scalable Weakly-consistent Infection-style Process Group Membership Protocol\", DSN 2002",
+        "url": "https://doi.org/10.1109/DSN.2002.1028914",
+        "type": "paper"
+      },
+      {
+        "label": "Dadgar, Phillips and Currey, \"Lifeguard: Local Health Awareness for More Accurate Failure Detection\", 2017",
+        "url": "https://arxiv.org/abs/1707.00788",
+        "type": "paper"
+      },
+      {
+        "label": "HashiCorp memberlist",
+        "url": "https://github.com/hashicorp/memberlist",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "horizontal-vs-vertical-scaling",
     "id": 19,
     "session": "Scaling and Infrastructure",
@@ -990,6 +1044,69 @@
     ]
   },
   {
+    "slug": "deterministic-simulation-testing",
+    "id": 91,
+    "session": "Failures, Time and Agreement",
+    "title": "Deterministic Simulation Testing",
+    "topic": "Distributed Systems Fundamentals",
+    "summary": "A bug that only appears if the server crashes between two lines. A simulator of 40 lines, with a fake clock and a seed, tested 1,029 hours of operation in 1.2 seconds, found the bug, and repeats it identically as many times as you want.",
+    "publishedAt": "2026-12-23",
+    "difficulty": "Advanced",
+    "readingTime": 7,
+    "tags": [
+      "Distributed Systems",
+      "Testing",
+      "Correctness",
+      "Fault Tolerance"
+    ],
+    "prerequisites": [
+      {
+        "label": "The Trouble with Distributed Systems: Partial Failures, Clocks, and Pauses",
+        "slug": "distributed-systems-partial-failures"
+      }
+    ],
+    "related": [
+      {
+        "label": "Checking Designs with TLA+",
+        "slug": "checking-designs-with-tla-plus"
+      },
+      {
+        "label": "Idempotency in Distributed Systems",
+        "slug": "idempotency"
+      },
+      {
+        "label": "Chaos Engineering",
+        "slug": "chaos-engineering"
+      },
+      {
+        "label": "Byzantine Faults and System Models",
+        "slug": "byzantine-faults-and-system-models"
+      }
+    ],
+    "references": [
+      {
+        "label": "Zhou et al., \"FoundationDB: A Distributed Unbundled Transactional Key Value Store\", SIGMOD 2021",
+        "url": "https://doi.org/10.1145/3448016.3457559",
+        "type": "paper"
+      },
+      {
+        "label": "FoundationDB: Simulation and Testing",
+        "url": "https://apple.github.io/foundationdb/testing.html",
+        "type": "doc"
+      },
+      {
+        "label": "TigerBeetle: Safety",
+        "url": "https://docs.tigerbeetle.com/concepts/safety/",
+        "type": "doc"
+      },
+      {
+        "label": "Jepsen: Analyses",
+        "url": "https://jepsen.io/analyses",
+        "type": "engineering"
+      }
+    ]
+  },
+  {
     "slug": "application-level-locks-for-external-io-critical-sections",
     "id": 67,
     "session": "Transactions and Coordination Patterns",
@@ -1384,6 +1501,64 @@
         "label": "Google SRE Book: Handling Overload",
         "url": "https://sre.google/sre-book/handling-overload/",
         "type": "book"
+      }
+    ]
+  },
+  {
+    "slug": "cells-and-shuffle-sharding",
+    "id": 89,
+    "session": "Resilience, Observability, Delivery and Security",
+    "title": "Cells and Shuffle Sharding",
+    "topic": "Resilience & Operability",
+    "summary": "One customer sends a request that brings down every server it touches. In a simulation, giving each customer a random pair out of 8 servers reduced those left without service from 25% to 3.6%, and 5 out of 100, to practically zero. How to divide so that a failure does not reach everybody.",
+    "publishedAt": "2026-12-23",
+    "difficulty": "Advanced",
+    "readingTime": 7,
+    "tags": [
+      "Resilience",
+      "Scalability",
+      "Distributed Systems",
+      "Architecture"
+    ],
+    "prerequisites": [
+      {
+        "label": "Circuit Breakers and Bulkheads",
+        "slug": "circuit-breakers-and-bulkheads"
+      }
+    ],
+    "related": [
+      {
+        "label": "Circuit Breakers and Bulkheads",
+        "slug": "circuit-breakers-and-bulkheads"
+      },
+      {
+        "label": "Retries, Backoff, and Hedged Requests",
+        "slug": "retries-backoff-and-hedged-requests"
+      },
+      {
+        "label": "Metastable Failures and Load Shedding",
+        "slug": "metastable-failures-and-load-shedding"
+      },
+      {
+        "label": "Multi-Region Architecture and Disaster Recovery",
+        "slug": "multi-region-architecture-and-disaster-recovery"
+      }
+    ],
+    "references": [
+      {
+        "label": "Colm MacCárthaigh, \"Workload isolation using shuffle-sharding\", Amazon Builders' Library",
+        "url": "https://aws.amazon.com/builders-library/workload-isolation-using-shuffle-sharding/",
+        "type": "engineering"
+      },
+      {
+        "label": "AWS Well-Architected: Reducing the Scope of Impact with Cell-Based Architecture",
+        "url": "https://docs.aws.amazon.com/wellarchitected/latest/reducing-scope-of-impact-with-cell-based-architecture/reducing-scope-of-impact-with-cell-based-architecture.html",
+        "type": "doc"
+      },
+      {
+        "label": "Slack Engineering: Slack's Migration to a Cellular Architecture",
+        "url": "https://slack.engineering/slacks-migration-to-a-cellular-architecture/",
+        "type": "engineering"
       }
     ]
   },
