@@ -807,6 +807,44 @@
     "session": "Test Doubles and Mocking"
   },
   {
+    "slug": "testing-http-clients-with-wiremock",
+    "category": "Java",
+    "title": "Testing HTTP Clients with WireMock",
+    "summary": "A real HTTP server inside the test, which takes long, drops in the middle and returns garbage. The limit was 300 ms and the call took 902. And the HttpClient of the JDK, with no configuration, waited until the end.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "WireMock: JUnit 5 and later",
+        "url": "https://wiremock.org/docs/junit-jupiter/",
+        "type": "doc"
+      },
+      {
+        "label": "WireMock: Simulating Faults",
+        "url": "https://wiremock.org/docs/simulating-faults/",
+        "type": "doc"
+      }
+    ],
+    "id": 38,
+    "session": "Test Doubles and Mocking",
+    "related": [
+      {
+        "label": "Mocking Best Practices: Integration Tests Only, Spies, and Types You Own",
+        "slug": "mocking-best-practices",
+        "feature": "testing-concepts"
+      },
+      {
+        "label": "Consumer-Driven Contract Testing with Pact",
+        "slug": "consumer-driven-contract-testing-with-pact",
+        "feature": "testing-concepts"
+      },
+      {
+        "label": "HTTP Service Clients with @ImportHttpServices",
+        "slug": "http-service-clients-with-import-http-services",
+        "feature": "spring-concepts"
+      }
+    ]
+  },
+  {
     "slug": "spring-testcontext-and-springextension",
     "id": 8,
     "session": "Spring and Database Testing",
