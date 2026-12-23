@@ -7030,6 +7030,54 @@
     "id": 10
   },
   {
+    "slug": "cancellation-timeouts-and-progress-reporting",
+    "category": "Memory & Concurrency",
+    "title": "Cancellation, Timeouts, and Progress Reporting",
+    "topic": "Threads",
+    "summary": "CancellationToken and IProgress<T> are contracts that depend on the code cooperating. Measured on .NET 11: work that ignores the token, WaitAsync that stops nothing, how to know who cancelled, and Progress<T> that in a console delivered 999 of 1,000 reports after the end.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Coordinating Concurrent Work",
+        "slug": "coordinating-concurrent-work",
+        "feature": "dotnet-concepts"
+      },
+      {
+        "label": "Task and async/await Internals",
+        "slug": "task-and-async-await-internals",
+        "feature": "dotnet-concepts"
+      },
+      {
+        "label": "Events, the Observer Pattern and Memory Leaks",
+        "slug": "events-observer-pattern-and-memory-leaks",
+        "feature": "csharp-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "A Study and Toolkit for Asynchronous Programming in C#, Okur, Hartveld, Dig and van Deursen, ICSE 2014",
+        "url": "https://www.ideals.illinois.edu/items/45821/bitstreams/145699/data.pdf",
+        "type": "doc"
+      },
+      {
+        "label": "Cancellation in managed threads, Microsoft Learn",
+        "url": "https://learn.microsoft.com/en-us/dotnet/standard/threading/cancellation-in-managed-threads",
+        "type": "doc"
+      },
+      {
+        "label": "Progress(T) class, Microsoft Learn",
+        "url": "https://learn.microsoft.com/en-us/dotnet/api/system.progress-1",
+        "type": "doc"
+      },
+      {
+        "label": "Task.WaitAsync, Microsoft Learn",
+        "url": "https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.task.waitasync",
+        "type": "doc"
+      }
+    ],
+    "id": 965
+  },
+  {
     "slug": "locks-monitor-and-interlocked",
     "category": "Memory & Concurrency",
     "title": "Locks, Monitor, and Interlocked",
