@@ -1796,6 +1796,49 @@
     ]
   },
   {
+    "slug": "false-sharing-cas-and-the-aba-problem",
+    "id": 112,
+    "session": "Memory Model and Synchronization",
+    "title": "False Sharing, CAS, and the ABA Problem",
+    "topic": "Concurrency",
+    "related": [
+      {
+        "label": "VarHandle: Lock-Free Access to Ordinary Fields",
+        "slug": "varhandle-lock-free-field-access",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Reducing Lock Contention: Scope, Granularity, and Striping",
+        "slug": "reducing-lock-contention",
+        "feature": "java-concepts"
+      }
+    ],
+    "summary": "Three costs of lock-free code that do not appear in the source: neighboring variables that slow each other down (17 times slower in an array), the CAS that fails and repeats, and the CAS that succeeds when it should not.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "AtomicStampedReference (Java SE 25)",
+        "url": "https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/atomic/AtomicStampedReference.html",
+        "type": "doc"
+      },
+      {
+        "label": "LongAdder (Java SE 25)",
+        "url": "https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/atomic/LongAdder.html",
+        "type": "doc"
+      },
+      {
+        "label": "JEP 142: Reduce Cache Contention on Specified Fields",
+        "url": "https://openjdk.org/jeps/142",
+        "type": "doc"
+      },
+      {
+        "label": "Michael and Scott, \"Simple, Fast, and Practical Non-Blocking and Blocking Concurrent Queue Algorithms\", PODC 1996",
+        "url": "https://doi.org/10.1145/248052.248106",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "compact-source-files-instance-main-and-module-imports",
     "id": 105,
     "session": "Modern Syntax",
