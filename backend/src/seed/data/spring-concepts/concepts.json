@@ -3000,6 +3000,87 @@
     ]
   },
   {
+    "slug": "connection-pool-sizing-with-hikaricp",
+    "id": 132,
+    "category": "Spring Boot",
+    "title": "Connection Pool Sizing with HikariCP",
+    "topic": "Production Patterns",
+    "related": [
+      {
+        "label": "Queueing Theory for Backend Developers",
+        "slug": "queueing-theory-for-backend-developers",
+        "feature": "system-design-concepts"
+      },
+      {
+        "label": "Connection Pooling and Proxying: HAProxy and PgBouncer",
+        "slug": "postgresql-connection-pooling-haproxy-pgbouncer",
+        "feature": "database-concepts"
+      },
+      {
+        "label": "@Transactional: Propagation, Isolation, and Proxy Pitfalls",
+        "slug": "transactional-propagation-isolation-and-proxy-pitfalls",
+        "feature": "spring-concepts"
+      }
+    ],
+    "summary": "A pool of 90 connections delivered the same as one of 2. How to calculate the size, and the two mistakes that exhaust any pool: holding a connection without using it, and needing two.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "HikariCP: About Pool Sizing",
+        "url": "https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL wiki: Number Of Database Connections",
+        "url": "https://wiki.postgresql.org/wiki/Number_Of_Database_Connections",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Boot: SQL databases and connection pools",
+        "url": "https://docs.spring.io/spring-boot/reference/data/sql.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "bulk-inserts-from-saveall-to-copy",
+    "id": 133,
+    "category": "Spring Boot",
+    "title": "Bulk Inserts: From saveAll to COPY",
+    "topic": "Production Patterns",
+    "related": [
+      {
+        "label": "Ordering Inserts and Updates to Avoid Deadlocks",
+        "slug": "hibernate-order-inserts-and-updates",
+        "feature": "spring-concepts"
+      },
+      {
+        "label": "Spring Batch Database Item Writers",
+        "slug": "spring-batch-database-item-writers",
+        "feature": "spring-concepts"
+      }
+    ],
+    "summary": "From 1,300 to 1.2 million rows per second, in the same table. Six ways measured, and why turning on the Hibernate batch changes nothing when the id is IDENTITY.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "PostgreSQL 18: Populating a Database",
+        "url": "https://www.postgresql.org/docs/18/populate.html",
+        "type": "doc"
+      },
+      {
+        "label": "Hibernate ORM User Guide: Batching",
+        "url": "https://docs.hibernate.org/orm/7.1/userguide/html_single/",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL JDBC driver: connection parameters",
+        "url": "https://jdbc.postgresql.org/documentation/use/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "idempotent-endpoints-in-spring",
     "id": 123,
     "category": "Spring Boot",
