@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-11
+version: 1.1
+updatedAt: 2026-12-23
 summary: Por que o JPA oferece três APIs de consulta distintas em vez de uma: JPQL é uma linguagem de consulta baseada em strings sobre o seu modelo de entidades (independente do banco, mas limitada ao que o Hibernate consegue traduzir para SQL), a Criteria API expõe esse mesmo conjunto de recursos como uma API Java type-safe que compensa a verbosidade principalmente quando a consulta precisa ser montada dinamicamente a partir da entrada do usuário, e consultas SQL nativas ignoram a abstração por completo para dar acesso total a recursos específicos do banco ao custo da portabilidade. As três protegem igualmente contra SQL injection, mas só se você usar bind parameters em vez de concatenar strings.
 title: JPQL, Criteria API e Native Queries: Escolhendo a Abordagem de Consulta Certa
 ---
@@ -111,6 +111,6 @@ As três abordagens são igualmente seguras contra SQL injection, mas somente se
 ## Documentation Links
 
 - [Jakarta Persistence Specification — Jakarta Persistence Query Language (JPQL)](https://jakarta.ee/specifications/persistence/3.2/jakarta-persistence-spec-3.2#a4442) — doc
-- [Jakarta Persistence API — CriteriaBuilder](https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/criteria/criteriabuilder) — doc
+- [Jakarta Persistence API — CriteriaBuilder](https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/criteria/CriteriaBuilder.html) — doc
 - [Hibernate ORM User Guide — Native Queries](https://docs.jboss.org/hibernate/orm/current/userguide/html_single/Hibernate_User_Guide.html#sql) — doc
 - [Thorben Janssen — JPQL, Criteria API and Native Queries (Coffee with Thorben)](https://thorben-janssen.com/coffee-with-thorben/) — doc

@@ -192,4 +192,3 @@ Regional deployment closes the loop: run the LBS and its Redis copies in multipl
 - [Alex Xu and Sahn Lam, "System Design Interview – An Insider's Guide, Volume 2" (ByteByteGo, 2022) — Chapter 1, "Proximity Service"](https://bytebytego.com)
 - [Google, "S2 Geometry Library" — cell hierarchy, Hilbert curve, and region coverer](https://s2geometry.io/)
 - [Movable Type Scripts, "Geohash" — bit interleaving, precision table, and neighbour calculation](https://www.movable-type.co.uk/scripts/geohash.html)
-- [Yext Engineering, "Improved Location Caching with Quadtrees"](https://engblog.yext.com/post/geolocation-caching)

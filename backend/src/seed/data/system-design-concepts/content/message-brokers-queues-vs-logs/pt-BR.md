@@ -90,4 +90,4 @@ Um log em disco pode reter muito mais do que a fila em memória de um broker tra
 - Martin Kleppmann, [*Designing Data-Intensive Applications*, 2ª Edição](https://www.oreilly.com/library/view/designing-data-intensive-applications/9781098119058/) (O'Reilly) — Capítulo 12, "Stream Processing," seção "Transmitting Event Streams"
 - [Documentação do Apache Kafka — Introduction and Design](https://kafka.apache.org/documentation/#introduction)
 - [Confluent — KRaft: Apache Kafka Without ZooKeeper](https://developer.confluent.io/learn/kraft/)
-- [AWS — Choosing Between Amazon SQS and Amazon Kinesis](https://docs.aws.amazon.com/whitepapers/latest/streaming-data-solutions-on-aws/amazon-sqs.html)
+- [AWS: Kinesis Data Streams FAQ (How does it differ from Amazon SQS?)](https://aws.amazon.com/kinesis/data-streams/faqs/)

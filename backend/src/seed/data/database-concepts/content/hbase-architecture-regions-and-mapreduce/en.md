@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-21
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -101,7 +101,7 @@ The book's Day 3 introduces cloud deployment through AWS's Elastic MapReduce (EM
 
 ## Documentation Links
 
-- [Luc Perkins, Eric Redmond, and Jim R. Wilson, "Seven Databases in Seven Weeks", 2nd Edition (Pragmatic Bookshelf, 2018) — Chapter 3, "HBase", Day 2: "Working with Big Data", p. 67-82](https://pragprog.com/titles/pwrdata2/seven-databases-in-seven-weeks-second-edition/) — doc
+- [Luc Perkins, Eric Redmond, and Jim R. Wilson, "Seven Databases in Seven Weeks", 2nd Edition (Pragmatic Bookshelf, 2018) — Chapter 3, "HBase", Day 2: "Working with Big Data", p. 67-82](https://pragprog.com/titles/pwrdata/seven-databases-in-seven-weeks-second-edition/) — doc
 - [Apache HBase Reference Guide — Architecture (Regions, RegionServers, Master, ZooKeeper)](https://hbase.apache.org/book.html#architecture) — doc
 - [Apache HBase Reference Guide — Catalog Tables (hbase:meta)](https://hbase.apache.org/docs/architecture/catalog-tables/) — doc
 - [Apache HBase Reference Guide — HBase and MapReduce](https://hbase.apache.org/docs/mapreduce/) — doc

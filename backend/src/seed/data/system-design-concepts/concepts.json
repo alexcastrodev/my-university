@@ -100,7 +100,7 @@
       },
       {
         "label": "AWS — Amazon Time Sync Service",
-        "url": "https://docs.aws.amazon.com/AmazonElasticComputeCloud/latest/UserGuide/set-time.html",
+        "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/set-time.html",
         "type": "doc"
       },
       {
@@ -219,7 +219,7 @@
       },
       {
         "label": "Apache ZooKeeper — ZooKeeper Recipes and Solutions (locks, leader election)",
-        "url": "https://zookeeper.apache.org/doc/current/recipes.html",
+        "url": "https://zookeeper.apache.org/doc/r3.9.4/recipes.html",
         "type": "doc"
       },
       {
@@ -811,7 +811,7 @@
       },
       {
         "label": "Miguel Castro and Barbara Liskov — \"Practical Byzantine Fault Tolerance\" (OSDI 1999)",
-        "url": "https://pmg.csail.mit.edu/papers/osdi99.pdf",
+        "url": "https://www.usenix.org/conference/osdi-99/practical-byzantine-fault-tolerance",
         "type": "paper"
       },
       {
@@ -890,17 +890,17 @@
       },
       {
         "label": "Gilbert & Lynch — \"Brewer's Conjecture and the Feasibility of Consistent, Available, Partition-Tolerant Web Services\"",
-        "url": "https://people.csail.mit.edu/lynch/publications/CAP.pdf",
+        "url": "https://groups.csail.mit.edu/tds/papers/Gilbert/Brewer2.pdf",
         "type": "paper"
       },
       {
         "label": "Martin Kleppmann — \"Please stop calling databases CP or AP\"",
-        "url": "https://martin.kleppmann.com/2015/05/05/cap-theorem.html",
+        "url": "https://martin.kleppmann.com/2015/05/11/please-stop-calling-databases-cp-or-ap.html",
         "type": "engineering"
       },
       {
         "label": "Apache ZooKeeper Programmer's Guide — Consistency Guarantees",
-        "url": "https://zookeeper.apache.org/doc/current/zookeeperProgrammers.html#ch_zkGuarantees",
+        "url": "https://zookeeper.apache.org/doc/r3.9.4/zookeeperProgrammers.html#ch_zkGuarantees",
         "type": "doc"
       },
       {
@@ -1630,7 +1630,7 @@
       },
       {
         "label": "AWS Well-Architected Framework — REL12-BP05 Conduct game days regularly",
-        "url": "https://docs.aws.amazon.com/wellarchitected/latest/framework/rel_testing_resiliency_game_days_resiliency.html",
+        "url": "https://docs.aws.amazon.com/wellarchitected/latest/reliability-pillar/rel_testing_resiliency_game_days_resiliency.html",
         "type": "doc"
       }
     ]
@@ -1848,7 +1848,7 @@
       },
       {
         "label": "Luc Perkins, Eric Redmond, and Jim R. Wilson, \"Seven Databases in Seven Weeks\" (Pragmatic Bookshelf, 2nd Edition, 2018) — Chapter 9, \"Wrapping Up\" (\"Genres Redux\")",
-        "url": "https://pragprog.com/titles/rwdata2/seven-databases-in-seven-weeks-second-edition/",
+        "url": "https://pragprog.com/titles/pwrdata/seven-databases-in-seven-weeks-second-edition/",
         "type": "book"
       },
       {
@@ -2945,11 +2945,6 @@
         "type": "doc"
       },
       {
-        "label": "Auth0 — What Is an API Gateway?",
-        "url": "https://auth0.com/blog/what-is-an-api-gateway/",
-        "type": "doc"
-      },
-      {
         "label": "IETF RFC 7519 — JSON Web Token (JWT)",
         "url": "https://datatracker.ietf.org/doc/html/rfc7519",
         "type": "doc"
@@ -3016,7 +3011,7 @@
       },
       {
         "label": "AWS — Throttling a tiered, multi-tenant REST API",
-        "url": "https://aws.amazon.com/blogs/compute/throttling-a-tiered-multi-tenant-rest-api-at-scale-using-api-gateway/",
+        "url": "https://aws.amazon.com/blogs/architecture/throttling-a-tiered-multi-tenant-rest-api-at-scale-using-api-gateway-part-1/",
         "type": "engineering"
       }
     ]
@@ -3126,7 +3121,7 @@
     "references": [
       {
         "label": "Rabin, M. O. — \"Fingerprinting by Random Polynomials\" (Harvard, 1981)",
-        "url": "https://www.cs.hmc.edu/~geoff/classes/hmc.cs070.200101/homework10/rabinfingerprint.pdf",
+        "url": "https://web.archive.org/web/20241221003415/http://www.xmailserver.org/rabin.pdf",
         "type": "paper"
       },
       {
@@ -3678,8 +3673,8 @@
         "type": "doc"
       },
       {
-        "label": "AWS — Choosing Between Amazon SQS and Amazon Kinesis",
-        "url": "https://docs.aws.amazon.com/whitepapers/latest/streaming-data-solutions-on-aws/amazon-sqs.html",
+        "label": "AWS: Kinesis Data Streams FAQ (How does it differ from Amazon SQS?)",
+        "url": "https://aws.amazon.com/kinesis/data-streams/faqs/",
         "type": "doc"
       }
     ]
@@ -4124,7 +4119,7 @@
       },
       {
         "label": "O'Reilly Radar — \"Why local state is a fundamental primitive in stream processing\"",
-        "url": "https://www.oreilly.com/radar/why-local-state-is-a-fundamental-primitive-in-stream-processing/",
+        "url": "https://www.oreilly.com/content/why-local-state-is-a-fundamental-primitive-in-stream-processing/",
         "type": "engineering"
       }
     ]
@@ -4194,7 +4189,7 @@
       },
       {
         "label": "Jay Kreps — \"The Log: What every software engineer should know about real-time data's unifying abstraction\" (LinkedIn Engineering)",
-        "url": "https://engineering.linkedin.com/blog/2013/12/the-log--what-every-software-engineer-should-know-about-real-time-data-s-unifying-abstraction",
+        "url": "https://web.archive.org/web/20260612105408/https://engineering.linkedin.com/distributed-systems/log-what-every-software-engineer-should-know-about-real-time-datas-unifying",
         "type": "engineering"
       }
     ]
@@ -4941,11 +4936,6 @@
         "label": "Movable Type Scripts — Geohash",
         "url": "https://www.movable-type.co.uk/scripts/geohash.html",
         "type": "doc"
-      },
-      {
-        "label": "Yext Engineering — Improved Location Caching with Quadtrees",
-        "url": "https://engblog.yext.com/post/geolocation-caching",
-        "type": "engineering"
       }
     ]
   },

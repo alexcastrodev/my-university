@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-04
+version: 1.1
+updatedAt: 2026-12-23
 title: Autorização no Spring Security: Authorities e Roles
 summary: Como o Spring Security decide, depois que a autenticação dá certo, se uma requisição é de fato permitida: pelo contrato GrantedAuthority, pelos métodos hasAuthority()/hasAnyAuthority() para authorities de granularidade fina, por hasRole()/hasAnyRole() e a convenção do prefixo ROLE_ para roles mais amplas, e por denyAll() para restrições gerais, além da válvula de escape do método access() para SpEL puro em tudo que os métodos nomeados não conseguem expressar.
 ---
@@ -282,4 +282,4 @@ Usuários com o "mesmo" privilégio de admin escrito de jeitos diferentes, e ver
 - Laurențiu Spilcă, "Spring Security in Action" (Manning, 2020) — Chapter 7, "Configuring authorization: Restricting access", section 7.1, p. 153-171 — doc
 - [Spring Security Reference — Authorize HttpServletRequests](https://docs.spring.io/spring-security/reference/servlet/authorization/authorize-http-requests.html) — doc
 - [Spring Security API — WebExpressionAuthorizationManager](https://docs.spring.io/spring-security/site/docs/current/api/org/springframework/security/web/access/expression/WebExpressionAuthorizationManager.html) — doc
-- [Spring Security 5.8 Migration Guide — Authorization Migrations](https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html) — doc
+- [Spring Security 5.8 Migration Guide — Authorization Migrations](https://web.archive.org/web/20240301043726/https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html) — doc

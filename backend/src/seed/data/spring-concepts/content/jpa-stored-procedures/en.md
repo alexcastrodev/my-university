@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-11
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -63,6 +63,6 @@ Some databases (Oracle and PostgreSQL among them) return a result set from a pro
 
 ## Documentation Links
 
-- [Jakarta Persistence API — StoredProcedureQuery](https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/storedprocedurequery) — doc
-- [Jakarta Persistence API — NamedStoredProcedureQuery](https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/namedstoredprocedurequery) — doc
+- [Jakarta Persistence API — StoredProcedureQuery](https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/StoredProcedureQuery.html) — doc
+- [Jakarta Persistence API — NamedStoredProcedureQuery](https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/NamedStoredProcedureQuery.html) — doc
 - [Thorben Janssen — JPQL, Criteria API and Native Queries (Coffee with Thorben)](https://thorben-janssen.com/coffee-with-thorben/) — doc

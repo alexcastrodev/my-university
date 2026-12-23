@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-20
+version: 1.1
+updatedAt: 2026-12-23
 title: "Índices e Algoritmos de Grafos no Neo4j: Das Buscas via REST ao Dijkstra"
 summary: Como o serviço de indexação separado do Neo4j (índices de nó chave-valor e full-text/Lucene) e suas primitivas nativas de busca de caminhos tornam buscas e consultas de caminho mais curto recursos de primeira classe, e não código do lado do cliente, percorrido pelo exercício shortestPath() de Kevin Bacon do livro, por um rastro de Dijkstra em grafo ponderado feito do zero, e por como tanto a antiga API REST de indexação quanto a opção única dijkstra deram lugar ao CREATE INDEX/CREATE FULLTEXT INDEX apoiado no schema e à biblioteca muito maior de algoritmos Graph Data Science.
 ---
@@ -123,7 +123,7 @@ Note o que fez Denver→Omaha→Chicago com 3 vencer Denver→Chicago com 4: o D
 
 ## Documentation Links
 
-- [Luc Perkins, Eric Redmond e Jim R. Wilson, "Seven Databases in Seven Weeks", 2ª edição (Pragmatic Bookshelf, 2018): Capítulo 6, "Neo4J", Dia 2: "REST, Indexes, and Algorithms"](https://pragprog.com/titles/rwdata2/seven-databases-in-seven-weeks-second-edition/): doc
+- [Luc Perkins, Eric Redmond e Jim R. Wilson, "Seven Databases in Seven Weeks", 2ª edição (Pragmatic Bookshelf, 2018): Capítulo 6, "Neo4J", Dia 2: "REST, Indexes, and Algorithms"](https://pragprog.com/titles/pwrdata/seven-databases-in-seven-weeks-second-edition/): doc
 - [Neo4j Cypher Manual: Create, Show, and Drop Indexes](https://neo4j.com/docs/cypher-manual/current/indexes/search-performance-indexes/managing-indexes/): doc
 - [Neo4j Upgrade and Migration Guide: Breaking Changes Between Neo4j 4.4 and Neo4j 5 (legacy indexes, REST API removal)](https://neo4j.com/docs/upgrade-migration-guide/current/version-5/migration/breaking-changes/): doc
 - [Neo4j Cypher Manual: Deprecations, Additions, Removals, and Compatibility (shortestPath/allShortestPaths vs SHORTEST)](https://neo4j.com/docs/cypher-manual/current/deprecations-additions-removals-compatibility/): doc

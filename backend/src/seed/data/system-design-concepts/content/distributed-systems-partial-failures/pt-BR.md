@@ -92,5 +92,5 @@ sequenceDiagram
 
 - Martin Kleppmann, [*Designing Data-Intensive Applications*](https://www.oreilly.com/library/view/designing-data-intensive-applications/9781098119058/), 2ª Edição (O'Reilly, 2024) — Capítulo 9, "The Trouble with Distributed Systems"
 - Google Research, ["Spanner: Google's Globally-Distributed Database"](https://research.google/pubs/spanner-googles-globally-distributed-database/) (OSDI 2012) — a API TrueTime
-- [AWS — Amazon Time Sync Service](https://docs.aws.amazon.com/AmazonElasticComputeCloud/latest/UserGuide/set-time.html) — orientação atual de sincronização de relógio de provedor de nuvem
+- [AWS — Amazon Time Sync Service](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/set-time.html) — orientação atual de sincronização de relógio de provedor de nuvem
 - [Java Platform — Understanding G1 GC pause times](https://docs.oracle.com/en/java/javase/25/gctuning/garbage-first-g1-garbage-collector1.html)

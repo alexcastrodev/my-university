@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -152,4 +152,4 @@ A witness node has no `promote_command`/`follow_command` — it never becomes pr
 - [repmgr Documentation](https://repmgr.org/docs/current/index.html) — doc
 - [repmgr — standby clone](https://repmgr.org/docs/current/repmgr-standby-clone.html) — doc
 - [repmgr — witness register](https://repmgr.org/docs/current/repmgr-witness-register.html) — doc
-- [repmgrd — automatic failover daemon](https://repmgr.org/docs/current/repmgrd.html) — doc
+- [repmgrd — automatic failover daemon](https://www.repmgr.org/docs/current/repmgrd-overview.html) — doc

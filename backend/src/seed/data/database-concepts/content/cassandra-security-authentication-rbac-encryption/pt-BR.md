@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-20
+version: 1.1
+updatedAt: 2026-12-23
 title: "Segurança no Cassandra: Autenticação, RBAC e Criptografia"
 summary: O modelo de segurança opt-in e plugável do Cassandra, PasswordAuthenticator e o superusuário padrão cassandra/cassandra para autenticação, CassandraAuthorizer e GRANT/REVOKE baseado em papéis para autorização, e TLS via server_encryption_options e client_encryption_options para criptografia de nó a nó e de cliente a nó em trânsito, além de por que a criptografia em repouso no nível de SSTable ainda não existe no Cassandra open source mesmo na 5.0.
 ---
@@ -183,7 +183,7 @@ Cada entrada registra o texto CQL real mais usuário, host, e timestamp: o detal
 ## Documentation Links
 
 - [Jeff Carpenter and Eben Hewitt, "Cassandra: The Definitive Guide", Revised 3rd Edition (O'Reilly, 2022), Chapter 14, "Security", p. 353-378](https://www.oreilly.com/library/view/cassandra-the-definitive/9781492097143/) - doc
-- [Apache Cassandra Documentation, Security (Authentication, Authorization, SSL/TLS, JMX, Audit Logging)](https://cassandra.apache.org/doc/latest/cassandra/operating/security.html) - doc
-- [Apache Cassandra Documentation, cassandra.yaml (authenticator, authorizer, encryption options)](https://cassandra.apache.org/doc/latest/cassandra/configuration/cass_yaml_file.html) - doc
+- [Apache Cassandra Documentation, Security (Authentication, Authorization, SSL/TLS, JMX, Audit Logging)](https://cassandra.apache.org/doc/latest/cassandra/managing/operating/security.html) - doc
+- [Apache Cassandra Documentation, cassandra.yaml (authenticator, authorizer, encryption options)](https://cassandra.apache.org/doc/latest/cassandra/managing/configuration/cass_yaml_file.html) - doc
 - [ASF Jira, CASSANDRA-17457, CEP-24 Password validation/generation](https://issues.apache.org/jira/browse/CASSANDRA-17457) - doc
 - [Apache Cassandra Blog, 4.1 Features: Guardrails Framework](https://cassandra.apache.org/_/blog/Apache-Cassandra-4.1-Features-Guardrails-Framework.html) - doc

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-23
 title: Autorização no Spring Security — Regex Matchers como Último Recurso
 summary: Como regexMatchers() casa o path completo de uma requisição contra uma expressão regular quando os matchers MVC e Ant não conseguem expressar a regra — como uma condição que abrange duas variáveis de path ao mesmo tempo — e por que o conselho do próprio livro de preferir matchers legíveis ainda vale hoje, via o RegexRequestMatcher, explícito e ainda atual.
 ---
@@ -202,5 +202,5 @@ acessar os dois.
 - Laurențiu Spilcă, "Spring Security in Action" (Manning, 2020) — Chapter 8, "Configuring authorization: Applying restrictions", section 8.4, "Selecting requests for authorization using regex matchers", p. 190-194 — doc
 - [Spring Security Reference — Authorize HttpServletRequests (Matching Using Regular Expressions)](https://docs.spring.io/spring-security/reference/servlet/authorization/authorize-http-requests.html#match-by-regex) — doc
 - [Spring Security API — RegexRequestMatcher](https://docs.spring.io/spring-security/reference/api/java/org/springframework/security/web/util/matcher/RegexRequestMatcher.html) — doc
-- [Spring Security 5.8 Migration Guide — Authorization Migrations](https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html) — doc
+- [Spring Security 5.8 Migration Guide — Authorization Migrations](https://web.archive.org/web/20240301043726/https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html) — doc
 - [Spring Security Reference — Web Migrations for 7.0 (AntPathRequestMatcher/MvcRequestMatcher removed, PathPatternRequestMatcher)](https://docs.spring.io/spring-security/reference/6.5/migration-7/web.html) — doc

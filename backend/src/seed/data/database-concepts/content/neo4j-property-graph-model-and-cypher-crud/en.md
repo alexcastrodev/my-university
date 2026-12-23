@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-20
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -128,7 +128,7 @@ The book documents Neo4j 3.1.4 (2018-era). Checked against current Neo4j/Cypher 
 
 ## Documentation Links
 
-- [Eric Redmond and Jim R. Wilson, "Seven Databases in Seven Weeks", 2nd Edition (Pragmatic Bookshelf, 2018) — Chapter 6, "Neo4J", Introduction and Day 1: "Graphs, Cypher, and CRUD"](https://pragprog.com/titles/rwdata2/seven-databases-in-seven-weeks-second-edition/) — doc
+- [Eric Redmond and Jim R. Wilson, "Seven Databases in Seven Weeks", 2nd Edition (Pragmatic Bookshelf, 2018) — Chapter 6, "Neo4J", Introduction and Day 1: "Graphs, Cypher, and CRUD"](https://pragprog.com/titles/pwrdata/seven-databases-in-seven-weeks-second-edition/) — doc
 - [Neo4j Documentation — Cypher Manual: Clauses (CREATE, MATCH, WHERE, RETURN, MERGE, DELETE, DETACH DELETE)](https://neo4j.com/docs/cypher-manual/current/clauses/) — doc
 - [Neo4j Documentation — Managing Indexes](https://neo4j.com/docs/cypher-manual/current/indexes/search-performance-indexes/managing-indexes/) — doc
 - [Neo4j Documentation — Constraints: Examples](https://neo4j.com/docs/cypher-manual/current/constraints/examples/) — doc

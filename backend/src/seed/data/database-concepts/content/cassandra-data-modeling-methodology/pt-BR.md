@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-20
+version: 1.1
+updatedAt: 2026-12-23
 title: "Modelagem de Dados no Cassandra: Design Orientado a Query, Diagramas de Chebotko e Dimensionamento de Partição"
 summary: A modelagem de dados no Cassandra percorre modelo conceitual, queries da aplicação, modelo lógico, modelo físico e uma passagem de dimensionamento, produzindo uma tabela desnormalizada por query em vez de uma tabela normalizada por entidade, trabalhado do início ao fim no exemplo de hotel/reserva do livro, de Q1 a Q9, passando pela aritmética de tamanho de partição e de disco até o schema CQL final.
 ---
@@ -340,7 +340,7 @@ O livro nomeia quatro opções: **Hackolade** (suporta partition keys, clusterin
 ## Documentation Links
 
 - [Jeff Carpenter and Eben Hewitt, "Cassandra: The Definitive Guide", Revised 3rd Edition (O'Reilly, 2022), Chapter 5, "Data Modeling", p. 130-162](https://www.oreilly.com/library/view/cassandra-the-definitive/9781492097143/) - doc
-- [Apache Cassandra Documentation, Data Modeling](https://cassandra.apache.org/doc/latest/cassandra/data_modeling/index.html) - doc
+- [Apache Cassandra Documentation, Data Modeling](https://cassandra.apache.org/doc/latest/cassandra/developing/data-modeling/index.html) - doc
 - [Apache Cassandra Documentation, Evaluating and Refining Data Models (partition size and disk size formulas)](https://cassandra.apache.org/doc/latest/cassandra/developing/data-modeling/data-modeling_refining.html) - doc
 - [Apache Cassandra Documentation, Defining Application Queries](https://cassandra.apache.org/doc/latest/cassandra/developing/data-modeling/data-modeling_queries.html) - doc
 - [Apache Cassandra Documentation, Cassandra Data Modeling Tools](https://cassandra.apache.org/doc/latest/cassandra/developing/data-modeling/data-modeling_tools.html) - doc

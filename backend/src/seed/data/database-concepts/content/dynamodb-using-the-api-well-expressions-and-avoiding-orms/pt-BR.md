@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-20
+version: 1.1
+updatedAt: 2026-12-23
 title: "Usando Bem a API do DynamoDB: Expressões e Evitando ORMs"
 summary: A API inteira do DynamoDB é escrita em cinco tipos de expressão (KeyCondition, Filter, Projection, Condition, Update) coladas por uma sintaxe de placeholder #name/:value que existe porque valores de atributo são tipados e o DynamoDB se recusa a analisá-los a partir de uma string, e a opinião mais afiada do livro neste par de capítulos, "eu não recomendaria usar um ODM no DynamoDB", porque um ORM de estilo relacional esconde exatamente a decisão de padrão de acesso que torna um Query barato em primeiro lugar.
 ---
@@ -112,6 +112,6 @@ Mais um lugar onde o ferramental de hoje diverge do texto do livro, que vale a p
 - [AWS Documentation, Update Expressions (SET, REMOVE, ADD, DELETE)](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Expressions.UpdateExpressions.html) - doc
 - [AWS Documentation, Condition Expressions](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Expressions.ConditionExpressions.html) - doc
 - [AWS Documentation, PartiQL for DynamoDB](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ql-reference.html) - doc
-- [AWS SDK for JavaScript v3, DynamoDBDocumentClient (lib-dynamodb)](https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/lib-dynamodb/) - doc
+- [AWS SDK for JavaScript v3, DynamoDBDocumentClient (lib-dynamodb)](https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/Package/-aws-sdk-lib-dynamodb/) - doc
 - [ElectroDB, DynamoDB library documentation](https://electrodb.dev/) - doc
 - [DynamoDB Toolbox, documentation](https://www.dynamodbtoolbox.com/) - doc

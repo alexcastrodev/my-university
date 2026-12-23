@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-11
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -64,5 +64,5 @@ To skip re-executing a query entirely, not just avoid re-hydrating entities, req
 ## Documentation Links
 
 - [Hibernate ORM User Guide — Caching](https://docs.jboss.org/hibernate/orm/current/userguide/html_single/Hibernate_User_Guide.html#caching) — doc
-- [Jakarta Persistence API — EntityManager.find](https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/entitymanager) — doc
+- [Jakarta Persistence API — EntityManager.find](https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/EntityManager.html) — doc
 - [Thorben Janssen — JPQL, Criteria API and Native Queries (Coffee with Thorben)](https://thorben-janssen.com/coffee-with-thorben/) — doc

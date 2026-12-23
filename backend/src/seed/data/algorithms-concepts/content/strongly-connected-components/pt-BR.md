@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 title: "Componentes Fortemente Conexos: Duas Passadas de DFS com o Algoritmo de Kosaraju"
 description: "Entenda componentes fortemente conexos (SCCs) -- a generalização para grafos direcionados do concept irmão de DFS sobre componentes conexos em uma única passada em grafos não direcionados, necessária porque a alcançabilidade direcionada é assimétrica. Cobre a transposta do grafo e por que ela preserva os SCCs, o algoritmo de Kosaraju (DFS no grafo reverso para obter a pós-ordem reversa, depois DFS no grafo original nessa ordem, com cada árvore de DFS resultante sendo exatamente um SCC), um exemplo de dois ciclos verificado à mão e traçado com o motor de visualização de grafos, por que o algoritmo é correto, e seu tempo de execução O(V+E)."
 ---
@@ -183,4 +183,4 @@ O tempo de execução é O(V + E): construir `G^R` custa Θ(V + E), o DFS de ord
 
 - Robert Sedgewick, Kevin Wayne, *Algorithms*, 4th Edition (Addison-Wesley, 2011) — Section 4.2 "Directed Graphs", "Strong components" (Kosaraju's algorithm), pp. 586-591 — book
 - Cormen, Leiserson, Rivest, Stein, *Introduction to Algorithms*, 4th Edition (MIT Press, 2022) — Section 20.5 "Strongly connected components", pp. 577-580 — book
-- [Princeton Algorithms, 4th Ed. — KosarajuSCC.java (companion site)](https://algs4.cs.princeton.edu/42digraph/KosarajuSCC.java.html) — doc
+- [Princeton Algorithms, 4th Ed. — KosarajuSCC.java (companion site)](https://algs4.cs.princeton.edu/42digraph/KosarajuSharirSCC.java.html) — doc

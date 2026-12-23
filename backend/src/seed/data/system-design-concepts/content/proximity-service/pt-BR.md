@@ -192,4 +192,3 @@ Implantação regional fecha o ciclo: rode o LBS e suas cópias Redis em múltip
 - [Alex Xu e Sahn Lam, "System Design Interview – An Insider's Guide, Volume 2" (ByteByteGo, 2022) — Capítulo 1, "Proximity Service"](https://bytebytego.com)
 - [Google, "S2 Geometry Library" — hierarquia de células, curva de Hilbert, e region coverer](https://s2geometry.io/)
 - [Movable Type Scripts, "Geohash" — intercalamento de bits, tabela de precisão, e cálculo de vizinhos](https://www.movable-type.co.uk/scripts/geohash.html)
-- [Yext Engineering, "Improved Location Caching with Quadtrees"](https://engblog.yext.com/post/geolocation-caching)

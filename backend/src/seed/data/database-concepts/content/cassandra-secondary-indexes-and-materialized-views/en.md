@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-20
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -101,6 +101,6 @@ Put the two mechanisms side by side and the shared root cause is the same one th
 
 - [Jeff Carpenter and Eben Hewitt, "Cassandra: The Definitive Guide", Revised 3rd Edition (O'Reilly, 2022) — Chapter 7, "Extending Designs" (Secondary Indexes, SASI, Materialized Views)](https://www.oreilly.com/library/view/cassandra-the-definitive/9781492097143/) — doc
 - [Apache Cassandra Documentation — When to Use an Index (legacy secondary indexes, 2i)](https://cassandra.apache.org/doc/latest/cassandra/developing/cql/indexing/2i/2i-when-to-use.html) — doc
-- [Apache Cassandra Documentation — CQL Indexing Overview](https://cassandra.apache.org/doc/latest/cassandra/developing/cql/indexing/indexing-overview.html) — doc
+- [Apache Cassandra Documentation — CQL Indexing Overview](https://cassandra.apache.org/doc/latest/cassandra/developing/cql/indexing/2i/2i-overview.html) — doc
 - [Apache Cassandra Documentation — CQL Materialized Views](https://cassandra.apache.org/doc/latest/cassandra/developing/cql/mvs.html) — doc
 - [Apache Cassandra Jira — CASSANDRA-9928 (Support multiple non-primary key columns in materialized view primary key)](https://issues.apache.org/jira/browse/CASSANDRA-9928) — doc

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-20
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -141,7 +141,7 @@ Several things have shifted since the book's 2018 edition, and they matter more 
 
 ## Documentation Links
 
-- [Eric Redmond and Jim R. Wilson, "Seven Databases in Seven Weeks", 2nd Edition (Pragmatic Bookshelf, 2018) — Chapter 3, "HBase", Introduction and Day 1](https://pragprog.com/titles/rwdata2/seven-databases-in-seven-weeks-second-edition/) — doc
+- [Eric Redmond and Jim R. Wilson, "Seven Databases in Seven Weeks", 2nd Edition (Pragmatic Bookshelf, 2018) — Chapter 3, "HBase", Introduction and Day 1](https://pragprog.com/titles/pwrdata/seven-databases-in-seven-weeks-second-edition/) — doc
 - [Apache HBase Reference Guide](https://hbase.apache.org/book.html) — doc
 - [Apache HBase Downloads](https://hbase.apache.org/downloads.html) — doc
 - [Apache HBase — Project Information](https://hbase.apache.org/project-info.html) — doc

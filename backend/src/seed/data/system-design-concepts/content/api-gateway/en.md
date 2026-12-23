@@ -122,6 +122,5 @@ This turns "every service must implement its own auth and its own network harden
 
 - [NGINX Documentation — API Gateway](https://www.nginx.com/learn/api-gateway/)
 - [microservices.io — Pattern: API Gateway](https://microservices.io/patterns/apigateway.html)
-- [Auth0 — What Is an API Gateway?](https://auth0.com/blog/what-is-an-api-gateway/)
 - [IETF RFC 7519 — JSON Web Token (JWT)](https://datatracker.ietf.org/doc/html/rfc7519)
 - Sam Newman, *Building Microservices* (O'Reilly, 2nd Edition) — Chapter on inter-service communication and gateways

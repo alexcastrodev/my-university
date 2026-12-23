@@ -152,7 +152,7 @@ flowchart TD
 ## Referências
 
 - Martin Kleppmann, [*Designing Data-Intensive Applications*](https://www.oreilly.com/library/view/designing-data-intensive-applications/9781098119058/) (O'Reilly, 2ª Edição) — Capítulo 2, "Data Models and Query Languages"
-- Luc Perkins, Eric Redmond, e Jim R. Wilson, [*Seven Databases in Seven Weeks*](https://pragprog.com/titles/rwdata2/seven-databases-in-seven-weeks-second-edition/) (Pragmatic Bookshelf, 2ª Edição, 2018) — Capítulo 9, "Wrapping Up" ("Genres Redux")
+- Luc Perkins, Eric Redmond, e Jim R. Wilson, [*Seven Databases in Seven Weeks*](https://pragprog.com/titles/pwrdata/seven-databases-in-seven-weeks-second-edition/) (Pragmatic Bookshelf, 2ª Edição, 2018) — Capítulo 9, "Wrapping Up" ("Genres Redux")
 - [AWS — Amazon S3 vs. Amazon RDS: When to Use Which](https://aws.amazon.com/products/storage/)
 - [MongoDB — Relational vs. Document Databases](https://www.mongodb.com/resources/compare/relational-vs-non-relational-databases)
 - [Martin Fowler — Polyglot Persistence](https://martinfowler.com/bliki/PolyglotPersistence.html)

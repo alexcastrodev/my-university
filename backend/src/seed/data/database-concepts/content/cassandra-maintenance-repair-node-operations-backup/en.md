@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-20
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -130,7 +130,7 @@ Snapshots default to covering every keyspace, including Cassandra's own system k
 
 - [Jeff Carpenter and Eben Hewitt, "Cassandra: The Definitive Guide", Revised 3rd Edition (O'Reilly, 2022) — Chapter 12, "Maintenance" (Repair through Backup and Recovery)](https://www.oreilly.com/library/view/cassandra-the-definitive/9781492097143/) — doc
 - [Apache Cassandra Documentation — Repair](https://cassandra.apache.org/doc/latest/cassandra/managing/operating/repair.html) — doc
-- [Apache Cassandra Documentation — Adding, Replacing, Moving and Removing Nodes](https://cassandra.apache.org/doc/latest/cassandra/operating/topo_changes.html) — doc
+- [Apache Cassandra Documentation — Adding, Replacing, Moving and Removing Nodes](https://cassandra.apache.org/doc/latest/cassandra/managing/operating/topo_changes.html) — doc
 - [Apache Cassandra Documentation — Backups](https://cassandra.apache.org/doc/latest/cassandra/managing/operating/backups.html) — doc
 - [Apache Cassandra Documentation — Bulk Loading (sstableloader)](https://cassandra.apache.org/doc/latest/cassandra/managing/tools/sstable/sstableloader.html) — doc
 - [Apache Cassandra Documentation — cassandra.yaml Configuration Reference (max_hint_window, gc_grace_seconds, auto_snapshot, incremental_backups)](https://cassandra.apache.org/doc/latest/cassandra/managing/configuration/cass_yaml_file.html) — doc

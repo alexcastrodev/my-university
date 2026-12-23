@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-20
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -110,6 +110,6 @@ One more place today's tooling diverges from the book's text, worth flagging pre
 - [AWS Documentation — Update Expressions (SET, REMOVE, ADD, DELETE)](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Expressions.UpdateExpressions.html) — doc
 - [AWS Documentation — Condition Expressions](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Expressions.ConditionExpressions.html) — doc
 - [AWS Documentation — PartiQL for DynamoDB](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ql-reference.html) — doc
-- [AWS SDK for JavaScript v3 — DynamoDBDocumentClient (lib-dynamodb)](https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/lib-dynamodb/) — doc
+- [AWS SDK for JavaScript v3 — DynamoDBDocumentClient (lib-dynamodb)](https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/Package/-aws-sdk-lib-dynamodb/) — doc
 - [ElectroDB — DynamoDB library documentation](https://electrodb.dev/) — doc
 - [DynamoDB Toolbox — documentation](https://www.dynamodbtoolbox.com/) — doc

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-11-20
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -244,7 +244,7 @@ The workload identity lesson removes secrets from services; this one handles wha
 - [Encrypting confidential data at rest, Kubernetes](https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/) (doc)
 - [Auditing, Kubernetes](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/) (doc)
 - [Check out credentials, BeyondTrust Privileged Remote Access](https://docs.beyondtrust.com/pra/v24.3/docs/check-out) (doc)
-- [Privileged Access Manager architecture (Vault, CPM, PSM), CyberArk Docs](https://docs.cyberark.com/pam-self-hosted/latest/en/content/pasimp/privileged-account-security-solution-architecture.htm) (doc)
+- [Privileged Access Manager architecture (Vault, CPM, PSM), CyberArk Docs](https://web.archive.org/web/20250521202837/https://docs.cyberark.com/pam-self-hosted/latest/en/content/pasimp/privileged-account-security-solution-architecture.htm) (doc)
 - [Password Safe sessions, BeyondTrust Docs](https://docs.beyondtrust.com/bips/docs/ps-sessions) (doc)
 - [Palo Alto Networks completes acquisition of CyberArk, Palo Alto Networks](https://www.paloaltonetworks.com/company/press/2026/palo-alto-networks-completes-acquisition-of-cyberark-to-secure-the-ai-era) (doc)
 - [NIST SP 800-53 Rev. 5, Security and Privacy Controls, NIST](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final) (doc)

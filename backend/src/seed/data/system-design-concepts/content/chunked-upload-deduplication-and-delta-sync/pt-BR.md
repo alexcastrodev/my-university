@@ -109,7 +109,7 @@ Chunks são comumente comprimidos (ex. com Zstandard) antes do upload, adicional
 
 ## Referências
 
-- [Rabin, M. O. — "Fingerprinting by Random Polynomials" (Harvard, 1981) — a técnica de rolling hash por trás do content-defined chunking](https://www.cs.hmc.edu/~geoff/classes/hmc.cs070.200101/homework10/rabinfingerprint.pdf)
+- [Rabin, M. O. — "Fingerprinting by Random Polynomials" (Harvard, 1981) — a técnica de rolling hash por trás do content-defined chunking](https://web.archive.org/web/20241221003415/http://www.xmailserver.org/rabin.pdf)
 - [AWS S3 Documentation — Uploading and copying objects using multipart upload](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html)
 - [Dropbox Tech Blog — "Rewriting the heart of our sync engine"](https://dropbox.tech/infrastructure/rewriting-the-heart-of-our-sync-engine)
 - [rsync — "The rsync algorithm" (Andrew Tridgell, Paul Mackerras)](https://rsync.samba.org/tech_report/)

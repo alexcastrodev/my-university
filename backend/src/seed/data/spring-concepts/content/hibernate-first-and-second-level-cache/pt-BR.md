@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-11
+version: 1.1
+updatedAt: 2026-12-23
 summary: Por que em.find() e a navegação por uma associação to-one podem ser atendidos inteiramente pelo cache de primeiro nível (e de segundo nível), enquanto uma consulta JPQL, Criteria ou nativa sempre vai ao banco, com o Hibernate descartando uma linha do resultado e usando a instância já gerenciada sempre que o cache de primeiro nível já tem aquela entidade; cachear o resultado de uma consulta exige o Query Cache separado, e não os caches de entidade.
 title: Cache de Primeiro e de Segundo Nível do Hibernate
 ---
@@ -66,5 +66,5 @@ Para pular a reexecução de uma query por completo, não só evitar rehidratar 
 ## Documentation Links
 
 - [Hibernate ORM User Guide — Caching](https://docs.jboss.org/hibernate/orm/current/userguide/html_single/Hibernate_User_Guide.html#caching) — doc
-- [Jakarta Persistence API — EntityManager.find](https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/entitymanager) — doc
+- [Jakarta Persistence API — EntityManager.find](https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/EntityManager.html) — doc
 - [Thorben Janssen — JPQL, Criteria API and Native Queries (Coffee with Thorben)](https://thorben-janssen.com/coffee-with-thorben/) — doc
