@@ -41,4 +41,7 @@ export const RUBYONRAILS_CONCEPT_TOPIC_ORDER: readonly string[] = [
   'Background Jobs',
   'Observability',
   'Front-end & Network',
+  'API Design',
+  'Application Architecture',
+  'Security',
 ];
