@@ -44,6 +44,7 @@ export const SPRING_CONCEPT_TOPIC_ORDER: readonly string[] = [
   'Reactive',
   'Messaging',
   'Architecture',
+  'APIs, Gateway & AI',
   'Testing & Production',
   'Spring Security',
   'Spring Batch',
