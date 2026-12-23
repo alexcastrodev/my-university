@@ -46,6 +46,7 @@ export const SPRING_CONCEPT_TOPIC_ORDER: readonly string[] = [
   'Architecture',
   'APIs, Gateway & AI',
   'Testing & Production',
+  'Production Patterns',
   'Spring Security',
   'Spring Batch',
 ];
