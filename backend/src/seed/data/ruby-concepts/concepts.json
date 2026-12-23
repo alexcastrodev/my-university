@@ -173,6 +173,48 @@
     ]
   },
   {
+    "slug": "refinements-and-safe-monkey-patching",
+    "id": 37,
+    "title": "Refinements and Safe Monkey Patching",
+    "topic": "Object Model & Metaprogramming",
+    "summary": "Reopening a class changes the whole program, and in silence. Three safer ways: prepend with a version check, refinements that apply to one file only, and not touching the class.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "The Ruby Object Model and Method Lookup",
+        "slug": "object-model-and-method-lookup",
+        "feature": "ruby-concepts"
+      },
+      {
+        "label": "Ruby::Box: In-Process Namespace Isolation",
+        "slug": "ruby-box-in-process-isolation",
+        "feature": "ruby-concepts"
+      },
+      {
+        "label": "Common Ruby Gotchas: Silent Bugs Worth Knowing By Heart",
+        "slug": "common-ruby-gotchas",
+        "feature": "ruby-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Refinements, Ruby 4.0 docs",
+        "url": "https://docs.ruby-lang.org/en/4.0/syntax/refinements_rdoc.html",
+        "type": "doc"
+      },
+      {
+        "label": "Refinement, Ruby 4.0 docs",
+        "url": "https://docs.ruby-lang.org/en/4.0/Refinement.html",
+        "type": "doc"
+      },
+      {
+        "label": "Module: prepend and using, Ruby 4.0 docs",
+        "url": "https://docs.ruby-lang.org/en/4.0/Module.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "method-and-unboundmethod-composition",
     "id": 20,
     "title": "Method and UnboundMethod: Objects, Not Just Calls",
@@ -1557,6 +1599,58 @@
       {
         "label": "Towards Measuring Supply Chain Attacks on Package Managers for Interpreted Languages, Duan et al., NDSS 2021",
         "url": "https://arxiv.org/abs/2002.01139",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "building-and-publishing-a-gem",
+    "id": 36,
+    "title": "Building and Publishing a Gem",
+    "topic": "Tooling & Debugging",
+    "summary": "Making a gem takes minutes; the work comes later, when others depend on it. The forgotten file that only fails after installing, how to choose the next version, and how to publish safely.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Bundler, Gemfiles, and Dependency Management",
+        "slug": "bundler-gemfiles-and-dependency-management",
+        "feature": "ruby-concepts"
+      },
+      {
+        "label": "The Gem Supply Chain: Cooldown, Checksums, and Trusted Publishing",
+        "slug": "gem-supply-chain-cooldown-checksums-and-trusted-publishing",
+        "feature": "ruby-concepts"
+      },
+      {
+        "label": "Ruby Command-Line Tooling: Scripts, OptionParser, Rake, and irb",
+        "slug": "ruby-command-line-tooling",
+        "feature": "ruby-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Make your own gem, RubyGems Guides",
+        "url": "https://guides.rubygems.org/make-your-own-gem/",
+        "type": "doc"
+      },
+      {
+        "label": "Specification Reference, RubyGems Guides",
+        "url": "https://guides.rubygems.org/specification-reference/",
+        "type": "doc"
+      },
+      {
+        "label": "Versioning and compatibility, RubyGems Guides",
+        "url": "https://guides.rubygems.org/versioning/",
+        "type": "doc"
+      },
+      {
+        "label": "Publishing your gem, RubyGems Guides",
+        "url": "https://guides.rubygems.org/publishing/",
+        "type": "doc"
+      },
+      {
+        "label": "Trusted Publishing, RubyGems Guides",
+        "url": "https://guides.rubygems.org/trusted-publishing/",
         "type": "doc"
       }
     ]
