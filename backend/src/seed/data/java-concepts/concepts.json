@@ -3698,6 +3698,44 @@
     ]
   },
   {
+    "slug": "architecture-rules-as-tests-with-archunit",
+    "id": 123,
+    "session": "Software Architecture",
+    "title": "Architecture Rules as Tests with ArchUnit",
+    "topic": "API Design & Craft",
+    "related": [
+      {
+        "label": "Information Hiding and Module Boundaries",
+        "slug": "information-hiding-and-module-boundaries",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Hexagonal Architecture: Ports and Adapters",
+        "slug": "hexagonal-architecture-ports-and-adapters",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Spring Modulith: Application Modules and Verification",
+        "slug": "spring-modulith-application-modules-and-verification",
+        "feature": "spring-concepts"
+      }
+    ],
+    "summary": "A rule on the wiki that nobody checks is a wish. How to turn it into a test, find cycles between packages, and turn it on in a system with 300 violations without stopping anybody.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "ArchUnit: User Guide",
+        "url": "https://www.archunit.org/userguide/html/000_Index.html",
+        "type": "doc"
+      },
+      {
+        "label": "ArchUnit on GitHub",
+        "url": "https://github.com/TNG/ArchUnit",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "regular-expressions",
     "id": 12,
     "session": "Text, Numbers, Time and Data",

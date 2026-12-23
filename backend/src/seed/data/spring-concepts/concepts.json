@@ -3043,6 +3043,49 @@
     ]
   },
   {
+    "slug": "http-caching-etag-and-if-match",
+    "id": 134,
+    "category": "Spring Boot",
+    "title": "HTTP Caching with ETag and Safe Edits with If-Match",
+    "topic": "Production Patterns",
+    "related": [
+      {
+        "label": "JPA Optimistic and Pessimistic Locking",
+        "slug": "jpa-optimistic-and-pessimistic-locking",
+        "feature": "spring-concepts"
+      },
+      {
+        "label": "Caching Strategies and CDNs",
+        "slug": "caching-strategies-and-cdns",
+        "feature": "system-design"
+      }
+    ],
+    "summary": "Spring's ready-made filter answered 304 and did all the work anyway: 54 ms. With a version that is cheap to find out, 1 ms. And the same header prevents one person from erasing the edit of another.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "RFC 9110: HTTP Semantics, conditional requests",
+        "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+        "type": "doc"
+      },
+      {
+        "label": "RFC 9111: HTTP Caching",
+        "url": "https://www.rfc-editor.org/rfc/rfc9111.html",
+        "type": "doc"
+      },
+      {
+        "label": "RFC 6585: 428 Precondition Required",
+        "url": "https://www.rfc-editor.org/rfc/rfc6585",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Framework: HTTP Caching",
+        "url": "https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-caching.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "bulk-inserts-from-saveall-to-copy",
     "id": 133,
     "category": "Spring Boot",
