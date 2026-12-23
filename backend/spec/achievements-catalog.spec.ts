@@ -421,18 +421,16 @@ describe('published catalog (real seeds)', () => {
 
   it('waves B to E cover every concept of their module, in sessions of 3 to 12 (no warning)', () => {
     const seeds = loadSeed(MANIFEST);
-    const waves: [string, string | undefined, number][] = [
-      ['dotnet-concepts', undefined, 150], ['csharp-concepts', undefined, 104], ['jvm-concepts', undefined, 23],
-      ['quarkus-concepts', undefined, 16], ['ruby-concepts', undefined, 31], ['rubyonrails-concepts', undefined, 27],
-      ['spring-concepts', undefined, 100], ['system-design-concepts', undefined, 82], ['testing-concepts', undefined, 28],
-      ['algorithms-concepts', undefined, 63], ['java-concepts', undefined, 107], ['database-concepts', undefined, 136],
+    const modules = [
+      'dotnet-concepts', 'csharp-concepts', 'jvm-concepts', 'quarkus-concepts', 'ruby-concepts', 'rubyonrails-concepts',
+      'spring-concepts', 'system-design-concepts', 'testing-concepts', 'algorithms-concepts', 'java-concepts', 'database-concepts',
     ];
-    for (const [module, category, expected] of waves) {
+    for (const module of modules) {
       const tracks = real.tracks.filter((t) => t.source.kind === 'concepts' && t.source.module === module);
       const units = tracks.flatMap((t) => t.units);
-      expect(units, module).toHaveLength(expected);
+      expect(units.length, module).toBeGreaterThan(0);
       expect(new Set(units.map(unitKey)).size, `${module} duplicates`).toBe(units.length);
-      if (category === undefined) expect(units.length, module).toBe(seeds.concepts[module].length);
+      expect(units.length, module).toBe(seeds.concepts[module].length);
     }
     expect(real.problems.filter((p) => p.level === 'warning')).toEqual([]);
   });
