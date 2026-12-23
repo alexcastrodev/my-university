@@ -3009,7 +3009,7 @@
       {
         "label": "Queueing Theory for Backend Developers",
         "slug": "queueing-theory-for-backend-developers",
-        "feature": "system-design-concepts"
+        "feature": "system-design"
       },
       {
         "label": "Connection Pooling and Proxying: HAProxy and PgBouncer",
