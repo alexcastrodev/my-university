@@ -353,6 +353,57 @@
     ]
   },
   {
+    "slug": "resilience-retryable-concurrency-limit-and-circuit-breakers",
+    "id": 103,
+    "category": "Spring Boot",
+    "title": "Resilience: @Retryable, @ConcurrencyLimit, and Circuit Breakers",
+    "topic": "Core Spring & Boot",
+    "related": [
+      {
+        "label": "Spring AOP: Proxies, Aspects, and Self-Invocation",
+        "slug": "spring-aop-proxies-aspects-and-self-invocation"
+      },
+      {
+        "label": "Spring Batch Retrying on Error: RetryPolicy, RetryTemplate, and AOP Retry",
+        "slug": "spring-batch-retry-policy-and-retrytemplate"
+      },
+      {
+        "label": "Circuit Breakers and Bulkheads",
+        "slug": "circuit-breakers-and-bulkheads",
+        "feature": "system-design"
+      }
+    ],
+    "summary": "How to retry without taking the dependency down: the resilience features of Spring Framework 7, the Resilience4j circuit breaker, the order between the two, and why three layers of retry turn one request into 64 calls.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Metastable Failures in Distributed Systems (Bronson et al., HotOS 2021)",
+        "url": "https://doi.org/10.1145/3458336.3465286",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Framework Reference: Resilience Features",
+        "url": "https://docs.spring.io/spring-framework/reference/core/resilience.html",
+        "type": "doc"
+      },
+      {
+        "label": "Resilience4j: CircuitBreaker",
+        "url": "https://resilience4j.readme.io/docs/circuitbreaker",
+        "type": "doc"
+      },
+      {
+        "label": "Timeouts, retries, and backoff with jitter (Amazon Builders' Library)",
+        "url": "https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/",
+        "type": "doc"
+      },
+      {
+        "label": "Addressing Cascading Failures (Google SRE Book)",
+        "url": "https://sre.google/sre-book/addressing-cascading-failures/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "spring-boot-actuator-endpoints",
     "id": 47,
     "category": "Spring Boot",
@@ -1097,6 +1148,51 @@
     ]
   },
   {
+    "slug": "jpa-fetching-n-plus-one-entity-graphs-and-open-in-view",
+    "id": 101,
+    "category": "Spring Boot",
+    "title": "JPA Fetching: N+1, Entity Graphs, and Open-in-View",
+    "topic": "Data Access",
+    "related": [
+      {
+        "label": "Persisting Data with Spring Data JPA Repositories",
+        "slug": "spring-data-jpa-repositories"
+      },
+      {
+        "label": "@Transactional: Propagation, Isolation, and Proxy Pitfalls",
+        "slug": "transactional-propagation-isolation-and-proxy-pitfalls"
+      },
+      {
+        "label": "Hibernate's First-Level and Second-Level Cache",
+        "slug": "hibernate-first-and-second-level-cache"
+      }
+    ],
+    "summary": "Why one screen turns into 101 queries, how to fix it with join fetch, @EntityGraph, batches or projections, and why open-in-view, on by default in Spring Boot, hides the problem and holds pool connections. All measured on PostgreSQL 18.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Detecting Performance Anti-patterns for Applications Developed Using Object-Relational Mapping (Chen et al., ICSE 2014)",
+        "url": "https://doi.org/10.1145/2568225.2568259",
+        "type": "doc"
+      },
+      {
+        "label": "Hibernate ORM User Guide: Fetching",
+        "url": "https://docs.hibernate.org/orm/7.4/userguide/html_single/#fetching",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Data JPA Reference: Query Methods",
+        "url": "https://docs.spring.io/spring-data/jpa/reference/jpa/query-methods.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Boot Reference: SQL Databases",
+        "url": "https://docs.spring.io/spring-boot/reference/data/sql.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "jpql-criteria-api-and-native-queries",
     "id": 89,
     "category": "Spring Boot",
@@ -1211,6 +1307,57 @@
       {
         "label": "Thorben Janssen — JPQL, Criteria API and Native Queries (Coffee with Thorben)",
         "url": "https://thorben-janssen.com/coffee-with-thorben/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "spring-cache-abstraction-and-redis",
+    "id": 102,
+    "category": "Spring Boot",
+    "title": "Spring Cache Abstraction and Redis",
+    "topic": "Data Access",
+    "related": [
+      {
+        "label": "Spring AOP: Proxies, Aspects, and Self-Invocation",
+        "slug": "spring-aop-proxies-aspects-and-self-invocation"
+      },
+      {
+        "label": "Hibernate's First-Level and Second-Level Cache",
+        "slug": "hibernate-first-and-second-level-cache"
+      },
+      {
+        "label": "Caching Strategies and CDNs",
+        "slug": "caching-strategies-and-cdns",
+        "feature": "system-design"
+      }
+    ],
+    "summary": "What @Cacheable does not decide for you: expiration, eviction together with the transaction, the format in Redis, and cache stampedes. With the measurement that shows sync = true having no effect on the default Redis setup, and what happens when the cache is down.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Optimal Probabilistic Cache Stampede Prevention (Vattani, Chierichetti and Lowenstein, VLDB 2015)",
+        "url": "https://doi.org/10.14778/2757807.2757813",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Framework Reference: Cache Abstraction",
+        "url": "https://docs.spring.io/spring-framework/reference/integration/cache.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Framework Reference: Declarative Annotation-based Caching",
+        "url": "https://docs.spring.io/spring-framework/reference/integration/cache/annotations.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Boot Reference: Caching",
+        "url": "https://docs.spring.io/spring-boot/reference/io/caching.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Data Redis: Redis Cache",
+        "url": "https://docs.spring.io/spring-data/redis/reference/redis/redis-cache.html",
         "type": "doc"
       }
     ]
