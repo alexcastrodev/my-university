@@ -651,6 +651,58 @@
     ]
   },
   {
+    "slug": "deploying-rails-with-kamal-and-thruster",
+    "id": 30,
+    "title": "Deploying Rails with Kamal and Thruster",
+    "topic": "Application Servers & Infra",
+    "summary": "The role of kamal-proxy, Thruster and Kamal, and a version change measured under load: zero errors with the proxy, 712 refused connections when stopping and starting. Also: why a rollback does not undo migrations.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Choosing an Application Server: Puma, Unicorn, and Passenger",
+        "slug": "choosing-an-application-server",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Zero-Downtime Schema Migrations at Scale",
+        "slug": "zero-downtime-schema-migrations",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Solid Queue, Solid Cache, and Solid Cable: Rails 8's Redis-Free Defaults",
+        "slug": "solid-queue-cache-and-cable",
+        "feature": "rubyonrails-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Kamal, configuration overview",
+        "url": "https://kamal-deploy.org/docs/configuration/overview/",
+        "type": "doc"
+      },
+      {
+        "label": "Kamal, proxy",
+        "url": "https://kamal-deploy.org/docs/configuration/proxy/",
+        "type": "doc"
+      },
+      {
+        "label": "Kamal, rollback",
+        "url": "https://kamal-deploy.org/docs/commands/rollback/",
+        "type": "doc"
+      },
+      {
+        "label": "kamal-proxy, README",
+        "url": "https://github.com/basecamp/kamal-proxy",
+        "type": "doc"
+      },
+      {
+        "label": "Thruster, README",
+        "url": "https://github.com/basecamp/thruster",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "russian-doll-caching",
     "id": 3,
     "title": "Russian Doll Caching and Cache Store Trade-offs",
@@ -903,6 +955,95 @@
     ]
   },
   {
+    "slug": "service-form-and-query-objects",
+    "id": 28,
+    "title": "Service, Form, and Query Objects",
+    "topic": "Application Architecture",
+    "summary": "Where to put an operation that does not fit in one model. A small version of each object, with plain Ruby and what Rails already gives, and when none of them is needed.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Validations, Callbacks, and Concerns",
+        "slug": "validations-callbacks-and-concerns",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Transactions, Locking, and after_commit",
+        "slug": "transactions-locking-and-after-commit",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Testing Rails: Models, Requests, and System Tests",
+        "slug": "testing-rails-models-requests-and-system-tests",
+        "feature": "rubyonrails-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "ActiveModel::API, Rails API",
+        "url": "https://api.rubyonrails.org/classes/ActiveModel/API.html",
+        "type": "doc"
+      },
+      {
+        "label": "Service Layer, Martin Fowler",
+        "url": "https://martinfowler.com/eaaCatalog/serviceLayer.html",
+        "type": "doc"
+      },
+      {
+        "label": "Query Object, Martin Fowler",
+        "url": "https://martinfowler.com/eaaCatalog/queryObject.html",
+        "type": "doc"
+      },
+      {
+        "label": "Anemic Domain Model, Martin Fowler",
+        "url": "https://martinfowler.com/bliki/AnemicDomainModel.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "active-storage-uploads-variants-and-direct-upload",
+    "id": 29,
+    "title": "Active Storage: Uploads, Variants, and Direct Upload",
+    "topic": "Application Architecture",
+    "summary": "Who can open the link, what happens to the old file, and what a user can upload. The decisions that Active Storage leaves to you, with measurements.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Background Jobs: Idempotency, Fan-out/Fan-in, and Queue Choice",
+        "slug": "background-jobs-idempotency-and-fan-out",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "N+1 Queries and Query Methods in Model Instance Methods",
+        "slug": "n-plus-one-and-query-methods-in-models",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Authorization, Mass Assignment, and ActiveRecord Encryption",
+        "slug": "authorization-mass-assignment-and-encryption",
+        "feature": "rubyonrails-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Active Storage Overview, Rails Guides",
+        "url": "https://guides.rubyonrails.org/active_storage_overview.html",
+        "type": "doc"
+      },
+      {
+        "label": "Configuring Rails Applications, Rails Guides",
+        "url": "https://guides.rubyonrails.org/configuring.html",
+        "type": "doc"
+      },
+      {
+        "label": "File Upload Cheat Sheet, OWASP",
+        "url": "https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "multi-tenancy-patterns-in-rails",
     "id": 18,
     "title": "Multi-Tenancy Patterns in Rails",
@@ -1007,6 +1148,58 @@
       {
         "label": "Packwerk README and USAGE — Shopify/packwerk",
         "url": "https://github.com/Shopify/packwerk",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "upgrading-rails-load-defaults-and-deprecations",
+    "id": 31,
+    "title": "Upgrading Rails: load_defaults and Deprecations",
+    "topic": "Application Architecture",
+    "summary": "Updating Rails is two changes that seem to be one: the version of the gem and the default behaviour. How to separate them, make warnings stop the build, and move in steps you can undo.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Testing Rails: Models, Requests, and System Tests",
+        "slug": "testing-rails-models-requests-and-system-tests",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Zeitwerk Autoloading and Modularizing Large Rails Apps",
+        "slug": "zeitwerk-autoloading-and-modularizing-rails-apps",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Deploying Rails with Kamal and Thruster",
+        "slug": "deploying-rails-with-kamal-and-thruster",
+        "feature": "rubyonrails-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Upgrading Ruby on Rails, Rails Guides",
+        "url": "https://guides.rubyonrails.org/upgrading_ruby_on_rails.html",
+        "type": "doc"
+      },
+      {
+        "label": "Configuring Rails Applications: versioned default values, Rails Guides",
+        "url": "https://guides.rubyonrails.org/configuring.html",
+        "type": "doc"
+      },
+      {
+        "label": "Ruby on Rails 8.1 Release Notes, Rails Guides",
+        "url": "https://guides.rubyonrails.org/8_1_release_notes.html",
+        "type": "doc"
+      },
+      {
+        "label": "ActiveSupport::Deprecation, Rails API",
+        "url": "https://api.rubyonrails.org/classes/ActiveSupport/Deprecation.html",
+        "type": "doc"
+      },
+      {
+        "label": "next_rails, README",
+        "url": "https://github.com/fastruby/next_rails",
         "type": "doc"
       }
     ]
