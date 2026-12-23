@@ -187,6 +187,54 @@
     ]
   },
   {
+    "slug": "load-testing-and-coordinated-omission",
+    "id": 35,
+    "category": "Java",
+    "session": "Principles, Strategy and End-to-End",
+    "title": "Load Testing and Coordinated Omission",
+    "related": [
+      {
+        "label": "Microbenchmarking Pitfalls and JMH",
+        "slug": "microbenchmarking-and-jmh",
+        "feature": "jvm-concepts"
+      },
+      {
+        "label": "The Test Pyramid Strategy",
+        "slug": "test-pyramid-strategy",
+        "feature": "testing-concepts"
+      }
+    ],
+    "summary": "A server stopped for 2 seconds in a test of 10, and the report said that 99% of the answers took up to 31 ms. The open and the closed model, a test in k6, and how to find the limit.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Schroeder, Wierman and Harchol-Balter: Open Versus Closed, A Cautionary Tale (NSDI 2006)",
+        "url": "https://www.usenix.org/conference/nsdi-06/open-versus-closed-cautionary-tale",
+        "type": "doc"
+      },
+      {
+        "label": "Dean and Barroso: The Tail at Scale",
+        "url": "https://research.google/pubs/the-tail-at-scale/",
+        "type": "doc"
+      },
+      {
+        "label": "k6: Open and closed models",
+        "url": "https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/open-vs-closed/",
+        "type": "doc"
+      },
+      {
+        "label": "Gatling: Injection",
+        "url": "https://docs.gatling.io/concepts/injection/",
+        "type": "doc"
+      },
+      {
+        "label": "wrk2, by Gil Tene: Coordinated Omission explained",
+        "url": "https://github.com/giltene/wrk2",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "junit-5-fundamentals",
     "id": 1,
     "session": "JUnit 5",
@@ -535,6 +583,39 @@
       {
         "label": "Chen and others, \"Metamorphic Testing: A Review of Challenges and Opportunities\", ACM Computing Surveys 2018",
         "url": "https://doi.org/10.1145/3143561",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "snapshot-and-approval-testing",
+    "id": 36,
+    "category": "Java",
+    "session": "Writing Good Unit Tests",
+    "title": "Snapshot and Approval Testing in Java",
+    "related": [
+      {
+        "label": "Strangler Fig and Characterization Tests",
+        "slug": "strangler-fig-and-characterization-tests",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "The Four Pillars of a Good Unit Test",
+        "slug": "four-pillars-of-a-good-unit-test",
+        "feature": "testing-concepts"
+      }
+    ],
+    "summary": "A receipt with the wrong quantity passed three asserts, and the snapshot caught it. And a rounding error passed both. How to use it, how to deal with dates and ids, and when not to.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "ApprovalTests.Java",
+        "url": "https://github.com/approvals/ApprovalTests.Java",
+        "type": "doc"
+      },
+      {
+        "label": "ApprovalTests: documentation and videos",
+        "url": "https://approvaltests.com/",
         "type": "doc"
       }
     ]
