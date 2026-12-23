@@ -3409,6 +3409,161 @@
     ]
   },
   {
+    "slug": "parse-dont-validate",
+    "id": 113,
+    "session": "Software Architecture",
+    "title": "Parse, Don't Validate",
+    "topic": "API Design & Craft",
+    "related": [
+      {
+        "label": "Records and Sealed Types",
+        "slug": "records-and-sealed-types",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Data-Oriented Programming",
+        "slug": "data-oriented-programming",
+        "feature": "java-concepts"
+      }
+    ],
+    "summary": "Check the data once, at the entrance, and turn it into a type that cannot be invalid. With records and sealed types, the compiler refuses whoever forgot to check.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Alexis King, \"Parse, don't validate\"",
+        "url": "https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/",
+        "type": "doc"
+      },
+      {
+        "label": "Record Classes (Java SE 25)",
+        "url": "https://docs.oracle.com/en/java/javase/25/language/records.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "information-hiding-and-module-boundaries",
+    "id": 114,
+    "session": "Software Architecture",
+    "title": "Information Hiding and Module Boundaries",
+    "topic": "API Design & Craft",
+    "related": [
+      {
+        "label": "The Java Platform Module System (JPMS)",
+        "slug": "java-platform-module-system",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Composition Over Inheritance, and Interfaces vs. Abstract Classes",
+        "slug": "composition-over-inheritance",
+        "feature": "java-concepts"
+      }
+    ],
+    "summary": "The criterion of Parnas, from 1972: divide a system by the decisions that can change, not by the steps of the processing. How to recognize what leaked and make the compiler protect the border.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "David Parnas, \"On the Criteria To Be Used in Decomposing Systems into Modules\", CACM 1972",
+        "url": "https://doi.org/10.1145/361598.361623",
+        "type": "doc"
+      },
+      {
+        "label": "ArchUnit User Guide",
+        "url": "https://www.archunit.org/userguide/html/000_Index.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "hexagonal-architecture-ports-and-adapters",
+    "id": 115,
+    "session": "Software Architecture",
+    "title": "Hexagonal Architecture: Ports and Adapters",
+    "topic": "API Design & Craft",
+    "related": [
+      {
+        "label": "Information Hiding and Module Boundaries",
+        "slug": "information-hiding-and-module-boundaries",
+        "feature": "java-concepts"
+      }
+    ],
+    "summary": "Business rules without any dependency on a database, HTTP or framework, tested in 8 ms without mocks, and a test that fails the build when someone breaks the border.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Alistair Cockburn: Hexagonal Architecture",
+        "url": "https://alistair.cockburn.us/hexagonal-architecture",
+        "type": "doc"
+      },
+      {
+        "label": "ArchUnit User Guide",
+        "url": "https://www.archunit.org/userguide/html/000_Index.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "domain-driven-design-bounded-contexts",
+    "id": 116,
+    "session": "Software Architecture",
+    "title": "Domain-Driven Design: Bounded Contexts",
+    "topic": "API Design & Craft",
+    "related": [
+      {
+        "label": "Information Hiding and Module Boundaries",
+        "slug": "information-hiding-and-module-boundaries",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Hexagonal Architecture: Ports and Adapters",
+        "slug": "hexagonal-architecture-ports-and-adapters",
+        "feature": "java-concepts"
+      }
+    ],
+    "summary": "The same word means different things in each area of the company. How to find these limits, translate the model of an external system in a single class, and where DDD is not worth it.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Eric Evans: Domain-Driven Design Reference",
+        "url": "https://www.domainlanguage.com/ddd/reference/",
+        "type": "doc"
+      },
+      {
+        "label": "Martin Fowler: Bounded Context",
+        "url": "https://martinfowler.com/bliki/BoundedContext.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "strangler-fig-and-characterization-tests",
+    "id": 117,
+    "session": "Software Architecture",
+    "title": "Strangler Fig and Characterization Tests",
+    "topic": "API Design & Craft",
+    "related": [
+      {
+        "label": "Information Hiding and Module Boundaries",
+        "slug": "information-hiding-and-module-boundaries",
+        "feature": "java-concepts"
+      }
+    ],
+    "summary": "Replacing an old system little by little, with it running. A test with 216 combinations found 22 differences in a rewrite that looked equal, all of them in the refunds.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Martin Fowler: Strangler Fig",
+        "url": "https://martinfowler.com/bliki/StranglerFigApplication.html",
+        "type": "doc"
+      },
+      {
+        "label": "Michael Feathers: Characterization Testing",
+        "url": "https://michaelfeathers.silvrback.com/characterization-testing",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "regular-expressions",
     "id": 12,
     "session": "Text, Numbers, Time and Data",
