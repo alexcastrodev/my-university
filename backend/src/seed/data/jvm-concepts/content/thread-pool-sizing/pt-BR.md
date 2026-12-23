@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 title: Dimensionamento de Thread Pool: Cargas CPU-Bound vs. I/O-Bound
 summary: Por que dimensionar um ThreadPoolExecutor para trabalho compute-bound significa igualar a quantidade de cores, dimensionar para trabalho I/O-bound significa ultrapassar isso de longe, e qual metade desse problema as virtual threads realmente resolveram.
 ---
@@ -18,7 +18,12 @@ Entender como dimensionar um `ThreadPoolExecutor` — por que mais threads nem s
 
 ### Todo pool funciona do mesmo jeito
 
-Tasks entram numa fila; um número mais ou menos fixo de threads retira tasks dela, executa, e volta a buscar mais. Dois números controlam o pool: um tamanho mínimo (core) de threads mantidas mesmo quando ociosas, e um tamanho máximo que limita quantas rodam ao mesmo tempo — o máximo funciona como um limitador (throttle), não só como uma meta a atingir.
+Tasks entram em uma fila, e threads as tiram de lá. Três números controlam um `ThreadPoolExecutor`: o tamanho core, o tamanho máximo, e o tamanho da fila. O que surpreende é a **ordem** em que são usados quando uma task chega:
+
+1. Menos threads que o tamanho core? Cria uma.
+2. Senão, põe na fila.
+3. **Só se a fila estiver cheia**, cria uma thread, até o máximo.
+4. Fila cheia e máximo atingido: recusa a task.
 
 ### Trabalho CPU-bound: mais threads que cores só adiciona overhead
 
@@ -38,14 +43,26 @@ O escalonamento acompanha aproximadamente a quantidade de cores até 4, e depois
 
 Uma thread bloqueada esperando uma chamada de banco de dados ou uma resposta de rede não está usando seu core de CPU de jeito nenhum — o core fica ocioso a menos que *outra* thread seja escalonada nele. Isso significa que uma carga I/O-heavy se beneficia de um pool muito maior do que a quantidade de cores, já que a maioria das threads está bloqueada a qualquer momento em vez de efetivamente computando. Essa é a intuição exatamente oposta ao caso CPU-bound acima, e confundir os dois é o erro mais comum de dimensionamento de thread pool.
 
-### Tamanho mínimo e tamanho da fila raramente importam tanto quanto o tamanho máximo
+### O máximo que nunca é usado
 
-Na quase totalidade dos casos, o mais simples é deixar o tamanho mínimo (core) do pool igual ao máximo — o sistema precisa estar provisionado para lidar com carga de pico de qualquer forma, então manter menos threads "aquecidas" abaixo disso só adia um pequeno custo único de criação de thread para o momento em que a carga de fato aumentar. O tamanho da fila de tasks importa mais: uma fila longa demais significa que tasks esperam atrás de trabalho que já está obsoleto no momento em que seriam executadas (uma requisição enfileirada por 3 segundos atrás de um monte de outras requisições é uma requisição que o usuário provavelmente já desistiu de esperar) — o `ThreadPoolExecutor` chama `rejectedExecution()` assim que a fila enche, o que um servidor deveria transformar num HTTP 429 ou 503 honesto, não em silêncio.
+Leia o passo 3 de novo. Com uma fila sem limite, ela nunca enche, então o máximo **nunca** é usado. Mandei 200 tasks que esperam 50 ms cada:
+
+| Pool | Threads que rodaram | Recusadas | Tempo total |
+|---|---|---|---|
+| core 2, max 50, fila sem limite | **2** | 0 | **5.050 ms** |
+| core 2, max 50, fila de 100 | 50 | **50** | 160 ms |
+| core 50, max 50, fila de 150 | 50 | 0 | 205 ms |
+
+A primeira linha foi configurada com "até 50 threads", e trabalhou com 2. É uma configuração comum: o `ThreadPoolTaskExecutor` do Spring também vem com uma fila praticamente sem limite.
+
+A solução mais simples é a última linha: **tamanho core igual ao máximo, e uma fila com limite**. As threads existem quando são precisas, e a fila absorve um pico.
+
+O tamanho da fila é uma decisão sobre espera. Uma task que esperou 3 segundos pode não importar mais a ninguém. Quando a fila enche, o `ThreadPoolExecutor` lança `RejectedExecutionException`, e um servidor deveria transformar isso em um HTTP 429 ou 503 honesto.
 
 ## Trade-offs
 
 - **Dimensionar para trabalho CPU-bound é quase uma ciência exata (≈ quantidade de cores); dimensionar para trabalho I/O-bound é mais uma arte** — um pool autoajustável ou generosamente dimensionado para trabalho I/O-bound costuma alcançar 80-90% da performance ótima, mas errar muito para baixo pode derrubar o throughput muito mais do que superestimar um pool CPU-bound.
-- **Um pool com muito mais threads ociosas do que a carga precisa não é de graça** — cada thread custa o equivalente a uma stack de memória nativa mesmo parada, e num pool dimensionado para um pico grande raro (digamos, 2.000 threads para lidar com uma explosão ocasional, ficando ociosas cuidando de 20 tasks no resto do tempo), o overhead das threads ociosas sozinho pode custar uma fração significativa do throughput.
+- **Threads ociosas são baratas, e não de graça.** 2.000 threads sem fazer nada ocuparam 106 MB de pilha no Java 25 (veja `native-memory-and-footprint`). A memória cresce com quem usa a pilha a fundo, e cada uma que acorda disputa a CPU.
 - **Book vs today**: o conselho de dimensionamento para trabalho I/O-bound deste livro — provisionar *muito* mais platform threads do que cores, porque a maioria delas está bloqueada a qualquer momento — é exatamente o problema que as **virtual threads (Project Loom, JEP 444, finalizadas no JDK 21)** foram construídas para eliminar. Uma virtual thread bloqueada não prende (pin) a OS thread em que está rodando; a platform thread por baixo fica livre para rodar outras virtual threads, então uma carga I/O-bound usando `Executors.newVirtualThreadPerTaskExecutor()` majoritariamente não precisa mais desse exercício de dimensionamento — uma virtual thread por task, sem tuning de tamanho de pool. **Isso não substitui a metade CPU-bound deste conceito** — virtual threads não criam mais cores de CPU, então uma carga compute-bound ainda precisa de aproximadamente um worker por core de qualquer jeito; o problema de dimensionamento que as virtual threads resolvem é especificamente o I/O-bound.
 
 ## Documentation Links

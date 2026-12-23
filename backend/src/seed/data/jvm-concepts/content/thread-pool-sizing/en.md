@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -16,7 +16,12 @@ Understand how to size a `ThreadPoolExecutor` — why more threads isn't always 
 
 ### Every pool works the same way
 
-Tasks go into a queue; a fixed-ish number of threads pull tasks off it, run them, and go back for more. Two numbers control the pool: a minimum (core) size of threads kept around even when idle, and a maximum size that caps how many run at once — the maximum acts as a throttle, not just a target to reach.
+Tasks go into a queue, and threads take them from there. Three numbers control a `ThreadPoolExecutor`: the core size, the maximum size, and the size of the queue. What surprises people is the **order** in which they are used when a task arrives:
+
+1. Fewer threads than the core size? Create one.
+2. Otherwise, put it in the queue.
+3. **Only if the queue is full**, create a thread, up to the maximum.
+4. Queue full and maximum reached: refuse the task.
 
 ### CPU-bound work: more threads than cores just adds overhead
 
@@ -36,14 +41,26 @@ Scaling roughly tracks core count up to 4, then flattens — extra threads beyon
 
 A thread blocked waiting on a database call or a network response isn't using its CPU core at all — the core sits idle unless *another* thread is scheduled onto it. That means an I/O-heavy workload benefits from a pool much larger than the core count, since most threads are blocked at any given moment rather than actually computing. This is the exact opposite intuition from the CPU-bound case above, and conflating the two is the most common thread-pool-sizing mistake.
 
-### Minimum size and queue size rarely matter as much as maximum size
+### The maximum that is never used
 
-In almost all cases it's simplest to set the pool's minimum (core) size equal to its maximum — the system needs to be provisioned to handle peak load anyway, so keeping fewer threads "warm" below that just defers a small, one-time thread-creation cost to whenever load actually spikes. The task queue's size matters more: a queue that's too long means tasks wait behind work that's already stale by the time they'd execute (a request queued for 3 seconds behind a pile of other requests is a request the user has likely already given up on) — `ThreadPoolExecutor` calls `rejectedExecution()` once the queue is full, which a server should turn into an honest HTTP 429 or 503, not silence.
+Read step 3 again. With a queue that has no limit, it never fills up, so the maximum is **never** used. I sent 200 tasks that wait for 50 ms each:
+
+| Pool | Threads that ran | Refused | Total time |
+|---|---|---|---|
+| core 2, max 50, queue with no limit | **2** | 0 | **5,050 ms** |
+| core 2, max 50, queue of 100 | 50 | **50** | 160 ms |
+| core 50, max 50, queue of 150 | 50 | 0 | 205 ms |
+
+The first line was configured "up to 50 threads", and worked with 2. It is a common configuration: the `ThreadPoolTaskExecutor` of Spring also comes with a queue with practically no limit.
+
+The simplest solution is the last line: **core size equal to the maximum, and a queue with a limit**. The threads exist when they are needed, and the queue absorbs a peak.
+
+The size of the queue is a decision about waiting. A task that waited for 3 seconds may no longer matter to anyone. When the queue fills up, `ThreadPoolExecutor` throws `RejectedExecutionException`, and a server should turn this into an honest HTTP 429 or 503.
 
 ## Trade-offs
 
 - **Sizing for CPU-bound work is close to a hard science (≈ core count); sizing for I/O-bound work is closer to art** — a self-tuning or generously-sized pool for I/O-bound work will often get 80-90% of optimal performance, but getting it badly wrong (too small) can tank throughput far more than overestimating a CPU-bound pool does.
-- **A pool with far more idle threads than the workload needs isn't free** — each thread costs a stack's worth of native memory even while parked, and on a pool sized for a rare large spike (say, 2,000 threads to handle an occasional burst, sitting idle handling 20 tasks the rest of the time), the idle-thread overhead alone can cost a meaningful fraction of throughput.
+- **Idle threads are cheap, and not free.** 2,000 threads doing nothing occupied 106 MB of stack on Java 25 (see `native-memory-and-footprint`). The memory grows with whoever uses the stack deeply, and each one that wakes up competes for CPU.
 - **Book vs today**: this book's I/O-bound sizing advice — provision *many* more platform threads than cores, because most of them are blocked at any moment — is exactly the problem **virtual threads (Project Loom, JEP 444, finalized JDK 21)** were built to eliminate. A blocked virtual thread doesn't pin the OS thread it's running on; the platform thread underneath is freed to run other virtual threads, so an I/O-bound workload using `Executors.newVirtualThreadPerTaskExecutor()` mostly doesn't need this sizing exercise at all — one virtual thread per task, no pool-size tuning. **This does not replace the CPU-bound half of this concept** — virtual threads don't create more CPU cores, so a compute-bound workload still needs roughly one worker per core either way; the sizing problem virtual threads solve is specifically the I/O-bound one.
 
 ## Documentation Links
