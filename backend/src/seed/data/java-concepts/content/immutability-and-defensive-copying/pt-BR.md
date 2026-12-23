@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 title: Classes Imutáveis e Cópia Defensiva
 summary: Tornar uma classe verdadeiramente imutável exige mais do que campos final — significa copiar argumentos mutáveis na entrada e campos mutáveis na saída, para que nenhuma outra referência ao estado do objeto jamais escape.
 ---
@@ -135,6 +135,20 @@ public int[] scores() {
 Todo array de tamanho não zero é mutável — não existe um array `final` cujo *conteúdo* seja protegido por essa palavra-chave — então qualquer acessor que devolve um verbatim entregou uma forma de reescrever os internos do objeto. `clone()` é seguro aqui especificamente porque o tipo em runtime do campo é conhecido com exatidão (`int[]`, não um tipo de referência que pode ser subclasseado); é o `clone()` estilo `Date` que é inseguro, não o clone de array.
 
 Os tipos de `java.time` contornam esse subtópico inteiro. `LocalDate`, `Instant` e o resto de `java.time` são imutáveis — todo "mutador" (`plusDays`, `withYear`, ...) retorna uma nova instância e deixa a original intacta — então um campo do tipo `LocalDate` não precisa de cópia defensiva no construtor nem de cópia defensiva no acessor: retornar o campo diretamente é seguro, porque não existe operação capaz de mutar o que o chamador recebe. `java.util.Date` precisa da cópia especificamente *porque* é mutável de um jeito que `java.time` deliberadamente não é.
+
+### Listas: `List.copyOf`, e não `unmodifiableList`
+
+Para coleções, a cópia defensiva é uma chamada. Os dois métodos se parecem, e só um faz uma cópia:
+
+```java
+var source = new ArrayList<>(List.of("a"));
+var view = Collections.unmodifiableList(source);
+var copy = List.copyOf(source);
+source.add("b");
+// view: [a, b]    copy: [a]
+```
+
+O `unmodifiableList` impede mudanças **por meio dele**, mas mostra as mudanças feitas na original. O `List.copyOf` é independente, e uma chamada no construtor basta: o método de acesso pode retornar o campo direto. Se a lista já é imutável, ele retorna o mesmo objeto, sem cópia. Ele recusa elementos `null`, e não copia os elementos em si: se eles são mutáveis, continuam mutáveis.
 
 ## Trade-offs
 

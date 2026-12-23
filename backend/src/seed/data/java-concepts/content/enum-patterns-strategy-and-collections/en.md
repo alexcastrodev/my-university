@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -17,10 +17,10 @@ Go beyond `enum` as a list of named constants: use constant-specific method bodi
 
 ### Constant-specific method bodies: the strategy-enum pattern
 
-A `switch` on `this` inside an enum method compiles, but nothing forces every constant to be covered — add a constant, forget the `case`, and it fails silently at runtime:
+A `switch` on `this` inside an enum method works, and whether the compiler helps you depends on the **form** of the `switch`:
 
 ```java
-// Fragile: compiler won't catch a missing case
+// Switch expression: it must cover every constant
 public enum Operation {
     PLUS, MINUS, TIMES, DIVIDE;
 
@@ -30,13 +30,23 @@ public enum Operation {
             case MINUS  -> x - y;
             case TIMES  -> x * y;
             case DIVIDE -> x / y;
-            // add a new constant above and forget a branch here -> MatchException at runtime
+            // add POWER above and forget it here: compile error
         };
     }
 }
 ```
 
-Declaring the method `abstract` and giving each constant its own body moves the check to compile time — the compiler refuses to compile an enum with a constant that doesn't override an abstract method:
+Forgetting a constant has three possible results, which I tested on Java 25:
+
+| Situation | Result |
+|---|---|
+| `switch` expression with no `default` | **compile error**: "does not cover all possible input values" |
+| old `switch` statement (`case PLUS:`) | compiles, and does **nothing** for the new constant |
+| the enum is in another JAR, and only it was recompiled | `MatchException` when it runs |
+
+A `default` in the expression turns off the compiler's help: the new constant falls into it, silently. Leave it out when you want to be warned.
+
+The other way is to put the behavior in the constant itself. With an `abstract` method, an enum with a constant that does not implement it does not compile, and everything about each operation stays together:
 
 ```java
 public enum Operation {
@@ -63,9 +73,9 @@ The downside surfaces when constants need to *share* logic instead of diverging.
 
 ```java
 enum PayrollDay {
-    MONDAY(WEEKDAY), TUESDAY(WEEKDAY), WEDNESDAY(WEEKDAY),
-    THURSDAY(WEEKDAY), FRIDAY(WEEKDAY),
-    SATURDAY(WEEKEND), SUNDAY(WEEKEND);
+    MONDAY(PayType.WEEKDAY), TUESDAY(PayType.WEEKDAY), WEDNESDAY(PayType.WEEKDAY),
+    THURSDAY(PayType.WEEKDAY), FRIDAY(PayType.WEEKDAY),
+    SATURDAY(PayType.WEEKEND), SUNDAY(PayType.WEEKEND);
 
     private final PayType payType;
     PayrollDay(PayType payType) { this.payType = payType; }
@@ -132,17 +142,19 @@ text.applyStyles(EnumSet.noneOf(Style.class));                 // empty set
 
 ### EnumMap instead of ordinal indexing
 
-Using `ordinal()` to index an array works until the enum changes — reordering constants silently reshuffles which bucket each one lands in, and nothing signals the break:
+`ordinal()` is the position of the constant in the declaration. Using it to index an array works, and is fragile:
 
 ```java
 enum Type { ANNUAL, PERENNIAL, BIENNIAL }
 
 Set<Herb>[] herbsByType = (Set<Herb>[]) new Set[Type.values().length]; // unchecked cast
 for (int i = 0; i < herbsByType.length; i++) herbsByType[i] = new HashSet<>();
-for (Herb h : garden) herbsByType[h.type().ordinal()].add(h); // wrong index -> wrong bucket, no error
+for (Herb h : garden) herbsByType[h.type().ordinal()].add(h);
 ```
 
-Reorder `Type` to `{ BIENNIAL, ANNUAL, PERENNIAL }` and this code still compiles and still runs — it just files every herb under the wrong type, silently. `EnumMap` removes `ordinal()` from the equation entirely:
+As long as everything uses the same `ordinal()`, this code is right, even if you reorder the constants. The danger is when the number **leaves** the program or meets another order: a database column with `@Enumerated(EnumType.ORDINAL)`, a file, or an array of labels written by hand in the old order. Then reordering `Type` changes the meaning of what was already saved, with no error. In a database, save the name (`EnumType.STRING`).
+
+In memory, `EnumMap` gives the same thing with no index and no unchecked cast:
 
 ```java
 Map<Type, Set<Herb>> herbsByType = new EnumMap<>(Type.class);

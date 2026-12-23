@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -168,7 +168,19 @@ a.hashCode() == b.hashCode(); // true — always, for equal records
 a.toString();     // "Point[x=1, y=2]"
 ```
 
-For a plain value type, this replaces the entire recipe above with zero hand-written code. It doesn't replace judgment, though — the `ColorPoint`-style symmetry problem still applies if a record is compared against a differently-shaped type, and the "own reference vs. mutable content" caveat around record fields still applies to whatever's inside. General record mechanics (compact constructors, sealed hierarchies with records) are covered in the Records and Sealed Types concept; this is just the equals/hashCode/toString angle.
+For a simple value type, this replaces the entire recipe above. The `ColorPoint` problem does not happen either: a record cannot be extended, and is only equal to another of the same type.
+
+But each component is compared with **its own** `equals()`, and two types surprise people:
+
+```java
+record Tags(String name, String[] values) {}
+new Tags("a", new String[]{"x"}).equals(new Tags("a", new String[]{"x"}));   // false
+
+record Price(BigDecimal value) {}
+new Price(new BigDecimal("2.0")).equals(new Price(new BigDecimal("2.00")));  // false
+```
+
+An array is compared by reference: use `List.of(...)`. In `BigDecimal`, `2.0` and `2.00` are different: normalize in the compact constructor, with `setScale`. The mechanics of records are in `records-and-sealed-types`.
 
 ## Trade-offs
 
