@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -20,7 +20,23 @@ Almost every Java collection class is unsynchronized by default — `Hashtable`,
 
 ### Sizing matters because collections are backed by arrays
 
-An `ArrayList` is, underneath, an `Object[]`. A `HashMap` is an array of entries indexed by hash. Any collection class whose constructor accepts an initial-size argument is telling you it's array-backed, and that its performance depends on getting that size roughly right. An unsized `ArrayList` starts with capacity 10 and grows by roughly 50% each time it fills (10 → 15 → 22 → 33 → …), and every resize means allocating a new backing array and copying every existing element into it — wasted memory (which becomes GC work later) and a real, repeated copy cost. Constructing the collection with a decent estimate of its final size — `new ArrayList<>(expectedSize)` — skips both costs entirely. The same reasoning applies to `StringBuilder`, `StringBuffer`, and `ByteArrayOutputStream`, all of which double their backing array on resize rather than growing by 50%, but pay the same category of cost if never sized up front.
+An `ArrayList` is, underneath, an `Object[]`. A `HashMap` is an array of entries indexed by hash. When a constructor accepts an initial size, the collection is backed by an array, and getting the size roughly right avoids work.
+
+An `ArrayList` with no size starts empty, goes to 10 on the first `add`, and grows by about 50% each time it fills (10, 15, 22, 33, 49). Each growth allocates a new array and copies everything. `StringBuilder` and `ByteArrayOutputStream` roughly double instead, and pay the same kind of cost.
+
+### The number in `new HashMap<>(100)` is not what it seems
+
+In `ArrayList`, the number is how many elements fit. In `HashMap`, it is the **size of the table**, which grows when it is 75% full. I asked for 100 and put in 100:
+
+- `new HashMap<>(100)`: a table of 128, which grew to 256 on the way. The resize that you wanted to avoid happened.
+- `HashMap.newHashMap(100)`, since Java 19: a table of 256 from the beginning.
+
+| 1 million elements | Without size | `new HashMap<>(n)` / `new ArrayList<>(n)` | `HashMap.newHashMap(n)` |
+|---|---|---|---|
+| `ArrayList` | 8 ms | **3.6 ms** | |
+| `HashMap` | 14 ms | 12 ms | **10 ms** |
+
+The gain is real, and small in absolute terms: 4 ms in a million elements. Do it when you already know the size, and do not go out changing code for it.
 
 ### Streams are lazy — a filter chain does less work than it looks like
 
@@ -34,11 +50,20 @@ Optional<String> t = stream
     .findFirst();
 ```
 
-Each `filter()` call doesn't scan anything — it just chains a predicate onto the stream pipeline. No actual comparison happens until `findFirst()` pulls a value, and even then, elements are pulled and tested **one at a time, filter by filter**, only as far downstream as needed: the first filter grabs one element and tests it; if it fails, it immediately grabs the next one itself rather than passing anything downstream. Compare that to the eager equivalent — building a whole new `ArrayList` after each filter step — which must fully materialize every intermediate list before the next filter can even start. Over 456,976 sorted four-letter symbols, the lazy version only has to actually inspect 18,278 of them before finding a match; the eager version processes the entire list at every one of the four stages.
+Each `filter()` call does not scan anything: it only adds a step to the pipeline. No comparison happens until `findFirst()` asks for a value, and then the elements go through **one at a time**, only as far as needed. If the first filter refuses one, it takes the next, and nothing goes down.
+
+The other way would be to build a new list after each filter. I counted how many elements each filter examined, over the 456,976 four-letter combinations, in order, until finding `BBBB`:
+
+| Filter | With the stream | With a list at each step |
+|---|---|---|
+| 1st | 18,280 | 456,976 |
+| 2nd | 704 | 439,400 |
+| 3rd | 28 | 422,500 |
+| 4th | 2 | 406,250 |
 
 ## Trade-offs
 
-- **Choosing an unsynchronized collection is a bet that concurrent access will never happen** — cheaper today, but "will this ever be touched by more than one thread" is a question about the future of the code, not just its current call sites; when in doubt, the small synchronization cost is usually the safer default to pay for.
+- **`synchronizedList` does not solve everything.** It protects each call, and not a sequence of them. Four threads doing "if it does not contain, add" with 500 distinct values ended up with 534 elements in the list. If several threads will use it, choose a concurrent collection and its atomic operations, such as `ConcurrentHashMap.newKeySet().add(x)`. See `concurrent-collections-and-compound-actions`.
 - **Under-sizing a collection costs memory and copy time; over-sizing wastes memory for nothing** — the win from accurate sizing only exists if the estimate is actually close; a wildly-oversized initial capacity trades the resize cost for permanently wasted heap instead.
 - **Laziness is a win for short-circuiting operations (`findFirst`, `anyMatch`, `limit`) and a non-issue for ones that must see everything anyway (`collect`, `count` without `limit`, `forEach`)** — don't expect a lazy pipeline to magically save work on an operation that was always going to process the entire stream regardless of how the intermediate steps are written.
 
