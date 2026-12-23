@@ -2728,6 +2728,49 @@
     ]
   },
   {
+    "slug": "stream-gatherers-in-practice",
+    "id": 118,
+    "session": "Lambdas, Streams and String Internals",
+    "title": "Stream Gatherers in Practice",
+    "topic": "Language Features",
+    "related": [
+      {
+        "label": "Stream API Fundamentals",
+        "slug": "stream-api-fundamentals",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Stream Collectors and Parallel Streams",
+        "slug": "stream-collectors-and-parallel-streams",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Structured Concurrency: StructuredTaskScope",
+        "slug": "structured-concurrency",
+        "feature": "java-concepts"
+      }
+    ],
+    "summary": "100 calls of 100 ms dropped from 10.1 s to 1.1 s with mapConcurrent, and a single slow call raised the total to 3.9 s. How to write your own intermediate operation, and when a for is better.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "JEP 485: Stream Gatherers",
+        "url": "https://openjdk.org/jeps/485",
+        "type": "doc"
+      },
+      {
+        "label": "Java SE 25: Stream Gatherers",
+        "url": "https://docs.oracle.com/en/java/javase/25/core/stream-gatherers.html",
+        "type": "doc"
+      },
+      {
+        "label": "Gatherers, Java SE 25 API",
+        "url": "https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/stream/Gatherers.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "unicode-code-points-and-surrogate-pairs",
     "id": 99,
     "session": "Lambdas, Streams and String Internals",
