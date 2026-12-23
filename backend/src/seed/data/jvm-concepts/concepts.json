@@ -1022,6 +1022,48 @@
     ]
   },
   {
+    "slug": "java-agents-and-bytecode-instrumentation",
+    "id": 26,
+    "title": "Java Agents and Bytecode Instrumentation",
+    "topic": "Profiling & Benchmarking",
+    "related": [
+      {
+        "label": "async-profiler and Flame Graphs",
+        "slug": "async-profiler-and-flame-graphs",
+        "feature": "jvm-concepts"
+      },
+      {
+        "label": "Java Flight Recorder: Low-Overhead Production Profiling",
+        "slug": "java-flight-recorder",
+        "feature": "jvm-concepts"
+      },
+      {
+        "label": "Observability with Micrometer and OpenTelemetry",
+        "slug": "observability-with-micrometer-and-opentelemetry",
+        "feature": "spring-concepts"
+      }
+    ],
+    "summary": "How OpenTelemetry measures each call without changing a line of yours. An agent in 50 lines, only with the JDK, the call that it failed to see, and the warning that Java 25 gives when loading one at run time.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "java.lang.instrument, Java 25",
+        "url": "https://docs.oracle.com/en/java/javase/25/docs/api/java.instrument/java/lang/instrument/package-summary.html",
+        "type": "doc"
+      },
+      {
+        "label": "JEP 484: Class-File API",
+        "url": "https://openjdk.org/jeps/484",
+        "type": "doc"
+      },
+      {
+        "label": "JEP 451: Prepare to Disallow the Dynamic Loading of Agents",
+        "url": "https://openjdk.org/jeps/451",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "microbenchmarking-and-jmh",
     "id": 7,
     "title": "Microbenchmarking Pitfalls and JMH",

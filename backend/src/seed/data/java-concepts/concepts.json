@@ -3619,6 +3619,49 @@
     ]
   },
   {
+    "slug": "modeling-lifecycles-as-state-machines",
+    "id": 128,
+    "session": "Software Architecture",
+    "title": "Modeling Lifecycles as State Machines",
+    "topic": "API Design & Craft",
+    "related": [
+      {
+        "label": "Parse, Don't Validate",
+        "slug": "parse-dont-validate",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Data-Oriented Programming",
+        "slug": "data-oriented-programming",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "JPA Optimistic and Pessimistic Locking",
+        "slug": "jpa-optimistic-and-pessimistic-locking",
+        "feature": "spring-concepts"
+      }
+    ],
+    "summary": "The rule was right, and even so 1,990 of 2,000 orders ended up shipped and cancelled at the same time. The list of transitions in only one place, and the UPDATE that guarantees a single winner.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "PostgreSQL 18: Constraints",
+        "url": "https://www.postgresql.org/docs/18/ddl-constraints.html",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL 18: Transaction Isolation",
+        "url": "https://www.postgresql.org/docs/18/transaction-iso.html",
+        "type": "doc"
+      },
+      {
+        "label": "JEP 409: Sealed Classes",
+        "url": "https://openjdk.org/jeps/409",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "information-hiding-and-module-boundaries",
     "id": 114,
     "session": "Software Architecture",

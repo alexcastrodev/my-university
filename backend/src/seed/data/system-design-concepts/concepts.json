@@ -609,6 +609,55 @@
     ]
   },
   {
+    "slug": "performance-investigation-with-the-use-method",
+    "id": 97,
+    "session": "Performance, Reliability and Scale Basics",
+    "title": "Investigating Performance with the USE Method",
+    "topic": "Distributed Systems Fundamentals",
+    "summary": "CPU at 64% on the dashboard, and the application held back in 59 of 151 periods. A checklist by resource, utilization, saturation and errors, to find the bottleneck without guessing.",
+    "publishedAt": "2026-12-23",
+    "difficulty": "Intermediate",
+    "readingTime": 9,
+    "tags": [
+      "Performance",
+      "Observability",
+      "Capacity",
+      "Troubleshooting"
+    ],
+    "prerequisites": [],
+    "related": [
+      {
+        "label": "Queueing Theory for Backend Developers",
+        "slug": "queueing-theory-for-backend-developers"
+      },
+      {
+        "label": "Describing Performance: Latency, Response Time, and Percentiles",
+        "slug": "describing-performance-latency-and-percentiles"
+      },
+      {
+        "label": "Distributed Tracing and Observability",
+        "slug": "distributed-tracing-and-observability"
+      }
+    ],
+    "references": [
+      {
+        "label": "Gregg, \"The USE Method\"",
+        "url": "https://www.brendangregg.com/usemethod.html",
+        "type": "doc"
+      },
+      {
+        "label": "Linux kernel: PSI, Pressure Stall Information",
+        "url": "https://docs.kernel.org/accounting/psi.html",
+        "type": "doc"
+      },
+      {
+        "label": "Linux kernel: Control Group v2",
+        "url": "https://docs.kernel.org/admin-guide/cgroup-v2.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "reliability-and-fault-tolerance",
     "id": 46,
     "session": "Performance, Reliability and Scale Basics",
