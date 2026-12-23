@@ -5,9 +5,9 @@ ARG PREVIOUS_WEB_IMAGE=no-previous-web
 # ─── Stage 1: Build Frontend ──────────────────────────────────────────────────
 # app/ depends on the "algorithmator" and "book-shelf" workspace packages (packages/*), so this
 # stage needs the repo-root pnpm workspace, not just app/ in isolation.
-FROM node:24-alpine AS frontend-build
+FROM node:26-alpine AS frontend-build
 WORKDIR /repo
-RUN corepack enable && corepack prepare pnpm@11.3.0 --activate
+RUN npm install -g pnpm@11.3.0
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./
 COPY app/package.json ./app/package.json
 COPY packages/algorithmator/package.json ./packages/algorithmator/package.json
@@ -23,11 +23,11 @@ ARG SENTRY_RELEASE=""
 RUN pnpm --filter ocp-simulator build --define "SENTRY_RELEASE='${SENTRY_RELEASE}'"
 
 # ─── Stage 2: Build Backend ───────────────────────────────────────────────────
-FROM node:24-alpine AS backend-build
+FROM node:26-alpine AS backend-build
 WORKDIR /app
 ENV PNPM_CONFIG_CONFIRM_MODULES_PURGE=false
 RUN apk add --no-cache python3 make g++
-RUN corepack enable && corepack prepare pnpm@11.3.0 --activate
+RUN npm install -g pnpm@11.3.0
 COPY backend/package.json backend/pnpm-lock.yaml backend/.npmrc backend/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY backend/ ./
@@ -41,7 +41,7 @@ RUN pnpm prune --prod
 # `--target`; the Node ones run under tini so `docker stop` reaches node (a PID 1 without a
 # signal handler would ignore SIGTERM and wait out the kill timeout).
 
-FROM node:24-alpine AS api
+FROM node:26-alpine AS api
 WORKDIR /app
 # Nothing here runs npm (tini starts node directly), and the npm bundled with the image carries
 # its own dependencies (brace-expansion, undici) that scanners flag. Drop it from the runtime image.
@@ -64,7 +64,7 @@ HEALTHCHECK --interval=5s --timeout=3s --start-period=30s --retries=3 \
 ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["node", "dist/main.js"]
 
-FROM node:24-alpine AS ssr
+FROM node:26-alpine AS ssr
 WORKDIR /app
 # No npm in the runtime image either, same as the api stage.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
