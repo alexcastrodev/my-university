@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { get, json, login, put } from './helpers';
+import concepts from '../src/seed/data/java-concepts/concepts.json';
 
 describe('GET /java-concepts', () => {
   it('returns a list of concept summaries', async () => {
@@ -23,16 +24,9 @@ describe('GET /java-concepts', () => {
     expect(concept.sections).toBeUndefined();
   });
 
-  it('falls back to id, highest first, for concepts with no authored prerequisite', async () => {
+  it('keeps the study order of concepts.json', async () => {
     const body = await json<any[]>(await get('/java-concepts'));
-    const hasRequires = new Set([
-      'list-interface', 'set-interface', 'queue-interface', 'deque-interface',
-      'array-list', 'linked-list', 'hash-set', 'linked-hash-set', 'tree-set',
-      'priority-queue', 'array-deque', 'linked-hash-map', 'sequenced-collections',
-    ]);
-    const ids = body.filter((c) => !hasRequires.has(c.slug)).map((c) => c.id);
-    const sorted = [...ids].sort((a, b) => b - a);
-    expect(ids).toEqual(sorted);
+    expect(body.map((c) => c.slug)).toEqual(concepts.map((c) => c.slug));
   });
 
   it('never places a concept before something it requires (Collections family)', async () => {

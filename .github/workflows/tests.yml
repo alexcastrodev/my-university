@@ -1,0 +1,78 @@
+name: Tests
+
+# ESLint is left out on purpose: the backend has about 5000 findings (almost all formatting) that predate this file.
+# The Playwright suite (tests/) is not here yet either.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Build, types, content and app tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.3.0
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Check the concepts content
+        run: node scripts/check-concepts.mjs
+
+      - name: Install
+        run: pnpm install --frozen-lockfile && pnpm --dir backend install --frozen-lockfile
+
+      - name: Build the backend and check the types of its specs
+        working-directory: backend
+        run: pnpm run build && pnpm exec tsc --noEmit -p tsconfig.json
+
+      - name: Build and test the packages
+        run: |
+          for package in algorithmator book-shelf; do
+            pnpm --filter "$package" build
+            pnpm --filter "$package" spec
+          done
+
+      - name: Test the app
+        run: pnpm --filter ocp-simulator test --watch=false --browsers=ChromeHeadless
+
+  api:
+    name: API specs on the compose stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Throwaway values for a stack that lives only in this job.
+      SESSION_SECRET: ci-only-session-secret-ci-only-session-secret
+      MEILI_MASTER_KEY: ci-only-meili-master-key
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build the images
+        run: docker compose build api ssr web
+
+      - name: Run the specs
+        run: docker compose --profile test run --rm console-test
+
+      - name: Logs of the stack
+        if: failure()
+        run: docker compose logs --no-color --tail 200 api web ssr

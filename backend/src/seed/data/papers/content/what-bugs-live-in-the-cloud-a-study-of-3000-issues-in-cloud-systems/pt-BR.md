@@ -1,10 +1,10 @@
 ---
 title: "Que bugs vivem na nuvem? Um estudo de mais de 3000 issues em sistemas de nuvem"
 summary: Um estudo do SoCC 2014 que lê 21.399 issues de seis sistemas de nuvem da Apache (Hadoop MapReduce, HDFS, HBase, Cassandra, ZooKeeper, Flume), mantém 3.655 issues "vitais" e as classifica por aspecto, escopo, falha de hardware, tipo de bug de software e implicação, encontrando novas classes de bugs (consistência, escalabilidade, topologia), "killer bugs" que atingem vários nós e o banco público Cloud Bug Study (CBS DB).
-researchArea: Distributed Systems
+researchArea: Sistemas distribuídos
 keywords: estudo de bugs em nuvem, CBS DB, killer bugs, bugs de concorrência distribuída, tratamento de erros, bugs de escalabilidade, limpware, análise de issue tracker
-version: 1.0
-updatedAt: 2026-11-20
+version: 1.1
+updatedAt: 2026-12-23
 ---
 
 ## Abstract

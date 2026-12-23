@@ -1,10 +1,10 @@
 ---
 title: "Não se contente com eventual: consistência causal escalável para armazenamento de área ampla com o COPS"
 summary: O COPS é um armazenamento chave-valor geo-replicado que oferece consistência causal com tratamento convergente de conflitos (causal+) sem abrir mão de disponibilidade, baixa latência nem escalabilidade, rastreando dependências entre chaves e checando-as no datacenter receptor antes de uma escrita replicada ficar visível. A variante COPS-GT acrescenta transações de leitura sem bloqueio.
-researchArea: Distributed Systems
+researchArea: Sistemas distribuídos
 keywords: consistência causal, causal+, geo-replicação, armazenamento chave-valor, ALPS, transações de leitura, rastreamento de dependências
-version: 1.0
-updatedAt: 2026-11-20
+version: 1.1
+updatedAt: 2026-12-23
 ---
 
 ## Resumo

@@ -9,13 +9,19 @@ let block = 1500;
 
 beforeAll(async () => {
   const concepts = await json<any[]>(await get(`/${MODULE}`));
-  slug = concepts[0].slug;
-  const detail = await json<any>(await get(`/${MODULE}/${slug}`));
-  const lines: string[] = detail.sections.flatMap((s: any) =>
-    s.content.split('\n'),
-  );
-  const plain = lines.find((l) => /^[A-Za-z][A-Za-z ,.]{50,}$/.test(l.trim()));
-  quote = (plain ?? '').trim().slice(0, 80);
+  // The first concept with a paragraph of plain words: which one that is changes with the study order.
+  for (const concept of concepts) {
+    slug = concept.slug;
+    const detail = await json<any>(await get(`/${MODULE}/${slug}`));
+    const lines: string[] = detail.sections.flatMap((s: any) =>
+      s.content.split('\n'),
+    );
+    const plain = lines.find((l) =>
+      /^[A-Za-z][A-Za-z ,.]{50,}$/.test(l.trim()),
+    );
+    quote = (plain ?? '').trim().slice(0, 80);
+    if (quote) break;
+  }
   if (!quote) throw new Error('no paragraph found to quote');
 });
 

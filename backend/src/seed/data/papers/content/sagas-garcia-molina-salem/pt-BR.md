@@ -1,10 +1,10 @@
 ---
 title: "Sagas"
 summary: Garcia-Molina e Salem propõem quebrar uma transação de longa duração em uma sequência de transações comuns, cada uma com uma transação compensadora, para liberar os locks mais cedo e fazer uma execução com falha ser concluída ou desfeita semanticamente em ordem inversa, ao custo da atomicidade e do isolamento completos.
-researchArea: Databases
+researchArea: Bancos de dados
 keywords: sagas, transações de longa duração, transações compensadoras, recuperação, pontos de salvamento, atomicidade relaxada, processamento de transações
-version: 1.0
-updatedAt: 2026-11-20
+version: 1.1
+updatedAt: 2026-12-23
 ---
 
 ## Resumo

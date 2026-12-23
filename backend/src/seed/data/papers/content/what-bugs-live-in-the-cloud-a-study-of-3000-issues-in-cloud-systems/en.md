@@ -3,8 +3,8 @@ title: "What Bugs Live in the Cloud? A Study of 3000+ Issues in Cloud Systems"
 summary: A SoCC 2014 study that reads 21,399 issues from six Apache cloud systems (Hadoop MapReduce, HDFS, HBase, Cassandra, ZooKeeper, Flume), keeps 3,655 "vital" ones and classifies them by aspect, scope, hardware fault, software bug type and implication, finding new classes of bugs (consistency, scalability, topology), "killer bugs" that hit many nodes, and the public Cloud Bug Study database (CBS DB).
 researchArea: Distributed Systems
 keywords: cloud bug study, CBS DB, killer bugs, distributed concurrency bugs, error handling, scalability bugs, limpware, issue tracker analysis
-version: 1.0
-updatedAt: 2026-11-20
+version: 1.1
+updatedAt: 2026-12-23
 ---
 
 ## Abstract

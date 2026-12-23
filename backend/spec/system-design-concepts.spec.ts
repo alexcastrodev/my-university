@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { get, json, login, put } from './helpers';
+import concepts from '../src/seed/data/system-design-concepts/concepts.json';
 
 describe('GET /system-design-concepts', () => {
   it('returns a list of concept summaries', async () => {
@@ -31,11 +32,9 @@ describe('GET /system-design-concepts', () => {
     expect(concept.references).toBeUndefined();
   });
 
-  it('is ordered by id, highest first', async () => {
+  it('keeps the study order of concepts.json', async () => {
     const body = await json<any[]>(await get('/system-design-concepts'));
-    const ids = body.map((c) => c.id);
-    const sorted = [...ids].sort((a, b) => b - a);
-    expect(ids).toEqual(sorted);
+    expect(body.map((c) => c.slug)).toEqual(concepts.map((c) => c.slug));
   });
 });
 

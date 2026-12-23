@@ -3499,7 +3499,7 @@
   },
   {
     "slug": "zab-high-performance-broadcast-primary-backup-systems",
-    "title": "Zab: High-performance broadcast for primary-backup systems",
+    "title": "Zab: High-performance Broadcast for Primary-Backup Systems",
     "authors": [
       {
         "name": "Flavio P. Junqueira"
@@ -4486,7 +4486,7 @@
   },
   {
     "slug": "eventually-consistent-vogels",
-    "title": "Eventually consistent",
+    "title": "Eventually Consistent",
     "authors": [
       {
         "name": "Werner Vogels"
@@ -5179,7 +5179,7 @@
   },
   {
     "slug": "verdi-framework-for-implementing-and-formally-verifying-distributed-systems",
-    "title": "Verdi: a framework for implementing and formally verifying distributed systems",
+    "title": "Verdi: A Framework for Implementing and Formally Verifying Distributed Systems",
     "authors": [
       {
         "name": "James R. Wilcox"
@@ -5454,7 +5454,7 @@
   },
   {
     "slug": "using-crash-hoare-logic-for-certifying-the-fscq-file-system",
-    "title": "Using Crash Hoare logic for certifying the FSCQ file system",
+    "title": "Using Crash Hoare Logic for Certifying the FSCQ File System",
     "authors": [
       {
         "name": "Haogang Chen"
