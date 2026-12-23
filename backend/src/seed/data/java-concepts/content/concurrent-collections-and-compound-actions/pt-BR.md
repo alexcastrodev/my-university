@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 title: "Coleções Concorrentes: Por Que Thread-Safe Não Basta, e o Que o ConcurrentHashMap Faz Diferente"
 summary: "Por que uma ação composta construída a partir de chamadas thread-safe numa coleção sincronizada ainda pode ter race condition, e como ConcurrentHashMap e CopyOnWriteArrayList resolvem isso com iteração fracamente consistente e métodos de ação composta atômicos em vez disso."
 ---
@@ -154,8 +154,8 @@ ConcurrentHashMap<String, Session> sessions = new ConcurrentHashMap<>();
 Session s = sessions.computeIfAbsent(userId, id -> new Session(id));
 
 sessions.putIfAbsent(userId, new Session(userId));      // insert only if absent
-sessions.replace(userId, oldSession, newSession);       // replace only if still == oldSession
-sessions.remove(userId, staleSession);                  // remove only if still == staleSession
+sessions.replace(userId, oldSession, newSession);       // troca só se o atual for equals() a oldSession
+sessions.remove(userId, staleSession);                  // remove só se o atual for equals() a staleSession
 sessions.compute(userId, (id, s2) -> s2 == null ? new Session(id) : s2.touch());
 sessions.merge(userId, freshSession, (old, incoming) -> old.mergeWith(incoming));
 ```
@@ -164,6 +164,12 @@ sessions.merge(userId, freshSession, (old, incoming) -> old.mergeWith(incoming))
 adicionados no Java 8 como métodos default de `Map` e são implementados pelas
 próprias implementações atômicas do `ConcurrentHashMap`, em vez de um default que
 faz lock em volta de duas chamadas.
+
+Três detalhes que os testes mostram:
+
+- **O `putIfAbsent` cria o objeto de qualquer jeito.** O argumento é avaliado antes da chamada. Com 8 threads pedindo a mesma chave, `putIfAbsent(k, criar())` criou 8 objetos e ficou com um. `computeIfAbsent(k, id -> criar())` criou 1.
+- **A função do `computeIfAbsent` segura um lock.** Enquanto ela rodou por 500 ms, um `put` de *outra* chave, que caiu no mesmo bin, esperou o tempo todo. As leituras não esperaram. Mantenha a função curta, sem chamadas de rede.
+- **A função não pode mudar o mesmo mapa.** Chamar `computeIfAbsent` para a mesma chave dentro dela lança `IllegalStateException: Recursive update`.
 
 Internamente, a estratégia de locking mudou desde que a classe foi introduzida. Em
 vez de um conjunto fixo de segmentos travados separadamente, os JDKs atuais

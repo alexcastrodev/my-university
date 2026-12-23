@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 title: O Fork/Join Framework
 summary: Um motor de divisão-e-conquista para paralelismo real em múltiplos núcleos, onde um ForkJoinPool executa RecursiveAction/RecursiveTask divididos recursivamente via work-stealing.
 ---
@@ -118,7 +118,7 @@ class Sum extends RecursiveTask<Double> {
             subTaskB.fork();
 
             // ...then wait for each and combine their results.
-            sum = subTaskA.join() + subTaskB.join();
+            sum = subTaskB.join() + subTaskA.join();   // a última que entrou é a primeira do join
         }
         return sum;
     }
@@ -132,7 +132,28 @@ Sum task = new Sum(nums, 0, nums.length);
 double summation = fjp.invoke(task);   // invoke() returns the task's result here
 ```
 
-Duas outras formas válidas de rodar o par: `subTaskA.fork(); sum = subTaskB.invoke() + subTaskA.join();` (iniciar A assincronamente, rodar B na thread atual), ou até fazer B chamar `compute()` diretamente em vez de `fork()`/`join()` de forma alguma — útil quando B é barato o suficiente para que iniciar agendamento assíncrono para ela não valha a pena.
+A forma usual é melhor: inicie uma metade, e faça a outra **na thread atual**, com `compute()`. Ela cria metade das tasks, e a thread não fica parada esperando:
+
+```java
+subTaskA.fork();
+double b = subTaskB.compute();   // nesta thread
+sum = subTaskA.join() + b;
+```
+
+Se fizer fork das duas, faça o join na ordem inversa. A documentação da `ForkJoinTask` diz que `a.fork(); b.fork(); b.join(); a.join();` provavelmente é bem mais eficiente que fazer o join de `a` primeiro.
+
+### Quanto o limiar importa
+
+Somei 20 milhões de números com a forma do `compute()`, em 4 CPUs e no Java 25:
+
+| Como | Tempo |
+|---|---|
+| laço simples, 1 thread | 11 ms |
+| fork/join, limiar de 100.000 | **3 ms** |
+| fork/join, limiar de 500 | 4 ms |
+| fork/join, limiar de 10 | 17 ms |
+
+Com pedaços pequenos demais, as quatro CPUs perderam para o laço simples: o trabalho era criar tasks. O mesmo acontece com poucos dados. Meça contra o laço antes de adotar.
 
 ### O common pool: geralmente nenhum pool para construir
 

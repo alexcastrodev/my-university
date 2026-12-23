@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-18
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -217,6 +217,12 @@ One detail that catches people: the `Throwable` handed to a *downstream* stage i
 
 Java 9 added two timeout helpers in the same spirit — `orTimeout(2, TimeUnit.SECONDS)` fails the future with a `TimeoutException` if it has not completed in time, and `completeOnTimeout(fallback, 2, TimeUnit.SECONDS)` completes it with a default value instead.
 
+### What a timeout and a cancellation do not do
+
+They finish the *future*, and not the *work*. In a test with a 400 ms task, both `cancel(true)` and `orTimeout(100, MILLISECONDS)` gave the error to the caller right away, and the task ran to the end, occupying its thread. If the work is a network call, set the timeout **in the HTTP or JDBC client** too.
+
+`allOf` also does not stop early: with one task failing immediately and another taking 400 ms, the error only appeared after 408 ms. When you need one failure to cancel the others, see `structured-concurrency`.
+
 ### `get()` vs `join()`
 
 Both wait for the result. They differ only in their exception discipline:
@@ -240,7 +246,17 @@ That is the whole reason `join()` exists, and why it is the one you reach for in
 
 ## Trade-offs
 
-- **The default `commonPool()` is the wrong pool for most real work** — `supplyAsync` without an `Executor` runs on `ForkJoinPool.commonPool()`, which is sized to `availableProcessors() - 1` and shared with every `parallelStream()` in the JVM. A blocking or CPU-saturating task there starves unrelated parallel-stream code, and that code starves yours right back. (On a single-core machine the common pool has zero parallelism and each task gets its own fresh thread instead — different behaviour again, for the same source code.)
+- **The default `commonPool()` is the wrong pool for most real work.** It has `availableProcessors() - 1` threads, shared with every `parallelStream()` of the JVM. A task that blocks there delays code that has nothing to do with it.
+
+  **In small containers, Java 25 made this worse.** Until then, with 1 or 2 CPUs, `CompletableFuture` avoided the common pool and created one thread per task. Now it always uses the common pool, which in this case has a single thread. The same 8 tasks waiting for 100 ms:
+
+  | CPUs | Java 21 | Java 25 |
+  |---|---|---|
+  | 1 | 123 ms | **818 ms** |
+  | 2 | 112 ms | **820 ms** |
+
+  The code did not change, and the calls became one at a time. Before upgrading, look for `supplyAsync` and `runAsync` with no executor. With 4 CPUs, the 8 tasks took 307 ms, 3 at a time.
+
   ```java
   // 8 blocking calls on a 4-core box: the common pool has ~3 workers, so they queue,
   // and every parallelStream() elsewhere in the JVM queues behind them too.

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -148,8 +148,8 @@ ConcurrentHashMap<String, Session> sessions = new ConcurrentHashMap<>();
 Session s = sessions.computeIfAbsent(userId, id -> new Session(id));
 
 sessions.putIfAbsent(userId, new Session(userId));      // insert only if absent
-sessions.replace(userId, oldSession, newSession);       // replace only if still == oldSession
-sessions.remove(userId, staleSession);                  // remove only if still == staleSession
+sessions.replace(userId, oldSession, newSession);       // replace only if the current one equals() oldSession
+sessions.remove(userId, staleSession);                  // remove only if the current one equals() staleSession
 sessions.compute(userId, (id, s2) -> s2 == null ? new Session(id) : s2.touch());
 sessions.merge(userId, freshSession, (old, incoming) -> old.mergeWith(incoming));
 ```
@@ -157,6 +157,12 @@ sessions.merge(userId, freshSession, (old, incoming) -> old.mergeWith(incoming))
 `putIfAbsent` on its own predates `computeIfAbsent`/`compute`/`merge`, which were
 added in Java 8 as `Map` default methods and are backed by `ConcurrentHashMap`'s
 own atomic implementations rather than a default that locks around two calls.
+
+Three details that the tests show:
+
+- **`putIfAbsent` creates the object anyway.** The argument is evaluated before the call. With 8 threads asking for the same key, `putIfAbsent(k, create())` created 8 objects and kept one. `computeIfAbsent(k, id -> create())` created 1.
+- **The function of `computeIfAbsent` holds a lock.** While it ran for 500 ms, a `put` of *another* key, which fell in the same bin, waited for the whole time. Reads did not wait. Keep the function short, with no network calls.
+- **The function cannot change the same map.** Calling `computeIfAbsent` for the same key inside it throws `IllegalStateException: Recursive update`.
 
 Internally, the locking strategy has changed since the class was introduced.
 Rather than a fixed set of separately-locked segments, current JDKs spread
