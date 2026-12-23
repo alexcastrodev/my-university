@@ -2771,7 +2771,7 @@
       {
         "label": "Object Storage and the Direct-Upload Pattern",
         "slug": "object-storage-and-direct-upload",
-        "feature": "system-design-concepts"
+        "feature": "system-design"
       }
     ],
     "summary": "A 300 MB file brought down getBytes() for lack of memory, and the name ../../etc/cron.d/x left the uploads folder. How to receive, check, store and return files without trusting what the client declares.",
@@ -2837,7 +2837,7 @@
       {
         "label": "Idempotency in Distributed Systems",
         "slug": "idempotency",
-        "feature": "system-design-concepts"
+        "feature": "system-design"
       },
       {
         "label": "@Transactional: Propagation, Isolation, and Proxy Pitfalls",
