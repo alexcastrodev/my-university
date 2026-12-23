@@ -235,6 +235,44 @@
     ]
   },
   {
+    "slug": "testing-error-paths-with-systematic-fault-injection",
+    "category": "Java",
+    "title": "Testing Error Paths by Making Every Call Fail",
+    "summary": "In 198 real failures, 92% of the catastrophic ones came from an error that the software detected and handled badly. A 10-line technique that makes each external call fail, one at a time, and found a customer charged with no order.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Yuan et al., \"Simple Testing Can Prevent Most Critical Failures\" (OSDI 2014)",
+        "url": "https://www.usenix.org/conference/osdi14/technical-sessions/presentation/yuan",
+        "type": "doc"
+      },
+      {
+        "label": "JUnit User Guide: Parameterized Tests",
+        "url": "https://docs.junit.org/current/user-guide/#writing-tests-parameterized-tests",
+        "type": "doc"
+      }
+    ],
+    "id": 37,
+    "session": "Principles, Strategy and End-to-End",
+    "related": [
+      {
+        "label": "Mutation Testing with PIT",
+        "slug": "mutation-testing-with-pit",
+        "feature": "testing-concepts"
+      },
+      {
+        "label": "Chaos Engineering",
+        "slug": "chaos-engineering",
+        "feature": "system-design"
+      },
+      {
+        "label": "Deterministic Simulation Testing",
+        "slug": "deterministic-simulation-testing",
+        "feature": "system-design"
+      }
+    ]
+  },
+  {
     "slug": "junit-5-fundamentals",
     "id": 1,
     "session": "JUnit 5",
