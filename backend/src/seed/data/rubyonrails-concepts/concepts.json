@@ -772,6 +772,53 @@
     ]
   },
   {
+    "slug": "active-job-continuations",
+    "id": 34,
+    "title": "Active Job Continuations",
+    "topic": "Background Jobs",
+    "summary": "A one-hour job interrupted by a deploy starts again from zero. With continuations, a worker really stopped processed 40 items in 40 steps, against 76 for the common job. How it works and what it does not solve.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Background Jobs: Idempotency, Fan-out/Fan-in, and Queue Choice",
+        "slug": "background-jobs-idempotency-and-fan-out",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Solid Queue, Solid Cache, and Solid Cable: Rails 8's Redis-Free Defaults",
+        "slug": "solid-queue-cache-and-cable",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Deploying Rails with Kamal and Thruster",
+        "slug": "deploying-rails-with-kamal-and-thruster",
+        "feature": "rubyonrails-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "ActiveJob::Continuation, Rails API",
+        "url": "https://api.rubyonrails.org/classes/ActiveJob/Continuation.html",
+        "type": "doc"
+      },
+      {
+        "label": "Active Job Basics, Rails Guides",
+        "url": "https://guides.rubyonrails.org/active_job_basics.html",
+        "type": "doc"
+      },
+      {
+        "label": "Ruby on Rails 8.1 Release Notes, Rails Guides",
+        "url": "https://guides.rubyonrails.org/8_1_release_notes.html",
+        "type": "doc"
+      },
+      {
+        "label": "Solid Queue, README",
+        "url": "https://github.com/rails/solid_queue",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "production-observability",
     "id": 6,
     "title": "Production Observability: rack-mini-profiler and APM Budgets",
@@ -799,6 +846,53 @@
       {
         "label": "The Complete Guide to Rails Performance — rack-mini-profiler & Performance Monitoring with New Relic",
         "url": "https://pragprog.com/titles/nragilperf/the-complete-guide-to-rails-performance/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "structured-events-and-error-reporting",
+    "id": 35,
+    "title": "Structured Events and Error Reporting",
+    "topic": "Observability",
+    "summary": "A log line is made for a person to read; to count and alert you need data. Rails.event, from Rails 8.1, and Rails.error, with the real output, what is filtered and what is not.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Production Observability: rack-mini-profiler and APM Budgets",
+        "slug": "production-observability",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Background Jobs: Idempotency, Fan-out/Fan-in, and Queue Choice",
+        "slug": "background-jobs-idempotency-and-fan-out",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Service, Form, and Query Objects",
+        "slug": "service-form-and-query-objects",
+        "feature": "rubyonrails-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "ActiveSupport::EventReporter, Rails API",
+        "url": "https://api.rubyonrails.org/classes/ActiveSupport/EventReporter.html",
+        "type": "doc"
+      },
+      {
+        "label": "Error Reporting in Rails Applications, Rails Guides",
+        "url": "https://guides.rubyonrails.org/error_reporting.html",
+        "type": "doc"
+      },
+      {
+        "label": "ActiveSupport::ErrorReporter, Rails API",
+        "url": "https://api.rubyonrails.org/classes/ActiveSupport/ErrorReporter.html",
+        "type": "doc"
+      },
+      {
+        "label": "Ruby on Rails 8.1 Release Notes, Rails Guides",
+        "url": "https://guides.rubyonrails.org/8_1_release_notes.html",
         "type": "doc"
       }
     ]
@@ -851,6 +945,53 @@
       {
         "label": "turbo-rails, README",
         "url": "https://github.com/hotwired/turbo-rails",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "stimulus-importmap-and-propshaft",
+    "id": 32,
+    "title": "Stimulus, Import Maps, and Propshaft",
+    "topic": "Front-end & Network",
+    "summary": "JavaScript in Rails without Node and without a bundler. What each of the three parts does, why a timer survives navigation with Turbo, and where this path stops being worth it.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Hotwire: Turbo Drive, Frames, and Streams",
+        "slug": "hotwire-turbo-drive-frames-and-streams",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Resource Hints, HTTP/2, and the CSRF Cache Problem",
+        "slug": "resource-hints-http2-and-the-csrf-cache-problem",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Injection, XSS, and Content Security Policy in Rails",
+        "slug": "rails-injection-xss-and-content-security-policy",
+        "feature": "rubyonrails-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Stimulus Handbook",
+        "url": "https://stimulus.hotwired.dev/handbook/introduction",
+        "type": "doc"
+      },
+      {
+        "label": "Lifecycle Callbacks, Stimulus Reference",
+        "url": "https://stimulus.hotwired.dev/reference/lifecycle-callbacks",
+        "type": "doc"
+      },
+      {
+        "label": "importmap-rails, README",
+        "url": "https://github.com/rails/importmap-rails",
+        "type": "doc"
+      },
+      {
+        "label": "Propshaft, README",
+        "url": "https://github.com/rails/propshaft",
         "type": "doc"
       }
     ]
@@ -1039,6 +1180,48 @@
       {
         "label": "File Upload Cheat Sheet, OWASP",
         "url": "https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "action-mailer-delivery-and-previews",
+    "id": 33,
+    "title": "Action Mailer: Delivery and Previews",
+    "topic": "Application Architecture",
+    "summary": "An e-mail runs outside the request, almost always inside a job, and the error may not appear anywhere. How to write, preview, send and test it, and what each failure looks like.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Background Jobs: Idempotency, Fan-out/Fan-in, and Queue Choice",
+        "slug": "background-jobs-idempotency-and-fan-out",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Transactions, Locking, and after_commit",
+        "slug": "transactions-locking-and-after-commit",
+        "feature": "rubyonrails-concepts"
+      },
+      {
+        "label": "Testing Rails: Models, Requests, and System Tests",
+        "slug": "testing-rails-models-requests-and-system-tests",
+        "feature": "rubyonrails-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Action Mailer Basics, Rails Guides",
+        "url": "https://guides.rubyonrails.org/action_mailer_basics.html",
+        "type": "doc"
+      },
+      {
+        "label": "Active Job Basics, Rails Guides",
+        "url": "https://guides.rubyonrails.org/active_job_basics.html",
+        "type": "doc"
+      },
+      {
+        "label": "Testing Rails Applications: mailers, Rails Guides",
+        "url": "https://guides.rubyonrails.org/testing.html",
         "type": "doc"
       }
     ]
