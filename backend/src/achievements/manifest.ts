@@ -507,6 +507,7 @@ export const MANIFEST: TrackManifest[] = [
       { sessionId: '01a14507-ff5a-7133-809a-059f67ecef12', title: 'Messaging', label: 'Messaging' },
       { sessionId: '01a14507-ff5a-7135-bff2-692286ce77cf', title: 'Reactive', label: 'Reactive' },
       { sessionId: '01a14507-ff5a-7137-8670-19ec21827bde', title: 'Architecture', label: 'Architecture' },
+      { sessionId: '01a2a395-718e-7cb5-9e60-11e8220d08e0', title: 'APIs, Gateway & AI', label: 'APIs, Gateway & AI' },
       { sessionId: '01a2a30e-6355-7d7a-bbd9-187976572dd9', title: 'Testing & Production', label: 'Testing & Production' },
     ],
   },
