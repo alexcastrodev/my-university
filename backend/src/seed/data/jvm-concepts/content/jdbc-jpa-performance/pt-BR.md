@@ -1,8 +1,8 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 title: Pooling de Statement no JDBC e o Problema N+1 do JPA
-summary: Por que prepared statements só compensam quando são pooled por conexão, e por que o fetch eager de relacionamento do JPA dispara uma query por entidade relacionada em vez de um único JOIN — o clássico problema de query N+1.
+summary: "Por que prepared statements só compensam quando são pooled por conexão, e quando o fetch eager do JPA vira um JOIN ou 101 consultas: o clássico problema de query N+1, medido no Hibernate 7.4."
 ---
 ## Objective
 
@@ -20,28 +20,36 @@ Entender duas das formas mais comuns de acesso a banco de dados custar mais do q
 
 A vantagem de um `PreparedStatement` sobre um `Statement` simples é que o banco de dados pode reutilizar o que já sabe sobre o plano de execução de um statement — mas essa reutilização só acontece se o *mesmo* objeto de prepared statement for reutilizado, não recriado a cada chamada. O pooling de statement acontece **por conexão**: se duas threads pegam duas conexões diferentes do pool, cada conexão acaba com seu próprio pool separado de prepared statements, mesmo para o SQL idêntico. Isso tem duas consequências diretas: o tamanho do pool de conexões afeta a frequência com que uma query cai num statement "frio", ainda não pooled, numa dada conexão, e cada statement pooled consome espaço de heap na sua conexão — um pool de conexões maior significa mais memória presa em metadados de statement em cache, o que é um custo real contra o tempo de GC, não só um número para maximizar cegamente.
 
-### A escolha lazy/eager do JPA, e por que eager não significa `JOIN`
+### A escolha lazy/eager do JPA, e por que eager não garante um `JOIN`
 
 O JPA lê dados de três formas: `entityManager.find()`, uma query JPQL, ou navegando por um relacionamento a partir de uma entidade já carregada. Fields de relacionamento podem ser marcados `@Basic(fetch = FetchType.LAZY)` (não carregar até o getter ser efetivamente chamado — vale a pena para colunas `@Lob` grandes) ou `FetchType.EAGER` (carregar imediatamente junto com a entidade dona, o que já é o padrão para `@OneToOne`/`@ManyToOne`).
 
-A parte que surpreende as pessoas: **fetch eager não significa que o provider JPA gera um `JOIN`.** Um provider típico emite uma query para a entidade principal, e depois uma query *separada* por entidade relacionada (ou por coleção relacionada) que precisa carregar eagerly:
+A parte que surpreende as pessoas: `EAGER` diz **quando** carregar, e não **como**. Se vai haver um `JOIN` depende de como você pede a entidade:
 
 ```java
 @OneToMany(mappedBy = "stock", fetch = FetchType.EAGER)
 private Collection<StockOptionPriceImpl> optionsPrices;
 ```
 
-Busque essa ação 100 vezes num loop, e você tem 1 query para cada ação mais 1 query a mais para seus preços de opção — 200 queries onde uma única query baseada em `JOIN` poderia ter feito o trabalho numa única ida ao banco. Este é o clássico **problema de query N+1**: N idas extras ao banco, uma por linha, em vez da única query que um `JOIN` escrito à mão usaria. O `find()` e queries simples do JPQL não te dão controle nenhum sobre isso — a única forma de forçar um `JOIN` de verdade é escrevê-lo explicitamente numa query JPQL/Criteria em vez de confiar só nas annotations de fetch de relacionamento.
+| Como as 100 ações foram lidas (Hibernate 7.4) | Consultas |
+|---|---|
+| `find(Stock.class, id)`, uma a uma | 100, cada uma **com** um `JOIN` |
+| JPQL `from Stock` | **101**: 1 para as ações, mais 1 para cada |
+| JPQL `from Stock s left join fetch s.prices` | **1** |
+
+Com o `find()`, o Hibernate sabe tudo de que precisa antes de escrever o SQL, e usa um `JOIN`. Com JPQL, ele roda a consulta que **você** escreveu, que não fala dos preços, e só então descobre que os deve: mais uma consulta por ação. Este é o clássico **problema de query N+1**. (É comum ler que `EAGER` nunca gera um `JOIN`. Com o Hibernate de hoje, isso só vale para JPQL.)
+
+E o `EAGER` não pode ser desligado: toda consulta que devolve entidades `Stock` paga pelos preços, mesmo quando a tela só mostra o símbolo. Então deixe os relacionamentos como `LAZY`, e peça o que precisa em cada consulta, com `join fetch` ou um entity graph. Veja `jpa-fetching-n-plus-one-entity-graphs-and-open-in-view`.
 
 ## Trade-offs
 
 - **`FetchType.LAZY` é uma dica, não uma garantia** — o provider JPA tem liberdade para carregar os dados eagerly mesmo assim; não assuma que uma annotation lazy é levada a sério sem checar o que o provider realmente faz.
 - **Um pool de conexões pequeno demais paga o custo do "statement frio" constantemente; um grande demais desperdiça heap com metadados de statement em cache em conexões que quase não são usadas** — este é um problema genuíno de tuning dos dois lados, não um "maior é sempre mais seguro".
-- **O problema N+1 é invisível no código e só aparece no log de queries ou num profiler** — a travessia do grafo de entidades (`stock.getOptionsPrices()`) parece idêntica quer custe uma query ou cem; detectar isso exige efetivamente olhar o SQL gerado (ou uma ferramenta como as estatísticas/`SHOW_SQL` do Hibernate), não só revisão de código:
+- **O problema N+1 é invisível no código.** O código que percorre `stock.getOptionsPrices()` parece o mesmo quer custe uma consulta ou cem. Para pegar, olhe o SQL gerado ou as estatísticas do Hibernate, e não só o código:
 
   ```java
   for (Stock s : stocks) {           // 1 query para carregar `stocks`
-      s.getOptionsPrices().size();    // +1 query POR ação se buscado eagerly-mas-separadamente
+      s.getOptionsPrices().size();    // LAZY: +1 query POR ação, aqui
   }
   ```
 

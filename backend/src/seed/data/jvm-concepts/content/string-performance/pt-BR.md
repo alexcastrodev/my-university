@@ -1,8 +1,8 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 title: Performance de String: Compact Strings, Deduplicação e Concatenação
-summary: Como compact strings reduzem pela metade o custo de heap de uma String média, quando vale a pena ligar a deduplicação de strings do G1, e por que a otimização de concatenação do próprio compilador costuma bater uma cadeia de StringBuilder escrita à mão.
+summary: "Quanto as compact strings poupam de heap, quando vale a pena ligar a deduplicação, por que o + em uma linha não precisa de StringBuilder, e por que o += em um laço levou 136 ms contra 0,05 ms."
 ---
 ## Objective
 
@@ -12,7 +12,7 @@ Entender três otimizações de `String` no nível do JVM que importam em escala
 
 - Explicar uma queda real em pausas de GC depois de um upgrade de JDK sem nenhuma mudança de código (compact strings).
 - Decidir se `-XX:+UseStringDeduplication` vale a pena testar num serviço que mantém muitas strings quase duplicadas em caches de longa duração.
-- Saber que uma string concatenada com `+` num loop quente não é automaticamente um problema de performance — mas uma cadeia de `StringBuilder` caseira e ingênua pode ser *mais lenta* do que simplesmente escrever `+`.
+- Saber quando o `+` está bom (uma expressão) e quando é um problema de verdade (acumular em um laço).
 
 ## Deep Dive
 
@@ -31,13 +31,27 @@ Compact strings reduzem cada string; deduplicação, em vez disso, remove string
 
 É opt-in em vez de padrão porque custa algo para obter esse benefício: trabalho extra durante fases de GC, uma thread de background extra competindo por CPU e — se uma aplicação não tem de fato muitas strings duplicadas — a própria contabilidade pode piorar o uso de memória, não melhorar. Teste antes de ligar em produção; ganhos esperados costumam ser citados em torno de 10%, não uma vitória garantida.
 
+Em um teste feito para favorecê-la, com 1 milhão de strings e só 100 valores diferentes, o heap em uso caiu de 76 MB para 31 MB com o G1. No Java 25 ela também funciona com o Parallel (30 MB) e o ZGC (48 MB).
+
 ### Concatenação: o compilador já otimiza o `+`
 
 ```java
 String answer = integerPart + "." + mantissa;
 ```
 
-Isso nunca de fato roda uma string intermediária desperdiçada por `+`. O `javac` reescreve concatenação simples para algo eficiente automaticamente — a estratégia exata mudou entre releases do JDK (veja Trade-offs), mas o ponto que importa no dia a dia é o mesmo em todas elas: **fazer sua própria cadeia de `StringBuilder` na mão para "ajudar" não ajuda**. No próprio benchmark do livro, `prefix + strings[0]` consistentemente venceu um `new StringBuilder().append(prefix).append(strings[0]).toString()` escrito manualmente — a otimização do próprio compilador já dá conta dos casos comuns melhor do que digitar na mão.
+Isso não cria uma string intermediária desperdiçada por `+`. O `javac` transforma a **expressão inteira** em uma única operação eficiente (a estratégia mudou entre versões, veja Trade-offs), e escrever o seu próprio `StringBuilder` para uma linha não ajuda de um jeito que você perceba. No Java 25, juntar três pedaços e um número levou 20 ns com `+` e 14 ns com `StringBuilder`. O `String.format` levou 95 ns.
+
+### Onde o `+` é um problema: acumular em um laço
+
+A otimização cobre uma expressão, e não um laço. Em `s += "item "`, cada volta copia tudo o que já estava lá:
+
+| Voltas | `s +=` | um `StringBuilder` |
+|---|---|---|
+| 1.000 | 0,06 ms | 0,005 ms |
+| 10.000 | 9,9 ms | 0,01 ms |
+| 40.000 | **136 ms** | **0,05 ms** |
+
+Quatro vezes mais voltas custaram 14 vezes mais. Em um laço, use um único `StringBuilder` criado fora dele, ou `String.join` e `Collectors.joining`, que já fazem isso.
 
 ## Trade-offs
 

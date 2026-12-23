@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 title: "Memória Nativa e Footprint do JVM: Reserved vs. Committed"
 summary: "Como funciona o footprint total de memória do JVM (heap mais memória nativa), por que memória reservada não é o mesmo que memória de fato em uso, e como quebrar isso em detalhes com Native Memory Tracking."
 ---
@@ -40,7 +40,24 @@ Total: reserved=5947420KB, committed=620432KB
 -  GC       (reserved=199509KB,  committed=53817KB)
 ```
 
-Note que o heap sozinho reservou 4 GB (batendo com `-Xmx4g`) mas só fez commit de 268 MB — o JVM pediu espaço para crescer, não memória que está de fato usando. Thread stacks são a única exceção ao padrão de reservar-e-depois-crescer: cada uma das 77 threads aqui teve sua stack completa de ~1 MB committed imediatamente na criação, não crescida incrementalmente.
+Note que o heap sozinho reservou 4 GB (batendo com `-Xmx4g`) mas só fez commit de 268 MB: o JVM pediu espaço para crescer, não memória que está de fato usando.
+
+Nesta saída, que vem do livro, as pilhas das threads aparecem inteiras como committed. **Isso não é mais assim.** O sistema operacional só entrega uma página da pilha quando ela é tocada, e o NMT de hoje mostra isso. Criei 2.000 threads no Java 25: 4.018 MB reservados e **106 MB** committed, cerca de 54 KB por thread. Uma recursão profunda aumenta esse número, e a pilha não encolhe depois.
+
+### Morto com o heap em 10 MB
+
+Um contêiner com limite de 400 MB, e uma JVM com `-Xmx256m`. Parece haver folga. O programa aloca **buffers diretos**, que vivem fora do heap e são usados por bibliotecas de rede como o Netty:
+
+| Buffers diretos | Heap em uso | RSS |
+|---|---|---|
+| 80 MB | 10 MB | 193 MB |
+| 160 MB | 10 MB | 277 MB |
+| 240 MB | 10 MB | 357 MB |
+| logo depois | | morto: saída 137, `OOMKilled=true` |
+
+Não houve `OutOfMemoryError`, nem heap dump, nem última linha no log: foi o kernel que encerrou o processo. O gráfico do heap mostrou 10 MB até o fim.
+
+Neste teste aumentei o limite dos buffers diretos, com `-XX:MaxDirectMemorySize=1g`. Sem essa opção, o limite é o mesmo valor do `-Xmx`, e a própria JVM reclama, com um erro que diz o que houve: `Cannot reserve 8388608 bytes of direct buffer memory`. Então a soma a fazer ao escolher o limite do contêiner é heap **mais** buffers diretos **mais** metaspace, código e threads. Um limite igual ao `-Xmx` é pedir para ser morto.
 
 ## Trade-offs
 
