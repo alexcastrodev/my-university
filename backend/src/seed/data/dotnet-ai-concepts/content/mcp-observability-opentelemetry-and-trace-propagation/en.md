@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-11-19
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -178,7 +178,7 @@ I closed the client and let the server shut down before reading the collector; a
 
 - [Specification 2026-07-28: Base protocol, _meta and OpenTelemetry trace context, modelcontextprotocol.io](https://modelcontextprotocol.io/specification/2026-07-28/basic/index) (doc)
 - [Specification changelog 2026-07-28 (SEP-414, SEP-2577), modelcontextprotocol.io](https://modelcontextprotocol.io/specification/2026-07-28/changelog) (doc)
-- [OpenTelemetry semantic conventions for MCP, GitHub](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/mcp.md) (doc)
+- [OpenTelemetry semantic conventions for MCP, GitHub](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/mcp/README.md) (doc)
 - [MCP C# SDK, release v2.1.0 (telemetry samples), GitHub](https://github.com/modelcontextprotocol/csharp-sdk/releases/tag/v2.1.0) (doc)
 - [MCP C# SDK, Logging concept (deprecated in 2026-07-28), GitHub](https://github.com/modelcontextprotocol/csharp-sdk/blob/main/docs/concepts/logging/logging.md) (doc)
 - [.NET distributed tracing concepts, Microsoft Learn](https://learn.microsoft.com/en-us/dotnet/core/diagnostics/distributed-tracing-concepts) (doc)

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-20
+version: 1.1
+updatedAt: 2026-12-23
 title: "Clustering no Neo4j: Do HA Master-Slave ao Causal Clustering"
 summary: O livro documenta o modelo HA master-slave do Neo4j, hoje removido, em que slaves aceitavam escritas e sincronizavam de volta com um master eleito; conferido com a documentação atual do Neo4j, este conceito percorre o que o substituiu, o Causal Clustering baseado em Raft com servidores core e read replicas, depois renomeados para papéis primary/secondary por banco no Neo4j 5, além das mudanças de roteamento, bookmarks e licenciamento que vieram junto.
 ---
@@ -80,7 +80,7 @@ O próprio enquadramento do livro sugere por que esse modelo não durou: slaves 
 
 ## Documentation Links
 
-- [Luc Perkins, Eric Redmond e Jim R. Wilson, "Seven Databases in Seven Weeks", 2ª edição (Pragmatic Bookshelf, 2018): Capítulo 6, "Neo4J", Dia 3: "Distributed High Availability", p. 202-207](https://pragprog.com/titles/pwrdata2/seven-databases-in-seven-weeks-second-edition/): doc
+- [Luc Perkins, Eric Redmond e Jim R. Wilson, "Seven Databases in Seven Weeks", 2ª edição (Pragmatic Bookshelf, 2018): Capítulo 6, "Neo4J", Dia 3: "Distributed High Availability", p. 202-207](https://pragprog.com/titles/pwrdata/seven-databases-in-seven-weeks-second-edition/): doc
 - [Neo4j Operations Manual: Introduction: Neo4j clustering architecture](https://neo4j.com/docs/operations-manual/current/clustering/introduction/): doc
 - [Neo4j Operations Manual: Leadership, routing, and load balancing](https://neo4j.com/docs/operations-manual/current/clustering/setup/routing/): doc
 - [Neo4j Knowledge Base: Comparing HA and Causal Clusters](https://neo4j.com/developer/kb/comparing-ha-vs-causal-clusters/): doc

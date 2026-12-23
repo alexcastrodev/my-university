@@ -864,7 +864,7 @@
       },
       {
         "label": "Spring Framework Reference — DispatcherServlet",
-        "url": "https://docs.spring.io/spring-framework/reference/web/webmvc/dispatcher-servlet.html",
+        "url": "https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-servlet.html",
         "type": "doc"
       }
     ]
@@ -1416,7 +1416,7 @@
       },
       {
         "label": "Jakarta Persistence API — CriteriaBuilder",
-        "url": "https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/criteria/criteriabuilder",
+        "url": "https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/criteria/CriteriaBuilder.html",
         "type": "doc"
       },
       {
@@ -1454,12 +1454,12 @@
     "references": [
       {
         "label": "Jakarta Persistence API — StoredProcedureQuery",
-        "url": "https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/storedprocedurequery",
+        "url": "https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/StoredProcedureQuery.html",
         "type": "doc"
       },
       {
         "label": "Jakarta Persistence API — NamedStoredProcedureQuery",
-        "url": "https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/namedstoredprocedurequery",
+        "url": "https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/NamedStoredProcedureQuery.html",
         "type": "doc"
       },
       {
@@ -1497,7 +1497,7 @@
       },
       {
         "label": "Jakarta Persistence API — EntityManager.find",
-        "url": "https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/entitymanager",
+        "url": "https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/EntityManager.html",
         "type": "doc"
       },
       {
@@ -1928,7 +1928,7 @@
       },
       {
         "label": "RabbitMQ — AMQP 0-9-1 Model Explained (exchanges, queues, bindings, routing keys)",
-        "url": "https://www.rabbitmq.com/docs/amqp-concepts",
+        "url": "https://www.rabbitmq.com/tutorials/amqp-concepts",
         "type": "doc"
       },
       {
@@ -3419,7 +3419,7 @@
       },
       {
         "label": "Spring Security 5.8 Migration Guide — Authorization Migrations (authorizeRequests to authorizeHttpRequests)",
-        "url": "https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html",
+        "url": "https://web.archive.org/web/20240301043726/https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html",
         "type": "doc"
       }
     ]
@@ -3464,7 +3464,7 @@
       },
       {
         "label": "Spring Security 5.8 Migration Guide — Authorization Migrations",
-        "url": "https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html",
+        "url": "https://web.archive.org/web/20240301043726/https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html",
         "type": "doc"
       },
       {
@@ -3513,7 +3513,7 @@
       },
       {
         "label": "Spring Security 5.8 Migration Guide — Authorization Migrations",
-        "url": "https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html",
+        "url": "https://web.archive.org/web/20240301043726/https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html",
         "type": "doc"
       },
       {
@@ -3572,7 +3572,7 @@
       },
       {
         "label": "Spring Security 5.8 Migration Guide — Authorization Migrations",
-        "url": "https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html",
+        "url": "https://web.archive.org/web/20240301043726/https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html",
         "type": "doc"
       },
       {
@@ -4023,7 +4023,7 @@
       },
       {
         "label": "Spring Security 5.8 Migration Guide — Authorization Migrations (authorizeRequests to authorizeHttpRequests)",
-        "url": "https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html",
+        "url": "https://web.archive.org/web/20240301043726/https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html",
         "type": "doc"
       },
       {
@@ -4369,7 +4369,7 @@
       },
       {
         "label": "Spring Security 5.8 Migration Guide — Authorization Migrations",
-        "url": "https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html",
+        "url": "https://web.archive.org/web/20240301043726/https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html",
         "type": "doc"
       },
       {

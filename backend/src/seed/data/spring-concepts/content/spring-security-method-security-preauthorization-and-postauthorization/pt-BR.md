@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-23
 title: "Method Security: Preauthorization e Postauthorization"
 summary: A method security move a autorização da filter chain para a própria chamada de método via um interceptor do Spring AOP: @PreAuthorize avalia uma regra SpEL antes da invocação (usando hasAuthority/hasRole mais argumentos do método via #paramName e a authentication atual) e @PostAuthorize a avalia depois, contra o returnObject especial, com hasPermission() delegando a lógica por objeto a um bean PermissionEvaluator. Hoje o @EnableGlobalMethodSecurity(prePostEnabled = true) do livro está depreciado em favor do @EnableMethodSecurity (desde a 5.6), que liga as anotações pre/post por padrão, troca a pilha de voters por interceptors baseados em AuthorizationManager e um Supplier<Authentication> adiado, e, o mais importante, não detecta mais automaticamente um PermissionEvaluator customizado: ele precisa ser ligado por um bean estático MethodSecurityExpressionHandler, senão todo hasPermission() nega silenciosamente.
 ---
@@ -369,5 +369,5 @@ lançar — útil quando o campo negado é parte de uma resposta JSON.
 - [Spring Security Reference — Method Security](https://docs.spring.io/spring-security/reference/servlet/authorization/method-security.html) — doc
 - [Spring Security API — EnableMethodSecurity](https://docs.spring.io/spring-security/site/docs/current/api/org/springframework/security/config/annotation/method/configuration/EnableMethodSecurity.html) — doc
 - [Spring Security API — EnableGlobalMethodSecurity (deprecated)](https://docs.spring.io/spring-security/site/docs/current/api/org/springframework/security/config/annotation/method/configuration/EnableGlobalMethodSecurity.html) — doc
-- [Spring Security 5.8 Migration Guide — Authorization Migrations](https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html) — doc
+- [Spring Security 5.8 Migration Guide — Authorization Migrations](https://web.archive.org/web/20240301043726/https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html) — doc
 - [Spring Security 6.5 Migration Guide — Compile With -parameters](https://docs.spring.io/spring-security/reference/6.5/migration/servlet/authorization.html) — doc

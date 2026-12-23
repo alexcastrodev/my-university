@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-20
+version: 1.1
+updatedAt: 2026-12-23
 title: "Índices Secundários e Materialized Views: as Respostas Pré-SAI do Cassandra para Queries Fora da Partition Key"
 summary: O índice secundário nativo original do Cassandra (2i) e as materialized views, os dois mecanismos para consultar uma coluna que não é chave de partição antes de o Storage-Attached Indexing existir. O fan-out do 2i em todo o cluster e seus limites rígidos de cardinalidade/tombstone, o conserto parcial por SSTable do SASI, e a troca das materialized views entre desnormalização automática e custo no caminho de escrita, além da imaturidade que o próprio livro admite, exatamente a lacuna que o conceito irmão de SAI fecha.
 ---
@@ -103,6 +103,6 @@ Coloque os dois mecanismos lado a lado e a causa raiz compartilhada é a mesma q
 
 - [Jeff Carpenter and Eben Hewitt, "Cassandra: The Definitive Guide", Revised 3rd Edition (O'Reilly, 2022), Chapter 7, "Extending Designs" (Secondary Indexes, SASI, Materialized Views)](https://www.oreilly.com/library/view/cassandra-the-definitive/9781492097143/) - doc
 - [Apache Cassandra Documentation, When to Use an Index (legacy secondary indexes, 2i)](https://cassandra.apache.org/doc/latest/cassandra/developing/cql/indexing/2i/2i-when-to-use.html) - doc
-- [Apache Cassandra Documentation, CQL Indexing Overview](https://cassandra.apache.org/doc/latest/cassandra/developing/cql/indexing/indexing-overview.html) - doc
+- [Apache Cassandra Documentation, CQL Indexing Overview](https://cassandra.apache.org/doc/latest/cassandra/developing/cql/indexing/2i/2i-overview.html) - doc
 - [Apache Cassandra Documentation, CQL Materialized Views](https://cassandra.apache.org/doc/latest/cassandra/developing/cql/mvs.html) - doc
 - [Apache Cassandra Jira, CASSANDRA-9928 (Support multiple non-primary key columns in materialized view primary key)](https://issues.apache.org/jira/browse/CASSANDRA-9928) - doc

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-20
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -142,5 +142,5 @@ Two mechanisms, one ring: the token walk (steps 1–9) is deterministic and quer
 - [Apache Cassandra Documentation — Dynamo: Gossip, Failure Detection, Snitches, Token Ring, and Virtual Nodes](https://cassandra.apache.org/doc/latest/cassandra/architecture/dynamo.html) — doc
 - [Apache Cassandra Documentation — Snitch](https://cassandra.apache.org/doc/latest/cassandra/managing/operating/snitch.html) — doc
 - [Apache Cassandra Documentation — cassandra.yaml Configuration Reference (num_tokens, endpoint_snitch, partitioner)](https://cassandra.apache.org/doc/latest/cassandra/managing/configuration/cass_yaml_file.html) — doc
-- [Apache Cassandra Documentation — Adding, Replacing, Moving and Removing Nodes](https://cassandra.apache.org/doc/latest/cassandra/operating/topo_changes.html) — doc
+- [Apache Cassandra Documentation — Adding, Replacing, Moving and Removing Nodes](https://cassandra.apache.org/doc/latest/cassandra/managing/operating/topo_changes.html) — doc
 - [CASSANDRA-13701 — Lower default num_tokens](https://issues.apache.org/jira/browse/CASSANDRA-13701) — doc

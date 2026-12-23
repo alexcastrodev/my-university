@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 title: "Longest Common Subsequence: A Tabela de DP em 2D"
 description: "Como derivar a recorrência c[i][j] do LCS comparando os últimos caracteres de duas sequências, preencher a tabela 2D resultante bottom-up em tempo O(mn), e percorrer um caminho de volta pela tabela pronta para reconstruir a subsequência de fato, não só seu tamanho."
 ---
@@ -114,4 +114,4 @@ A tabela tem `(m + 1) * (n + 1)` células, e cada célula faz trabalho O(1) (uma
 ## Documentation Links
 
 - Cormen, Leiserson, Rivest, Stein, "Introduction to Algorithms", 4ª Edição (MIT Press, 2022) — Capítulo 14 "Dynamic Programming", Seção 14.4 "Longest common subsequence", pp. 393-399 — book
-- [GNU diffutils manual — How diff Works](https://www.gnu.org/software/diffutils/manual/html_node/Comparison-Style.html) — doc
+- [GNU diffutils manual — How diff Works](https://www.gnu.org/software/diffutils/manual/diffutils.html) — doc

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-20
+version: 1.1
+updatedAt: 2026-12-23
 title: "O Modelo de Dados do HBase, CRUD, e Administração de Tabela"
 summary: O mapa multidimensional esparso, distribuído, ordenado do HBase (row key, column family, column qualifier, timestamp/versão para um valor de célula), CRUD e administração de tabela através do shell do HBase (create, put, get, scan, disable, alter, enable), e uma comparação explícita com o modelo wide-column do Cassandra, mesma linhagem do paper Bigtable e vocabulário de column-family, mas escritas coordenadas por master sobre HDFS e ZooKeeper com consistência forte no nível de linha, versus a arquitetura sem líder, de consistência ajustável, do Cassandra, além de uma checagem book-vs-today sobre o status de manutenção atual do HBase e a posição de mercado em mudança contra Cassandra/ScyllaDB e Bigtable/DynamoDB gerenciados.
 ---
@@ -143,7 +143,7 @@ Várias coisas mudaram desde a edição de 2018 do livro, e importam mais do que
 
 ## Documentation Links
 
-- [Eric Redmond and Jim R. Wilson, "Seven Databases in Seven Weeks", 2nd Edition (Pragmatic Bookshelf, 2018), Chapter 3, "HBase", Introduction and Day 1](https://pragprog.com/titles/rwdata2/seven-databases-in-seven-weeks-second-edition/) - doc
+- [Eric Redmond and Jim R. Wilson, "Seven Databases in Seven Weeks", 2nd Edition (Pragmatic Bookshelf, 2018), Chapter 3, "HBase", Introduction and Day 1](https://pragprog.com/titles/pwrdata/seven-databases-in-seven-weeks-second-edition/) - doc
 - [Apache HBase Reference Guide](https://hbase.apache.org/book.html) - doc
 - [Apache HBase Downloads](https://hbase.apache.org/downloads.html) - doc
 - [Apache HBase, Project Information](https://hbase.apache.org/project-info.html) - doc

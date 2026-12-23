@@ -1,6 +1,6 @@
 ---
-version: 1.1
-updatedAt: 2026-11-20
+version: 1.2
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -226,7 +226,7 @@ The tests run the API in memory with `WebApplicationFactory<Program>` and replac
 
 ## Documentation Links
 
-- [What's new in ASP.NET Core 11, Microsoft Learn](https://learn.microsoft.com/en-us/aspnet/core/release-notes/aspnetcore-11.0) (doc)
+- [What's new in ASP.NET Core 11, Microsoft Learn](https://learn.microsoft.com/en-us/aspnet/core/release-notes/aspnetcore-11) (doc)
 - [Validation in Minimal API apps, Microsoft Learn](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/minimal-apis/parameter-binding#validation-support-in-minimal-apis) (doc)
 - [AsyncValidationAttribute class, Microsoft Learn](https://learn.microsoft.com/en-us/dotnet/api/system.componentmodel.dataannotations.asyncvalidationattribute) (doc)
 - [Handle errors in ASP.NET Core APIs, Microsoft Learn](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/error-handling-api) (doc)

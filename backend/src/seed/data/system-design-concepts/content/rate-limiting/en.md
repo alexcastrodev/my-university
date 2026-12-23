@@ -109,4 +109,4 @@ A limiter is only as good as its ability to tell clients apart. Keying on IP add
 - [Cloudflare Learning Center — What is Rate Limiting?](https://www.cloudflare.com/learning/bots/what-is-rate-limiting/)
 - [Stripe Engineering — Scaling your API with rate limiters](https://stripe.com/blog/rate-limiters)
 - [Redis Documentation — Rate limiting patterns](https://redis.io/glossary/rate-limiting/)
-- [AWS — Throttling a tiered, multi-tenant REST API](https://aws.amazon.com/blogs/compute/throttling-a-tiered-multi-tenant-rest-api-at-scale-using-api-gateway/)
+- [AWS — Throttling a tiered, multi-tenant REST API](https://aws.amazon.com/blogs/architecture/throttling-a-tiered-multi-tenant-rest-api-at-scale-using-api-gateway-part-1/)

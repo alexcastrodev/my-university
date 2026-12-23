@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-04
+version: 1.1
+updatedAt: 2026-12-23
 title: Spring Security: Selecionando Requests com Matcher Methods
 summary: Como os matcher methods do Spring Security (anyRequest(), mvcMatchers()/requestMatchers()) selecionam a quais requests uma regra de autorização se aplica, por que a ordem das regras precisa ir do específico para o geral, como combinar um caminho com um método HTTP, e por que o próprio argumento de segurança do livro para preferir matchers MVC a matchers Ant agora está embutido por padrão em requestMatchers().
 ---
@@ -231,5 +231,5 @@ Uma API de admin com três endpoints protegidos por papéis diferentes, testada 
 
 - Laurențiu Spilcă, "Spring Security in Action" (Manning, 2020) — Chapter 8, "Configuring authorization: Applying restrictions", sections 8.1-8.2, p. 172-184 — doc
 - [Spring Security Reference — Authorize HttpServletRequests (requestMatchers)](https://docs.spring.io/spring-security/reference/servlet/authorization/authorize-http-requests.html) — doc
-- [Spring Security 5.8 Migration Guide — Authorization Migrations](https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html) — doc
+- [Spring Security 5.8 Migration Guide — Authorization Migrations](https://web.archive.org/web/20240301043726/https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html) — doc
 - [Spring Security API — RequestMatcher](https://docs.spring.io/spring-security/reference/api/java/org/springframework/security/web/util/matcher/RequestMatcher.html) — doc

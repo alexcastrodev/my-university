@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-23
 title: RabbitMQ e Mensageria AMQP
 summary: Como o modelo de exchange, routing key e binding do AMQP desacopla produtores das filas, e como RabbitTemplate e @RabbitListener enviam e recebem mensagens no Spring.
 ---
@@ -410,7 +410,7 @@ programação não muda.
 - Craig Walls, "Spring in Action", 5th Edition (Manning, 2019) — Chapter 8,
   "Sending messages asynchronously", section 8.2 "Working with RabbitMQ and
   AMQP", p. 192-201 — doc
-- [RabbitMQ — AMQP 0-9-1 Model Explained (exchanges, queues, bindings, routing keys)](https://www.rabbitmq.com/docs/amqp-concepts) — doc
+- [RabbitMQ — AMQP 0-9-1 Model Explained (exchanges, queues, bindings, routing keys)](https://www.rabbitmq.com/tutorials/amqp-concepts) — doc
 - [Spring AMQP Reference — Sending Messages (AmqpTemplate send/convertAndSend, default exchange and routing key)](https://docs.spring.io/spring-amqp/reference/amqp/sending-messages.html) — doc
 - [Spring AMQP Reference — Message Converters (SimpleMessageConverter default, JacksonJsonMessageConverter, allowed-list patterns)](https://docs.spring.io/spring-amqp/reference/amqp/message-converters.html) — doc
 - [Spring AMQP Reference — Polling Consumer (receive/receiveAndConvert, receiveTimeout)](https://docs.spring.io/spring-amqp/reference/amqp/receiving-messages/polling-consumer.html) — doc

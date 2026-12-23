@@ -1,6 +1,6 @@
 ---
-version: 1.1
-updatedAt: 2026-11-20
+version: 1.2
+updatedAt: 2026-12-23
 title: "Validação Assíncrona com Data Annotations"
 summary: AsyncValidationAttribute e IAsyncValidatableObject nas Minimal APIs do .NET 11, para regras que consultam banco ou serviço, com a ordem em que as regras rodam, o ProblemDetails gerado, o cancelamento pelo token da requisição, a validação assíncrona de options na partida do host (IAsyncStartupValidator e IAsyncValidateOptions) e o que ficou de fora porque não foi executado.
 ---
@@ -228,7 +228,7 @@ Os testes rodam a API em memória com `WebApplicationFactory<Program>` e trocam 
 
 ## Documentation Links
 
-- [What's new in ASP.NET Core 11, Microsoft Learn](https://learn.microsoft.com/en-us/aspnet/core/release-notes/aspnetcore-11.0) (doc)
+- [What's new in ASP.NET Core 11, Microsoft Learn](https://learn.microsoft.com/en-us/aspnet/core/release-notes/aspnetcore-11) (doc)
 - [Validation in Minimal API apps, Microsoft Learn](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/minimal-apis/parameter-binding#validation-support-in-minimal-apis) (doc)
 - [AsyncValidationAttribute class, Microsoft Learn](https://learn.microsoft.com/en-us/dotnet/api/system.componentmodel.dataannotations.asyncvalidationattribute) (doc)
 - [Handle errors in ASP.NET Core APIs, Microsoft Learn](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/error-handling-api) (doc)

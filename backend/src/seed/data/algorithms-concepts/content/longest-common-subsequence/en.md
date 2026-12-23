@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -112,4 +112,4 @@ The table has `(m + 1) * (n + 1)` cells, and each cell does O(1) work (one chara
 ## Documentation Links
 
 - Cormen, Leiserson, Rivest, Stein, "Introduction to Algorithms", 4th Edition (MIT Press, 2022) — Chapter 14 "Dynamic Programming", Section 14.4 "Longest common subsequence", pp. 393-399 — book
-- [GNU diffutils manual — How diff Works](https://www.gnu.org/software/diffutils/manual/html_node/Comparison-Style.html) — doc
+- [GNU diffutils manual — How diff Works](https://www.gnu.org/software/diffutils/manual/diffutils.html) — doc

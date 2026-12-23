@@ -107,5 +107,5 @@ Kubernetes stores its entire cluster state — every pod, service, deployment, a
 - Martin Kleppmann, [*Designing Data-Intensive Applications*, 2nd Edition](https://www.oreilly.com/library/view/designing-data-intensive-applications/9781098119058/) (O'Reilly) — Chapter 10, "Consistency and Consensus", sections "Consensus" and "Coordination Services"
 - Diego Ongaro and John Ousterhout, ["In Search of an Understandable Consensus Algorithm"](https://raft.github.io/raft.pdf) (Raft paper, USENIX ATC 2014)
 - [etcd Documentation — Why etcd](https://etcd.io/docs/v3.5/learning/why/)
-- [Apache ZooKeeper — ZooKeeper Recipes and Solutions](https://zookeeper.apache.org/doc/current/recipes.html) (locks, leader election)
+- [Apache ZooKeeper — ZooKeeper Recipes and Solutions](https://zookeeper.apache.org/doc/r3.9.4/recipes.html) (locks, leader election)
 - [Kubernetes Documentation — Operating etcd clusters for Kubernetes](https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/)

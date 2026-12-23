@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-23
 title: Implementando um Client OAuth2: Single Sign-On com ClientRegistration
 summary: Construindo o menor ator do OAuth2: uma aplicação client que redireciona para o authorization server de outra pessoa, troca o code recebido por um token e lê os dados do usuário, sem usuários, tokens ou recursos protegidos próprios. O Spring Security modela isso com ClientRegistration (o registro de um client em um provider), ClientRegistrationRepository e o método oauth2Login() do HttpSecurity, que autoconfigura quase tudo a partir de algumas propriedades spring.security.oauth2.client.registration.*. A API (ClientRegistration, OAuth2AuthenticationToken, OidcUser) mudou pouco desde 2020; as principais mudanças são o SecurityFilterChain com DSL de lambdas no lugar do WebSecurityConfigurerAdapter e authorizeHttpRequests() no lugar de authorizeRequests().
 ---
@@ -514,5 +514,5 @@ client que você constrói aqui, porém, é exatamente o que você aponta para e
 - [Spring Security API — CommonOAuth2Provider](https://docs.spring.io/spring-security/site/docs/current/api/org/springframework/security/config/oauth2/client/CommonOAuth2Provider.html) — doc
 - [Spring Security API — OAuth2AuthenticationToken](https://docs.spring.io/spring-security/site/docs/current/api/org/springframework/security/oauth2/client/authentication/OAuth2AuthenticationToken.html) — doc
 - [Spring Security API — OidcUser](https://docs.spring.io/spring-security/site/docs/current/api/org/springframework/security/oauth2/core/oidc/user/OidcUser.html) — doc
-- [Spring Security 5.8 Migration Guide — Authorization Migrations (authorizeRequests to authorizeHttpRequests)](https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html) — doc
+- [Spring Security 5.8 Migration Guide — Authorization Migrations (authorizeRequests to authorizeHttpRequests)](https://web.archive.org/web/20240301043726/https://docs.spring.io/spring-security/reference/5.8/migration/servlet/authorization.html) — doc
 - [spring-security Issue #8906 — Deprecate ClientRegistration.redirectUriTemplate](https://github.com/spring-projects/spring-security/issues/8906) — doc

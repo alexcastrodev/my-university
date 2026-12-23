@@ -2441,7 +2441,7 @@
     "references": [
       {
         "label": "Luc Perkins, Eric Redmond, and Jim R. Wilson, \"Seven Databases in Seven Weeks\", 2nd Edition (Pragmatic Bookshelf, 2018) — Chapter 5, \"CouchDB\", Introduction and Day 1: \"CRUD, Fauxton, and cURL Redux\"",
-        "url": "https://pragprog.com/titles/pwrdata2/seven-databases-in-seven-weeks-second-edition/",
+        "url": "https://pragprog.com/titles/pwrdata/seven-databases-in-seven-weeks-second-edition/",
         "type": "doc"
       },
       {
@@ -2493,7 +2493,7 @@
     "references": [
       {
         "label": "Luc Perkins, Eric Redmond, Jim R. Wilson, \"Seven Databases in Seven Weeks\", 2nd Edition (Pragmatic Bookshelf, 2018) — Chapter 5, \"CouchDB\", Day 2: \"Creating and Querying Views\", p. 145-158",
-        "url": "https://pragprog.com/titles/rwdata2/seven-databases-in-seven-weeks-second-edition/",
+        "url": "https://pragprog.com/titles/pwrdata/seven-databases-in-seven-weeks-second-edition/",
         "type": "doc"
       },
       {
@@ -2541,7 +2541,7 @@
     "references": [
       {
         "label": "Luc Perkins, Eric Redmond, and Jim R. Wilson, \"Seven Databases in Seven Weeks\", 2nd Edition (Pragmatic Bookshelf, 2018) — Chapter 5, \"CouchDB\", Day 3",
-        "url": "https://pragprog.com/titles/pwrdata2/seven-databases-in-seven-weeks-second-edition/",
+        "url": "https://pragprog.com/titles/pwrdata/seven-databases-in-seven-weeks-second-edition/",
         "type": "doc"
       },
       {
@@ -2795,7 +2795,7 @@
     "references": [
       {
         "label": "Eric Redmond and Jim R. Wilson, \"Seven Databases in Seven Weeks\", 2nd Edition (Pragmatic Bookshelf, 2018) — Chapter 6, \"Neo4J\", Introduction and Day 1: \"Graphs, Cypher, and CRUD\"",
-        "url": "https://pragprog.com/titles/rwdata2/seven-databases-in-seven-weeks-second-edition/",
+        "url": "https://pragprog.com/titles/pwrdata/seven-databases-in-seven-weeks-second-edition/",
         "type": "doc"
       },
       {
@@ -2848,7 +2848,7 @@
     "references": [
       {
         "label": "Luc Perkins, Eric Redmond, and Jim R. Wilson, \"Seven Databases in Seven Weeks\", 2nd Edition (Pragmatic Bookshelf, 2018) — Chapter 6, \"Neo4J\", Day 2: \"REST, Indexes, and Algorithms\"",
-        "url": "https://pragprog.com/titles/rwdata2/seven-databases-in-seven-weeks-second-edition/",
+        "url": "https://pragprog.com/titles/pwrdata/seven-databases-in-seven-weeks-second-edition/",
         "type": "doc"
       },
       {
@@ -2896,7 +2896,7 @@
     "references": [
       {
         "label": "Eric Redmond and Jim R. Wilson, \"Seven Databases in Seven Weeks\", 2nd Edition (Pragmatic Bookshelf, 2018) — Chapter 3, \"HBase\", Introduction and Day 1",
-        "url": "https://pragprog.com/titles/rwdata2/seven-databases-in-seven-weeks-second-edition/",
+        "url": "https://pragprog.com/titles/pwrdata/seven-databases-in-seven-weeks-second-edition/",
         "type": "doc"
       },
       {
@@ -2944,7 +2944,7 @@
     "references": [
       {
         "label": "Luc Perkins, Eric Redmond, and Jim R. Wilson, \"Seven Databases in Seven Weeks\", 2nd Edition (Pragmatic Bookshelf, 2018) — Chapter 3, \"HBase\", Day 2: \"Working with Big Data\", p. 67-82",
-        "url": "https://pragprog.com/titles/pwrdata2/seven-databases-in-seven-weeks-second-edition/",
+        "url": "https://pragprog.com/titles/pwrdata/seven-databases-in-seven-weeks-second-edition/",
         "type": "doc"
       },
       {
@@ -3194,7 +3194,7 @@
     "references": [
       {
         "label": "Luc Perkins, Eric Redmond, and Jim R. Wilson, \"Seven Databases in Seven Weeks\", 2nd Edition (Pragmatic Bookshelf, 2018) — Chapter 6, \"Neo4J\", Day 3: \"Distributed High Availability\", p. 202-207",
-        "url": "https://pragprog.com/titles/pwrdata2/seven-databases-in-seven-weeks-second-edition/",
+        "url": "https://pragprog.com/titles/pwrdata/seven-databases-in-seven-weeks-second-edition/",
         "type": "doc"
       },
       {
@@ -3544,7 +3544,7 @@
       },
       {
         "label": "Apache Cassandra Documentation — Data Modeling",
-        "url": "https://cassandra.apache.org/doc/latest/cassandra/data_modeling/index.html",
+        "url": "https://cassandra.apache.org/doc/latest/cassandra/developing/data-modeling/index.html",
         "type": "doc"
       },
       {
@@ -4181,7 +4181,7 @@
       },
       {
         "label": "AWS SDK for JavaScript v3 — DynamoDBDocumentClient (lib-dynamodb)",
-        "url": "https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/lib-dynamodb/",
+        "url": "https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/Package/-aws-sdk-lib-dynamodb/",
         "type": "doc"
       },
       {
@@ -4491,7 +4491,7 @@
       },
       {
         "label": "Apache Cassandra Documentation — Adding, Replacing, Moving and Removing Nodes",
-        "url": "https://cassandra.apache.org/doc/latest/cassandra/operating/topo_changes.html",
+        "url": "https://cassandra.apache.org/doc/latest/cassandra/managing/operating/topo_changes.html",
         "type": "doc"
       },
       {
@@ -4535,7 +4535,7 @@
       },
       {
         "label": "Apache Cassandra Documentation — Compaction",
-        "url": "https://cassandra.apache.org/doc/latest/cassandra/operating/compaction/index.html",
+        "url": "https://cassandra.apache.org/doc/latest/cassandra/managing/operating/compaction/index.html",
         "type": "doc"
       },
       {
@@ -4545,12 +4545,12 @@
       },
       {
         "label": "Apache Cassandra Documentation — Bloom Filters",
-        "url": "https://cassandra.apache.org/doc/latest/cassandra/operating/bloom_filters.html",
+        "url": "https://cassandra.apache.org/doc/latest/cassandra/managing/operating/bloom_filters.html",
         "type": "doc"
       },
       {
         "label": "Apache Cassandra Documentation — Compaction: Tombstones and gc_grace_seconds",
-        "url": "https://cassandra.apache.org/doc/latest/cassandra/operating/compaction/index.html#tombstones-and-compaction",
+        "url": "https://cassandra.apache.org/doc/latest/cassandra/managing/operating/compaction/tombstones.html",
         "type": "doc"
       }
     ],
@@ -4810,7 +4810,7 @@
       },
       {
         "label": "Apache Cassandra Documentation — CQL Indexing Overview",
-        "url": "https://cassandra.apache.org/doc/latest/cassandra/developing/cql/indexing/indexing-overview.html",
+        "url": "https://cassandra.apache.org/doc/latest/cassandra/developing/cql/indexing/2i/2i-overview.html",
         "type": "doc"
       },
       {
@@ -5711,12 +5711,12 @@
       },
       {
         "label": "Apache Cassandra Documentation — Security (Authentication, Authorization, SSL/TLS, JMX, Audit Logging)",
-        "url": "https://cassandra.apache.org/doc/latest/cassandra/operating/security.html",
+        "url": "https://cassandra.apache.org/doc/latest/cassandra/managing/operating/security.html",
         "type": "doc"
       },
       {
         "label": "Apache Cassandra Documentation — cassandra.yaml (authenticator, authorizer, encryption options)",
-        "url": "https://cassandra.apache.org/doc/latest/cassandra/configuration/cass_yaml_file.html",
+        "url": "https://cassandra.apache.org/doc/latest/cassandra/managing/configuration/cass_yaml_file.html",
         "type": "doc"
       },
       {
@@ -5976,7 +5976,7 @@
       },
       {
         "label": "Redis Documentation — redis-cli cluster management mode",
-        "url": "https://redis.io/docs/latest/operate/oss_and_stack/reference/cli-tools/",
+        "url": "https://redis.io/docs/latest/develop/tools/cli/",
         "type": "doc"
       }
     ],
@@ -7190,7 +7190,7 @@
       },
       {
         "label": "Apache Cassandra Documentation — Adding, Replacing, Moving and Removing Nodes",
-        "url": "https://cassandra.apache.org/doc/latest/cassandra/operating/topo_changes.html",
+        "url": "https://cassandra.apache.org/doc/latest/cassandra/managing/operating/topo_changes.html",
         "type": "doc"
       },
       {
@@ -7948,7 +7948,7 @@
       },
       {
         "label": "repmgrd — automatic failover daemon",
-        "url": "https://repmgr.org/docs/current/repmgrd.html",
+        "url": "https://www.repmgr.org/docs/current/repmgrd-overview.html",
         "type": "doc"
       }
     ]

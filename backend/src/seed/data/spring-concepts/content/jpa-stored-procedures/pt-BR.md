@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-11
+version: 1.1
+updatedAt: 2026-12-23
 summary: Como @NamedStoredProcedureQuery mapeia uma stored procedure do banco no JPA usando entradas @StoredProcedureParameter para parâmetros IN, OUT, INOUT e REF_CURSOR, por que uma consulta de stored procedure precisa ser executada com execute() em vez de getResultList()/getSingleResult(), e como getOutputParameterValue() recupera cada parâmetro de saída depois.
 title: Chamando Stored Procedures a partir do JPA
 ---
@@ -65,6 +65,6 @@ Alguns bancos de dados (Oracle e PostgreSQL entre eles) retornam um result set d
 
 ## Documentation Links
 
-- [Jakarta Persistence API — StoredProcedureQuery](https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/storedprocedurequery) — doc
-- [Jakarta Persistence API — NamedStoredProcedureQuery](https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/namedstoredprocedurequery) — doc
+- [Jakarta Persistence API — StoredProcedureQuery](https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/StoredProcedureQuery.html) — doc
+- [Jakarta Persistence API — NamedStoredProcedureQuery](https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/NamedStoredProcedureQuery.html) — doc
 - [Thorben Janssen — JPQL, Criteria API and Native Queries (Coffee with Thorben)](https://thorben-janssen.com/coffee-with-thorben/) — doc

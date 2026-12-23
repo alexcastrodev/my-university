@@ -1705,7 +1705,7 @@
       },
       {
         "label": "OpenTelemetry semantic conventions for MCP, GitHub",
-        "url": "https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/mcp.md",
+        "url": "https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/mcp/README.md",
         "type": "doc"
       },
       {

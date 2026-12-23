@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-20
+version: 1.1
+updatedAt: 2026-12-23
 title: "Internos do Motor de Armazenamento do Cassandra: Memtables, SSTables, Compaction e Bloom Filters"
 summary: A maquinaria em disco por baixo do caminho de escrita do Cassandra, como uma memtable acumula escritas em memória e descarrega para uma SSTable imutável, por que SSTables então precisam ser mescladas via compaction (SizeTiered/Leveled/TimeWindow, cada uma um trade-off diferente de carga de trabalho), como Bloom filters permitem que uma leitura pule uma SSTable sem tocar disco, e como tombstones e gc_grace_seconds interagem com a compaction para envelhecer deleções, além de uma nota book-vs-today sobre a Unified Compaction Strategy opt-in do Cassandra 5.0.
 ---
@@ -125,7 +125,7 @@ A mecânica central (memtable, commit log, imutabilidade de SSTable, Bloom filte
 
 - [Jeff Carpenter and Eben Hewitt, "Cassandra: The Definitive Guide", Revised 3rd Edition (O'Reilly, 2022), Chapter 6, "The Cassandra Architecture" ("Memtables, SSTables, and Commit Logs" through "Storage Engine")](https://www.oreilly.com/library/view/cassandra-the-definitive/9781492097143/) - doc
 - [Apache Cassandra Documentation, Storage Engine (commit log, memtables, SSTables)](https://cassandra.apache.org/doc/latest/cassandra/architecture/storage-engine.html) - doc
-- [Apache Cassandra Documentation, Compaction](https://cassandra.apache.org/doc/latest/cassandra/operating/compaction/index.html) - doc
+- [Apache Cassandra Documentation, Compaction](https://cassandra.apache.org/doc/latest/cassandra/managing/operating/compaction/index.html) - doc
 - [Apache Cassandra Blog, Apache Cassandra 5.0 Features: Unified Compaction Strategy](https://cassandra.apache.org/_/blog/Apache-Cassandra-5.0-Features-Unified-Compaction-Strategy.html) - doc
-- [Apache Cassandra Documentation, Bloom Filters](https://cassandra.apache.org/doc/latest/cassandra/operating/bloom_filters.html) - doc
-- [Apache Cassandra Documentation, Compaction: Tombstones and gc_grace_seconds](https://cassandra.apache.org/doc/latest/cassandra/operating/compaction/index.html#tombstones-and-compaction) - doc
+- [Apache Cassandra Documentation, Bloom Filters](https://cassandra.apache.org/doc/latest/cassandra/managing/operating/bloom_filters.html) - doc
+- [Apache Cassandra Documentation, Compaction: Tombstones and gc_grace_seconds](https://cassandra.apache.org/doc/latest/cassandra/managing/operating/compaction/tombstones.html) - doc

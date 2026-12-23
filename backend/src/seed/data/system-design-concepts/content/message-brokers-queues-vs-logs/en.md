@@ -90,4 +90,4 @@ A disk-backed log can retain far more than a traditional broker's in-memory queu
 - Martin Kleppmann, [*Designing Data-Intensive Applications*, 2nd Edition](https://www.oreilly.com/library/view/designing-data-intensive-applications/9781098119058/) (O'Reilly) — Chapter 12, "Stream Processing," section "Transmitting Event Streams"
 - [Apache Kafka Documentation — Introduction and Design](https://kafka.apache.org/documentation/#introduction)
 - [Confluent — KRaft: Apache Kafka Without ZooKeeper](https://developer.confluent.io/learn/kraft/)
-- [AWS — Choosing Between Amazon SQS and Amazon Kinesis](https://docs.aws.amazon.com/whitepapers/latest/streaming-data-solutions-on-aws/amazon-sqs.html)
+- [AWS: Kinesis Data Streams FAQ (How does it differ from Amazon SQS?)](https://aws.amazon.com/kinesis/data-streams/faqs/)

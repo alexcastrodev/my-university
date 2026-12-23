@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-21
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -85,7 +85,7 @@ Resolving one is entirely the application's job: fetch each conflicting revision
 
 ## Documentation Links
 
-- [Luc Perkins, Eric Redmond, and Jim R. Wilson, "Seven Databases in Seven Weeks", 2nd Edition (Pragmatic Bookshelf, 2018) — Chapter 5, "CouchDB", Introduction and Day 1: "CRUD, Fauxton, and cURL Redux"](https://pragprog.com/titles/pwrdata2/seven-databases-in-seven-weeks-second-edition/) — doc
+- [Luc Perkins, Eric Redmond, and Jim R. Wilson, "Seven Databases in Seven Weeks", 2nd Edition (Pragmatic Bookshelf, 2018) — Chapter 5, "CouchDB", Introduction and Day 1: "CRUD, Fauxton, and cURL Redux"](https://pragprog.com/titles/pwrdata/seven-databases-in-seven-weeks-second-edition/) — doc
 - [Apache CouchDB Documentation — Technical Overview](https://docs.couchdb.org/en/stable/intro/overview.html) — doc
 - [Apache CouchDB Documentation — Replication and Conflict Model](https://docs.couchdb.org/en/stable/replication/conflicts.html) — doc
 - [Apache CouchDB Documentation — HTTP Document API (revisions, `_rev`, conflict responses)](https://docs.couchdb.org/en/stable/api/document/common.html) — doc

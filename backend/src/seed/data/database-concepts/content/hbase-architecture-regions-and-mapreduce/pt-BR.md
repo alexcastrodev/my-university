@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-21
+version: 1.1
+updatedAt: 2026-12-23
 title: "Arquitetura do HBase: HMaster, Regions, RegionServers, e Integração com MapReduce"
 summary: Como um cluster HBase de fato mantém uma tabela coesa por baixo da API, regions como intervalos de row-key contíguos e sem sobreposição servidos por RegionServers, HMaster tratando atribuição de region e failover (não o próprio caminho de leitura/escrita), HDFS como a camada de armazenamento durável através da qual todo RegionServer escreve StoreFiles e WALs, ZooKeeper coordenando eleição de master e a localização de bootstrap do hbase:meta, e o próprio hbase:meta como uma tabela comum, divisível, que mapeia row keys para regions e servidores donos, além de como o MapReduce paraleliza jobs em lote uma map task por region via TableInputFormat/TableOutputFormat, com notas book-vs-today sobre políticas de split sensíveis a tamanho, a ascensão do Spark-on-HBase para novo trabalho de analytics, e confirmação de que o HBase continua sendo lançado e mantido ativamente.
 ---
@@ -103,7 +103,7 @@ O Dia 3 do livro introduz implantação em nuvem através do Elastic MapReduce (
 
 ## Documentation Links
 
-- [Luc Perkins, Eric Redmond, and Jim R. Wilson, "Seven Databases in Seven Weeks", 2nd Edition (Pragmatic Bookshelf, 2018), Chapter 3, "HBase", Day 2: "Working with Big Data", p. 67-82](https://pragprog.com/titles/pwrdata2/seven-databases-in-seven-weeks-second-edition/) - doc
+- [Luc Perkins, Eric Redmond, and Jim R. Wilson, "Seven Databases in Seven Weeks", 2nd Edition (Pragmatic Bookshelf, 2018), Chapter 3, "HBase", Day 2: "Working with Big Data", p. 67-82](https://pragprog.com/titles/pwrdata/seven-databases-in-seven-weeks-second-edition/) - doc
 - [Apache HBase Reference Guide, Architecture (Regions, RegionServers, Master, ZooKeeper)](https://hbase.apache.org/book.html#architecture) - doc
 - [Apache HBase Reference Guide, Catalog Tables (hbase:meta)](https://hbase.apache.org/docs/architecture/catalog-tables/) - doc
 - [Apache HBase Reference Guide, HBase and MapReduce](https://hbase.apache.org/docs/mapreduce/) - doc

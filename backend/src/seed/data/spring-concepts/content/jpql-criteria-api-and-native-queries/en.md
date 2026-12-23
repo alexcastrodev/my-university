@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-11
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -109,6 +109,6 @@ All three approaches are equally safe from SQL injection, but only if bind param
 ## Documentation Links
 
 - [Jakarta Persistence Specification — Jakarta Persistence Query Language (JPQL)](https://jakarta.ee/specifications/persistence/3.2/jakarta-persistence-spec-3.2#a4442) — doc
-- [Jakarta Persistence API — CriteriaBuilder](https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/criteria/criteriabuilder) — doc
+- [Jakarta Persistence API — CriteriaBuilder](https://jakarta.ee/specifications/persistence/3.2/apidocs/jakarta.persistence/jakarta/persistence/criteria/CriteriaBuilder.html) — doc
 - [Hibernate ORM User Guide — Native Queries](https://docs.jboss.org/hibernate/orm/current/userguide/html_single/Hibernate_User_Guide.html#sql) — doc
 - [Thorben Janssen — JPQL, Criteria API and Native Queries (Coffee with Thorben)](https://thorben-janssen.com/coffee-with-thorben/) — doc

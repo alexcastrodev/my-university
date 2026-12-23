@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-20
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -156,4 +156,4 @@ Reads can be scaled by connecting directly to a replica and issuing `READONLY` �
 - [Redis Documentation — Scale with Redis Cluster](https://redis.io/docs/latest/operate/oss_and_stack/management/scaling/) — doc
 - [Redis Documentation — Redis Cluster specification (hash slots, hash tags, CRC16)](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/) — doc
 - [Redis Documentation — High availability with Redis Sentinel](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/) — doc
-- [Redis Documentation — `redis-cli` cluster management mode](https://redis.io/docs/latest/operate/oss_and_stack/reference/cli-tools/) — doc
+- [Redis Documentation — `redis-cli` cluster management mode](https://redis.io/docs/latest/develop/tools/cli/) — doc

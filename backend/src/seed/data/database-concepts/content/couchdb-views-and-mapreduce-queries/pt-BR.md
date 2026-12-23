@@ -1,6 +1,6 @@
 ---
-version: 1.1
-updatedAt: 2026-11-03
+version: 1.2
+updatedAt: 2026-12-23
 title: "Views e Queries Map/Reduce no CouchDB"
 summary: O CouchDB não tem linguagem de query ad-hoc para nada além de buscas simples por chave, toda query não trivial é uma view map/reduce predefinida, escrita em JavaScript com emit(), salva em um design document, e materializada incrementalmente em um índice B-tree conforme documentos mudam. Desde o CouchDB 2.0 (2016), as queries declarativas _find do Mango cobrem buscas simples sem JavaScript escrito à mão, mas elas mesmas são construídas sobre a mesma infraestrutura de views MapReduce e ainda não conseguem substituir views para padrões de agregação ou fan-out.
 ---
@@ -157,7 +157,7 @@ Não é um substituto para views, porém, e a documentação atual do Apache Cou
 
 ## Documentation Links
 
-- [Luc Perkins, Eric Redmond, Jim R. Wilson, "Seven Databases in Seven Weeks", 2nd Edition (Pragmatic Bookshelf, 2018), Chapter 5, "CouchDB", Day 2: "Creating and Querying Views", p. 145-158](https://pragprog.com/titles/rwdata2/seven-databases-in-seven-weeks-second-edition/) - doc
+- [Luc Perkins, Eric Redmond, Jim R. Wilson, "Seven Databases in Seven Weeks", 2nd Edition (Pragmatic Bookshelf, 2018), Chapter 5, "CouchDB", Day 2: "Creating and Querying Views", p. 145-158](https://pragprog.com/titles/pwrdata/seven-databases-in-seven-weeks-second-edition/) - doc
 - [Apache CouchDB Documentation, Views Introduction (map/reduce, emit, B-tree indexing)](https://docs.couchdb.org/en/stable/ddocs/views/intro.html) - doc
 - [Apache CouchDB Documentation, View Functions Reference (built-in reducers: _sum, _count, _stats)](https://docs.couchdb.org/en/stable/ddocs/ddocs.html#view-functions) - doc
 - [Apache CouchDB Documentation, /{db}/_find (Mango queries)](https://docs.couchdb.org/en/stable/api/database/find.html) - doc

@@ -799,7 +799,7 @@
       },
       {
         "label": "Princeton Algorithms 4th Ed. -- KosarajuSCC.java (companion site)",
-        "url": "https://algs4.cs.princeton.edu/42digraph/KosarajuSCC.java.html",
+        "url": "https://algs4.cs.princeton.edu/42digraph/KosarajuSharirSCC.java.html",
         "type": "doc"
       }
     ],
@@ -1009,7 +1009,7 @@
       },
       {
         "label": "GNU diffutils manual — How diff Works",
-        "url": "https://www.gnu.org/software/diffutils/manual/html_node/Comparison-Style.html",
+        "url": "https://www.gnu.org/software/diffutils/manual/diffutils.html",
         "type": "doc"
       }
     ],

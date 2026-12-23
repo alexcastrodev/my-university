@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-20
+version: 1.1
+updatedAt: 2026-12-23
 title: "Fundamentos de Particionamento e Cluster no Redis"
 summary: O Redis começou sem nenhuma história nativa de distribuição, então o livro percorre os esquemas de particionamento do lado do cliente que as pessoas usavam em vez disso (range, hash, presharding, consistent hashing, e tagging de hash) antes de mostrar os dois sistemas feitos sob medida que os substituíram: o Redis Cluster, que faz sharding de dados entre 16384 hash slots via HASH_SLOT = CRC16(key) mod 16384 (com hash tags {tag} forçando chaves relacionadas para o mesmo slot para operações multi-chave), e o Redis Sentinel, que lida com failover automático baseado em quorum em um par primário/réplica sem sharding, sem distribuir nenhum dado.
 ---
@@ -158,4 +158,4 @@ Leituras podem ser escaladas conectando diretamente a uma réplica e emitindo `R
 - [Redis Documentation: Scale with Redis Cluster](https://redis.io/docs/latest/operate/oss_and_stack/management/scaling/) - doc
 - [Redis Documentation: Redis Cluster specification (hash slots, hash tags, CRC16)](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/) - doc
 - [Redis Documentation: High availability with Redis Sentinel](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/) - doc
-- [Redis Documentation: `redis-cli` cluster management mode](https://redis.io/docs/latest/operate/oss_and_stack/reference/cli-tools/) - doc
+- [Redis Documentation: `redis-cli` cluster management mode](https://redis.io/docs/latest/develop/tools/cli/) - doc

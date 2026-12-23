@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-20
+version: 1.1
+updatedAt: 2026-12-23
 title: O Modelo de Grafo de Propriedades e o Básico de CRUD em Cypher
 summary: Como o modelo de grafo de propriedades do Neo4j (nós com labels e propriedades, relacionamentos com tipo, direção e propriedades próprias) difere fundamentalmente dos modelos relacional e de documentos, por que ele é "amigo do quadro branco", e o vocabulário central de CRUD do Cypher (CREATE, MATCH, WHERE, RETURN, MERGE, DELETE/DETACH DELETE) para construir e consultar um grafo.
 ---
@@ -130,7 +130,7 @@ O livro documenta o Neo4j 3.1.4 (época de 2018). Conferido com a documentação
 
 ## Documentation Links
 
-- [Eric Redmond e Jim R. Wilson, "Seven Databases in Seven Weeks", 2ª edição (Pragmatic Bookshelf, 2018): Capítulo 6, "Neo4J", Introdução e Dia 1: "Graphs, Cypher, and CRUD"](https://pragprog.com/titles/rwdata2/seven-databases-in-seven-weeks-second-edition/): doc
+- [Eric Redmond e Jim R. Wilson, "Seven Databases in Seven Weeks", 2ª edição (Pragmatic Bookshelf, 2018): Capítulo 6, "Neo4J", Introdução e Dia 1: "Graphs, Cypher, and CRUD"](https://pragprog.com/titles/pwrdata/seven-databases-in-seven-weeks-second-edition/): doc
 - [Neo4j Documentation: Cypher Manual: Clauses (CREATE, MATCH, WHERE, RETURN, MERGE, DELETE, DETACH DELETE)](https://neo4j.com/docs/cypher-manual/current/clauses/): doc
 - [Neo4j Documentation: Managing Indexes](https://neo4j.com/docs/cypher-manual/current/indexes/search-performance-indexes/managing-indexes/): doc
 - [Neo4j Documentation: Constraints: Examples](https://neo4j.com/docs/cypher-manual/current/constraints/examples/): doc
