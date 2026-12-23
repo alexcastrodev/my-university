@@ -70,6 +70,7 @@ export const DATABASE_CONCEPT_TOPIC_ORDER: readonly string[] = [
   'Security',
   'Modern Redis Capabilities',
   'Scaling & Topology',
+  'Queries, Indexes & Schema',
   'Configuration & Tuning',
   'Monitoring & Troubleshooting',
   'HA & Replication',

@@ -6029,6 +6029,245 @@
     "session": "Scaling, Durability and Security"
   },
   {
+    "slug": "postgresql-explain-and-the-query-planner",
+    "id": 137,
+    "session": "Queries, Indexes and Schema",
+    "category": "PostgreSQL",
+    "title": "PostgreSQL EXPLAIN and the Query Planner",
+    "topic": "Queries, Indexes & Schema",
+    "related": [
+      {
+        "label": "Troubleshooting with pg_stat_activity, pg_stat_statements, and Locks",
+        "slug": "postgresql-troubleshooting-activity-statements-and-locks",
+        "feature": "database-concepts"
+      },
+      {
+        "label": "Performing Joins When Using Aggregates: Avoiding Fan-Out",
+        "slug": "sql-joins-with-aggregates-avoiding-fanout",
+        "feature": "database-concepts"
+      }
+    ],
+    "summary": "How to read an execution plan, why PostgreSQL ignores an index, and how a wrong row estimate took a 16 ms query to 25 seconds.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "PostgreSQL Documentation: Using EXPLAIN",
+        "url": "https://www.postgresql.org/docs/18/using-explain.html",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL Documentation: Statistics Used by the Planner",
+        "url": "https://www.postgresql.org/docs/18/planner-stats.html",
+        "type": "doc"
+      },
+      {
+        "label": "Leis et al., \"How Good Are Query Optimizers, Really?\", VLDB 2015",
+        "url": "https://www.vldb.org/pvldb/vol9/p204-leis.pdf",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "postgresql-index-types-and-when-to-use-each",
+    "id": 138,
+    "session": "Queries, Indexes and Schema",
+    "category": "PostgreSQL",
+    "title": "PostgreSQL Index Types and When to Use Each One",
+    "topic": "Queries, Indexes & Schema",
+    "related": [
+      {
+        "label": "PostgreSQL EXPLAIN and the Query Planner",
+        "slug": "postgresql-explain-and-the-query-planner",
+        "feature": "database-concepts"
+      },
+      {
+        "label": "Reducing Contention with Concurrent Index Creation",
+        "slug": "postgresql-concurrent-index-creation",
+        "feature": "database-concepts"
+      }
+    ],
+    "summary": "B-tree, GIN, BRIN, partial and covering indexes, with size and time measured on 2 million rows: a 24 kB BRIN against a 43 MB B-tree.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "PostgreSQL Documentation: Index Types",
+        "url": "https://www.postgresql.org/docs/18/indexes-types.html",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL Documentation: BRIN Indexes",
+        "url": "https://www.postgresql.org/docs/18/brin.html",
+        "type": "doc"
+      },
+      {
+        "label": "Comer, \"The Ubiquitous B-Tree\", ACM Computing Surveys, 1979",
+        "url": "https://doi.org/10.1145/356770.356776",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "postgresql-mvcc-vacuum-and-isolation-levels",
+    "id": 139,
+    "session": "Queries, Indexes and Schema",
+    "category": "PostgreSQL",
+    "title": "PostgreSQL MVCC, VACUUM, and Isolation Levels",
+    "topic": "Queries, Indexes & Schema",
+    "related": [
+      {
+        "label": "Finding Your Busiest Tables: Activity and Bloat Stats in PostgreSQL",
+        "slug": "postgresql-table-activity-and-bloat-stats",
+        "feature": "database-concepts"
+      },
+      {
+        "label": "Terminating Rogue Connections: pg_cancel_backend, pg_terminate_backend, and tcpkill",
+        "slug": "postgresql-terminating-rogue-connections",
+        "feature": "database-concepts"
+      }
+    ],
+    "summary": "Why an UPDATE writes a new row, how a forgotten transaction makes the whole database swell, and which anomalies READ COMMITTED and REPEATABLE READ let through.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "PostgreSQL Documentation: Transaction Isolation",
+        "url": "https://www.postgresql.org/docs/18/transaction-iso.html",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL Documentation: Routine Vacuuming",
+        "url": "https://www.postgresql.org/docs/18/routine-vacuuming.html",
+        "type": "doc"
+      },
+      {
+        "label": "Ports and Grittner, \"Serializable Snapshot Isolation in PostgreSQL\", VLDB 2012",
+        "url": "https://arxiv.org/abs/1208.4179",
+        "type": "doc"
+      },
+      {
+        "label": "Berenson et al., \"A Critique of ANSI SQL Isolation Levels\", SIGMOD 1995",
+        "url": "https://doi.org/10.1145/223784.223785",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "postgresql-jsonb-in-practice",
+    "id": 140,
+    "session": "Queries, Indexes and Schema",
+    "category": "PostgreSQL",
+    "title": "PostgreSQL jsonb in Practice",
+    "topic": "Queries, Indexes & Schema",
+    "related": [
+      {
+        "label": "PostgreSQL Index Types and When to Use Each One",
+        "slug": "postgresql-index-types-and-when-to-use-each",
+        "feature": "database-concepts"
+      },
+      {
+        "label": "PostgreSQL MVCC, VACUUM, and Isolation Levels",
+        "slug": "postgresql-mvcc-vacuum-and-isolation-levels",
+        "feature": "database-concepts"
+      }
+    ],
+    "summary": "How to query and index jsonb, why the planner gets the estimates wrong, and how changing a single field 100 times took a table from 296 kB to 22 MB.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "PostgreSQL Documentation: JSON Types",
+        "url": "https://www.postgresql.org/docs/18/datatype-json.html",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL Documentation: JSON Functions and Operators",
+        "url": "https://www.postgresql.org/docs/18/functions-json.html",
+        "type": "doc"
+      },
+      {
+        "label": "Durner et al., \"JSON Tiles: Fast Analytics on Semi-Structured Data\", SIGMOD 2021",
+        "url": "https://doi.org/10.1145/3448016.3452809",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "postgresql-table-partitioning",
+    "id": 141,
+    "session": "Queries, Indexes and Schema",
+    "category": "PostgreSQL",
+    "title": "PostgreSQL Table Partitioning",
+    "topic": "Queries, Indexes & Schema",
+    "related": [
+      {
+        "label": "PostgreSQL Index Types and When to Use Each One",
+        "slug": "postgresql-index-types-and-when-to-use-each",
+        "feature": "database-concepts"
+      },
+      {
+        "label": "Data Distribution: Foreign Data Wrappers and DIY Sharding",
+        "slug": "postgresql-data-distribution-fdw-and-sharding",
+        "feature": "database-concepts"
+      }
+    ],
+    "summary": "Deleting a month in milliseconds with DETACH and DROP, what prevents partition pruning, why the primary key must include the partition key, and how many partitions are too many.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "PostgreSQL Documentation: Table Partitioning",
+        "url": "https://www.postgresql.org/docs/18/ddl-partitioning.html",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL Documentation: ALTER TABLE",
+        "url": "https://www.postgresql.org/docs/18/sql-altertable.html",
+        "type": "doc"
+      },
+      {
+        "label": "Agrawal et al., \"Integrating Vertical and Horizontal Partitioning into Automated Physical Database Design\", SIGMOD 2004",
+        "url": "https://doi.org/10.1145/1007568.1007609",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "postgresql-row-level-security",
+    "id": 142,
+    "session": "Queries, Indexes and Schema",
+    "category": "PostgreSQL",
+    "title": "PostgreSQL Row-Level Security",
+    "topic": "Queries, Indexes & Schema",
+    "related": [
+      {
+        "label": "PostgreSQL EXPLAIN and the Query Planner",
+        "slug": "postgresql-explain-and-the-query-planner",
+        "feature": "database-concepts"
+      },
+      {
+        "label": "Connection Pooling and Proxying: HAProxy and PgBouncer",
+        "slug": "postgresql-connection-pooling-haproxy-pgbouncer",
+        "feature": "database-concepts"
+      }
+    ],
+    "summary": "The database filters the rows of each customer even when the WHERE was forgotten, and the three gaps that cancel this protection: the table owner, views, and the connection pool.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "PostgreSQL Documentation: Row Security Policies",
+        "url": "https://www.postgresql.org/docs/18/ddl-rowsecurity.html",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL Documentation: CREATE POLICY",
+        "url": "https://www.postgresql.org/docs/18/sql-createpolicy.html",
+        "type": "doc"
+      },
+      {
+        "label": "Rizvi et al., \"Extending Query Rewriting Techniques for Fine-Grained Access Control\", SIGMOD 2004",
+        "url": "https://doi.org/10.1145/1007568.1007631",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "postgresql-conf-initial-tuning",
     "id": 7,
     "session": "Configuration and Tuning",
