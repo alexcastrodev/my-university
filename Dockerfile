@@ -80,7 +80,7 @@ CMD ["node", "server/server.mjs"]
 FROM scratch AS no-previous-web
 FROM ${PREVIOUS_WEB_IMAGE} AS previous-web
 
-FROM nginx:1.29-alpine AS web
+FROM nginx:1.31-alpine AS web
 # The nginx tag is rebuilt rarely, so its Alpine packages (curl, libexpat, openssl, ...) carry fixed
 # CVEs. Pull the security updates in at build time.
 RUN apk upgrade --no-cache
