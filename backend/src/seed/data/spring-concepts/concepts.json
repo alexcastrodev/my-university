@@ -4560,6 +4560,7 @@
   {
     "slug": "object-level-authorization-and-idor",
     "id": 129,
+    "session": "Method Security and Testing",
     "category": "Spring Security",
     "title": "Object-Level Authorization: The User Who Changes the Id",
     "topic": "Spring Security",
