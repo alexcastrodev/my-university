@@ -3607,6 +3607,49 @@
     ]
   },
   {
+    "slug": "architecture-decision-records-and-conways-law",
+    "id": 120,
+    "session": "Software Architecture",
+    "title": "Architecture Decision Records and Conway's Law",
+    "topic": "API Design & Craft",
+    "related": [
+      {
+        "label": "Hexagonal Architecture: Ports and Adapters",
+        "slug": "hexagonal-architecture-ports-and-adapters",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Domain-Driven Design: Bounded Contexts",
+        "slug": "domain-driven-design-bounded-contexts",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Information Hiding and Module Boundaries",
+        "slug": "information-hiding-and-module-boundaries",
+        "feature": "java-concepts"
+      }
+    ],
+    "summary": "The code shows what was done, and never why. How to record a decision in one page, and how to find in the git history the architecture that really exists: in Kafka, 73% of the commits of one module also touch another.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Michael Nygard: Documenting Architecture Decisions (2011)",
+        "url": "https://www.cognitect.com/blog/2011/11/15/documenting-architecture-decisions",
+        "type": "doc"
+      },
+      {
+        "label": "Melvin Conway: How Do Committees Invent? (1968)",
+        "url": "https://www.melconway.com/Home/Committees_Paper.html",
+        "type": "doc"
+      },
+      {
+        "label": "Architectural Decision Records (templates and tools)",
+        "url": "https://adr.github.io/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "regular-expressions",
     "id": 12,
     "session": "Text, Numbers, Time and Data",
@@ -4956,6 +4999,49 @@
       {
         "label": "OSV-Scanner",
         "url": "https://google.github.io/osv-scanner/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "automated-refactoring-with-openrewrite",
+    "id": 119,
+    "session": "Tooling, Logging and Security",
+    "title": "Automated Refactoring with OpenRewrite",
+    "topic": "Core APIs & Tooling",
+    "related": [
+      {
+        "label": "Strangler Fig and Characterization Tests",
+        "slug": "strangler-fig-and-characterization-tests",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Dependency Security in Maven and Gradle",
+        "slug": "dependency-security-in-maven-and-gradle",
+        "feature": "java-concepts"
+      }
+    ],
+    "summary": "A project went from Spring Boot 2.7 with Java 8 to Boot 4.0 with Java 25 in two commands, with the tests passing. And three behaviors changed without anybody warning. What the tool does well, and what is still yours.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "OpenRewrite: Lossless Semantic Trees",
+        "url": "https://docs.openrewrite.org/concepts-and-explanations/lossless-semantic-trees",
+        "type": "doc"
+      },
+      {
+        "label": "OpenRewrite: Maven plugin",
+        "url": "https://docs.openrewrite.org/reference/rewrite-maven-plugin",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Boot 4.0 Migration Guide",
+        "url": "https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide",
+        "type": "doc"
+      },
+      {
+        "label": "OpenRewrite: Licensing",
+        "url": "https://docs.openrewrite.org/licensing/openrewrite-licensing",
         "type": "doc"
       }
     ]

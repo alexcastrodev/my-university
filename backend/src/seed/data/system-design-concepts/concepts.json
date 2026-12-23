@@ -2344,6 +2344,60 @@
     ]
   },
   {
+    "slug": "data-deletion-and-crypto-shredding",
+    "id": 93,
+    "session": "Data Storage and Modeling",
+    "title": "Deleting Personal Data: From DELETE to Crypto-Shredding",
+    "topic": "Data Storage & Modeling",
+    "summary": "After DELETE and VACUUM, the email was still in the table file and in the transaction log. Where a person's data really is, how to delete by destroying only the key, and the backup that brought everything back.",
+    "publishedAt": "2026-12-23",
+    "difficulty": "Advanced",
+    "readingTime": 12,
+    "tags": [
+      "Privacy",
+      "Security",
+      "Data Modeling",
+      "Backup"
+    ],
+    "prerequisites": [],
+    "related": [
+      {
+        "label": "Event Sourcing and CQRS",
+        "slug": "event-sourcing-and-cqrs"
+      },
+      {
+        "label": "Change Data Capture (CDC)",
+        "slug": "change-data-capture"
+      },
+      {
+        "label": "The Transactional Outbox Pattern",
+        "slug": "outbox-pattern"
+      }
+    ],
+    "references": [
+      {
+        "label": "GDPR, Article 17: Right to erasure",
+        "url": "https://gdpr-info.eu/art-17-gdpr/",
+        "type": "doc"
+      },
+      {
+        "label": "GDPR, Article 12: deadlines for answering the data subject",
+        "url": "https://gdpr-info.eu/art-12-gdpr/",
+        "type": "doc"
+      },
+      {
+        "label": "Shastri et al., \"Understanding and Benchmarking the Impact of GDPR on Database Systems\" (PVLDB 2020)",
+        "url": "https://www.vldb.org/pvldb/vol13/p1064-shastri.pdf",
+        "type": "paper"
+      },
+      {
+        "label": "NIST SP 800-88 Rev. 2: Guidelines for Media Sanitization (cryptographic erase)",
+        "url": "https://csrc.nist.gov/pubs/sp/800/88/r2/final",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "consistent-hashing",
     "id": 3,
     "session": "Replication, Partitioning and Hashing",
