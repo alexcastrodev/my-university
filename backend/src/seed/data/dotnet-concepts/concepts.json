@@ -3268,6 +3268,52 @@
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/dotnet-concepts/resilience-retries-timeouts-and-circuit-breakers"
   },
   {
+    "slug": "safe-outbound-http-and-ssrf",
+    "id": 963,
+    "category": "ASP.NET Core",
+    "title": "Safe Outbound HTTP and SSRF",
+    "topic": "HTTP Clients",
+    "summary": "When the server fetches a URL chosen by the user, what matters is the IP of the connection. What each defense lets through on .NET 11 (IPv6, DNS, redirection) and an HttpClient that checks the address in the ConnectCallback.",
+    "publishedAt": "2026-12-23",
+    "requires": [
+      "httpclient-and-ihttpclientfactory"
+    ],
+    "related": [
+      {
+        "label": "HttpClient and IHttpClientFactory",
+        "slug": "httpclient-and-ihttpclientfactory",
+        "feature": "dotnet-concepts"
+      },
+      {
+        "label": "Outbound HTTP and SSRF Mitigation",
+        "slug": "outbound-http-and-ssrf-mitigation",
+        "feature": "spring-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Uses and Abuses of Server-Side Requests, Pellegrino et al., RAID 2016",
+        "url": "https://doi.org/10.1007/978-3-319-45719-2_18",
+        "type": "doc"
+      },
+      {
+        "label": "SocketsHttpHandler.ConnectCallback, Microsoft Learn",
+        "url": "https://learn.microsoft.com/en-us/dotnet/api/system.net.http.socketshttphandler.connectcallback",
+        "type": "doc"
+      },
+      {
+        "label": "IPNetwork, Microsoft Learn",
+        "url": "https://learn.microsoft.com/en-us/dotnet/api/system.net.ipnetwork",
+        "type": "doc"
+      },
+      {
+        "label": "SSRF Prevention Cheat Sheet, OWASP",
+        "url": "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "cors-for-spa-and-wasm-clients",
     "id": 412,
     "category": "ASP.NET Core",
@@ -10119,6 +10165,52 @@
       {
         "label": "Testing without your production database system, EF Core, Microsoft Learn",
         "url": "https://learn.microsoft.com/en-us/ef/core/testing/choosing-a-testing-strategy",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "plugins-with-collectible-assemblyloadcontext",
+    "id": 964,
+    "category": "Architecture",
+    "title": "Plugins with a Collectible AssemblyLoadContext",
+    "topic": "Modular Architecture",
+    "summary": "A host with two plugins that use different versions of the same library, and the three classic errors reproduced on .NET 11: the contract loaded twice, the Unload that does not unload because of a single reference, and treating the context as a security barrier.",
+    "publishedAt": "2026-12-23",
+    "requires": [
+      "roslyn-il-and-the-jit"
+    ],
+    "related": [
+      {
+        "label": "Assemblies, Frameworks and How the Host Resolves Them",
+        "slug": "assemblies-frameworks-and-the-host-resolver",
+        "feature": "dotnet-concepts"
+      },
+      {
+        "label": "Classloading: The Delegation Model and Custom Class Loaders",
+        "slug": "classloading-and-the-delegation-model",
+        "feature": "java-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Dynamic Class Loading in the Java Virtual Machine, Liang and Bracha, OOPSLA 1998",
+        "url": "https://doi.org/10.1145/286936.286945",
+        "type": "doc"
+      },
+      {
+        "label": "Create a .NET application with plugins, Microsoft Learn",
+        "url": "https://learn.microsoft.com/en-us/dotnet/core/tutorials/creating-app-with-plugin-support",
+        "type": "doc"
+      },
+      {
+        "label": "Understanding AssemblyLoadContext, Microsoft Learn",
+        "url": "https://learn.microsoft.com/en-us/dotnet/core/dependency-loading/understanding-assemblyloadcontext",
+        "type": "doc"
+      },
+      {
+        "label": "How to use and debug assembly unloadability, Microsoft Learn",
+        "url": "https://learn.microsoft.com/en-us/dotnet/standard/assembly/unloadability",
         "type": "doc"
       }
     ]
