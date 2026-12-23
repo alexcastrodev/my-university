@@ -1,0 +1,68 @@
+name: ARM images
+
+# Builds the three images for ARM on GitHub and keeps them in ghcr.io, for the move to the Raspberry Pi: it
+# cannot build them itself (the Angular build peaks at 4.4 GB and the Pi has 3.7). Nothing here deploys;
+# production still comes from deploy.yml. A pull request that touches the build only checks that it works.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    paths:
+      - Dockerfile
+      - .ci/carry-previous-assets.sh
+      - .github/workflows/arm-images.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Not cancelled halfway on main: each web image carries over the assets of the one before it.
+concurrency:
+  group: arm-images-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build api, ssr and web (arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REGISTRY: ghcr.io/${{ github.repository_owner }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Before the build too: it pulls the previous web image, and the packages may be private.
+      - name: Log in to ghcr.io
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Build images
+        run: |
+          # web carries the previous image's lazy chunks over, for tabs still on that build (see deploy.yml).
+          previous_web=no-previous-web
+          if docker pull "$REGISTRY/university-web:latest"; then
+            previous_web="$REGISTRY/university-web:latest"
+          fi
+          for target in api ssr web; do
+            docker build --target "$target" \
+              --build-arg SENTRY_RELEASE="$GITHUB_SHA" \
+              --build-arg PREVIOUS_WEB_IMAGE="$previous_web" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              -t "$REGISTRY/university-$target:latest" \
+              -t "$REGISTRY/university-$target:$GITHUB_SHA" .
+          done
+          docker images --format '{{.Repository}}:{{.Tag}} {{.Size}}'
+
+      - name: Push images
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          for target in api ssr web; do
+            docker push "$REGISTRY/university-$target:$GITHUB_SHA"
+            docker push "$REGISTRY/university-$target:latest"
+          done
