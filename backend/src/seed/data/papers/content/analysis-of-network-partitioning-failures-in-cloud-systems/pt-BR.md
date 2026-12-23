@@ -1,10 +1,10 @@
 ---
 title: "Uma análise de falhas por particionamento de rede em sistemas de nuvem"
 summary: Um estudo do OSDI 2018 sobre 136 falhas disparadas por partições de rede em 25 sistemas distribuídos muito usados conclui que 80% são catastróficas, 88% exigem isolar só um nó e 29% vêm de partições parciais, e apresenta o NEAT, um framework de injeção de falhas que encontrou 32 falhas novas em sete sistemas.
-researchArea: Distributed Systems
+researchArea: Sistemas distribuídos
 keywords: partição de rede, partição parcial, partição simplex, estudo de falhas, injeção de falhas, NEAT, eleição de líder, teorema CAP
-version: 1.0
-updatedAt: 2026-11-19
+version: 1.1
+updatedAt: 2026-12-23
 ---
 
 ## Abstract

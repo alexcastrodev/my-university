@@ -3,8 +3,8 @@ title: "An Analysis of Network-Partitioning Failures in Cloud Systems"
 summary: An OSDI 2018 study of 136 failures triggered by network partitions in 25 widely used distributed systems finds that 80% are catastrophic, 88% need only one isolated node and 29% come from partial partitions, and presents NEAT, a fault-injection framework that found 32 new failures in seven systems.
 researchArea: Distributed Systems
 keywords: network partition, partial partition, simplex partition, failure study, fault injection, NEAT, leader election, CAP theorem
-version: 1.0
-updatedAt: 2026-11-19
+version: 1.1
+updatedAt: 2026-12-23
 ---
 
 ## Abstract

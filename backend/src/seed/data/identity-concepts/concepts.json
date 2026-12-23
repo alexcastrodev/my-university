@@ -1695,7 +1695,7 @@
       {
         "label": "Zanzibar: Google's Consistent, Global Authorization System, USENIX ATC 2019",
         "url": "https://www.usenix.org/conference/atc19/presentation/pang",
-        "type": "paper"
+        "type": "doc"
       },
       {
         "label": "API1:2023 Broken Object Level Authorization, OWASP",

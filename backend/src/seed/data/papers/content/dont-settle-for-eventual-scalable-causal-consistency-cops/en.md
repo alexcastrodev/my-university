@@ -3,8 +3,8 @@ title: "Don't Settle for Eventual: Scalable Causal Consistency for Wide-Area Sto
 summary: COPS is a geo-replicated key-value store that gives causal consistency with convergent conflict handling (causal+) without giving up availability, low latency or scalability, by tracking dependencies between keys and checking them in the receiving datacenter before a replicated write becomes visible. Its COPS-GT variant adds non-blocking get transactions.
 researchArea: Distributed Systems
 keywords: causal consistency, causal+, geo-replication, key-value store, ALPS, get transactions, dependency tracking
-version: 1.0
-updatedAt: 2026-11-20
+version: 1.1
+updatedAt: 2026-12-23
 ---
 
 ## Abstract

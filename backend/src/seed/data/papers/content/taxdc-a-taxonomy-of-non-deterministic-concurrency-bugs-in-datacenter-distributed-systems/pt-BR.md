@@ -1,10 +1,10 @@
 ---
 title: "TaxDC: uma taxonomia de bugs de concorrência não determinística em sistemas distribuídos de datacenter"
 summary: Um estudo do ASPLOS 2016 com 104 bugs de concorrência distribuída em Cassandra, HBase, Hadoop MapReduce e ZooKeeper, classificados à mão em gatilho, erro e correção, que acha que a maioria nasce de uma única mensagem fora de hora, que 63% exigem uma falha e que a maioria é corrigida ignorando, adiando ou aceitando a mensagem.
-researchArea: Distributed Systems
+researchArea: Sistemas distribuídos
 keywords: bugs de concorrência distribuída, taxonomia de bugs, violação de ordem, violação de atomicidade, tempo de mensagens, tempo de falhas, model checking, estudo de bugs
-version: 1.0
-updatedAt: 2026-11-20
+version: 1.1
+updatedAt: 2026-12-23
 ---
 
 ## Abstract
