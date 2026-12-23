@@ -1,12 +1,12 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-23
 title: Processamento de JSON em Java
 summary: "O JDK ainda não tem suporte a JSON, então trabalhar com JSON significa escolher uma biblioteca e um de três modelos de processamento — data binding, o tree model, ou streaming — todos oferecidos pelo Jackson como o padrão de fato."
 ---
 ## Objective
 
-JSON é o formato de transporte padrão para quase tudo com que um serviço Java conversa, mas o próprio JDK ainda não consegue ler ou escrever JSON: não há tipo JSON nenhum em `java.base`, e nenhum pacote `java.util.json`. (A JEP 540 do OpenJDK, *Simple JSON API*, está proposta para ter como alvo o JDK 28 como um módulo **incubating** `jdk.incubator.json` — e mesmo essa exclui deliberadamente object mapping.) Então todo programa Java que toca JSON escolhe uma biblioteca, e a decisão real não é "qual biblioteca" mas **qual dos três modelos de processamento**: *data binding* (JSON direto para seus próprios records/classes), o *tree model* (um grafo de nós genérico em memória que você navega por nome), ou um *parser streaming* (um cursor forward-only sobre tokens, sem guardar nada). Jackson é o padrão de fato porque é a única opção mainstream que te dá os três atrás de uma única fachada — e porque os frameworks já vêm com ele embutido.
+JSON é o formato de transporte padrão para quase tudo com que um serviço Java conversa, mas o próprio JDK ainda não consegue ler ou escrever JSON: não há tipo JSON nenhum em `java.base`, e nenhum pacote `java.util.json`. (A JEP 540 do OpenJDK, *Simple JSON API*, faz parte do JDK 28, previsto para março de 2027, como um módulo **incubating** `jdk.incubator.json` — e mesmo essa exclui deliberadamente object mapping.) Então todo programa Java que toca JSON escolhe uma biblioteca, e a decisão real não é "qual biblioteca" mas **qual dos três modelos de processamento**: *data binding* (JSON direto para seus próprios records/classes), o *tree model* (um grafo de nós genérico em memória que você navega por nome), ou um *parser streaming* (um cursor forward-only sobre tokens, sem guardar nada). Jackson é o padrão de fato porque é a única opção mainstream que te dá os três atrás de uma única fachada — e porque os frameworks já vêm com ele embutido.
 
 ## Use Cases
 
@@ -313,7 +313,7 @@ O Jackson domina por razões estruturais, não estéticas: é o provedor JSON pa
 
 ### Chegando ao JDK: a JEP 540
 
-A JEP 540, *Simple JSON API (Incubator)*, está proposta para ter como alvo o **JDK 28** e colocaria JSON na plataforma pela primeira vez, no módulo incubating `jdk.incubator.json`. A forma é uma hierarquia sealed `JsonValue` mais uma fachada `Json`:
+A JEP 540, *Simple JSON API (Incubator)*, está integrada ao **JDK 28** (disponível a partir de 2027-03-09) e coloca JSON na plataforma pela primeira vez, no módulo incubating `jdk.incubator.json`. A forma é uma hierarquia sealed `JsonValue` mais uma fachada `Json`:
 
 ```java
 // jdk.incubator.json — JDK 28, incubator module

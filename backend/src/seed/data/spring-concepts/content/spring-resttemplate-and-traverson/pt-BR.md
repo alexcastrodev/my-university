@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-23
 title: "Consumindo Serviços REST: RestTemplate e Traverson"
 summary: Chamando APIs REST a partir de uma aplicação Spring: as operações do RestTemplate por verbo para GET/PUT/DELETE/POST e a navegação do Traverson por nome de relação em uma API hipermídia, além de onde o RestClient entra hoje.
 ---
@@ -323,10 +323,14 @@ sequenceDiagram
 > Framework 7.0** (novembro de 2025), cuja documentação de referência agora
 > declara que "A partir do Spring Framework 7.0, `RestTemplate` está
 > deprecated em favor do `RestClient` e será removido numa versão futura."
-> O cronograma anunciado é depreciação em nível de documentação no 7.0, a
-> annotation formal `@Deprecated` no 7.1 (provisoriamente novembro de 2026),
-> e remoção no 8.0 — então na versão atual 7.0.x a classe ainda compila sem
-> aviso de depreciação, e todo snippet acima ainda roda. Código síncrono
+> O segundo passo chegou no **Spring Framework 7.1** (novembro de 2026): a
+> classe agora carrega `@Deprecated(since = "7.1", forRemoval = true)`, então
+> no Spring Boot 4.2 todo snippet acima ainda roda, mas o compilador avisa que
+> `RestTemplate` "has been deprecated and marked for removal". O Boot 4.2
+> marcou do mesmo jeito as suas próprias classes de suporte, entre elas
+> `RestTemplateBuilder`. A remoção está anunciada para o 8.0. Se o seu build
+> trata avisos como erros, a subida para o Boot 4.2 é a hora de migrar.
+> Código síncrono
 > novo deveria usar `RestClient`; `WebClient` permanece a resposta para
 > cenários reativos e de streaming. `Traverson`, em contraste, está
 > inalterado e não deprecated — continua sendo a API hipermídia do lado do

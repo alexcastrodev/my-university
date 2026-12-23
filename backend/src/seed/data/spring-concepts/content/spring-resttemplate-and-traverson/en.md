@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -309,10 +309,13 @@ sequenceDiagram
 > synchronous HTTP access." That changed with **Spring Framework 7.0** (November
 > 2025), whose reference documentation now states that "As of Spring Framework
 > 7.0, `RestTemplate` is deprecated in favor of `RestClient` and will be removed
-> in a future version." The announced schedule is documentation-level
-> deprecation in 7.0, the formal `@Deprecated` annotation in 7.1 (provisional
-> November 2026), and removal in 8.0 — so on current 7.0.x the class still
-> compiles without a deprecation warning, and every snippet above still runs.
+> in a future version." The second step arrived in **Spring Framework 7.1**
+> (November 2026): the class now carries `@Deprecated(since = "7.1",
+> forRemoval = true)`, so on Spring Boot 4.2 every snippet above still runs, but
+> the compiler warns that `RestTemplate` "has been deprecated and marked for
+> removal". Boot 4.2 marked its own support classes in the same way, among them
+> `RestTemplateBuilder`. Removal is announced for 8.0. If your build treats
+> warnings as errors, the upgrade to Boot 4.2 is when you have to migrate.
 > New synchronous code should use `RestClient`; `WebClient` remains the answer
 > for reactive and streaming scenarios. `Traverson`, by contrast, is unchanged
 > and not deprecated — it is still the client-side hypermedia API in current

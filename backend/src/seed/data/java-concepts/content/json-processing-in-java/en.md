@@ -1,10 +1,10 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
-JSON is the default wire format for almost everything a Java service talks to, yet the JDK itself still cannot read or write it: there is no JSON type anywhere in `java.base`, and no `java.util.json` package. (OpenJDK's JEP 540, *Simple JSON API*, is proposed to target JDK 28 as an **incubating** `jdk.incubator.json` module — and even that deliberately excludes object mapping.) So every Java program that touches JSON picks a library, and the real decision is not "which library" but **which of three processing models**: *data binding* (JSON straight into your own records/classes), the *tree model* (a generic in-memory node graph you navigate by name), or a *streaming parser* (a forward-only cursor over tokens, holding nothing). Jackson is the de facto standard because it is the only mainstream option that gives you all three behind one façade — and because the frameworks already ship it.
+JSON is the default wire format for almost everything a Java service talks to, yet the JDK itself still cannot read or write it: there is no JSON type anywhere in `java.base`, and no `java.util.json` package. (OpenJDK's JEP 540, *Simple JSON API*, is part of JDK 28, due in March 2027, as an **incubating** `jdk.incubator.json` module — and even that deliberately excludes object mapping.) So every Java program that touches JSON picks a library, and the real decision is not "which library" but **which of three processing models**: *data binding* (JSON straight into your own records/classes), the *tree model* (a generic in-memory node graph you navigate by name), or a *streaming parser* (a forward-only cursor over tokens, holding nothing). Jackson is the de facto standard because it is the only mainstream option that gives you all three behind one façade — and because the frameworks already ship it.
 
 ## Use Cases
 
@@ -311,7 +311,7 @@ Jackson dominates for reasons that are structural, not aesthetic: it is the defa
 
 ### Coming to the JDK: JEP 540
 
-JEP 540, *Simple JSON API (Incubator)*, is proposed to target **JDK 28** and would put JSON in the platform for the first time, in the incubating `jdk.incubator.json` module. The shape is a sealed `JsonValue` hierarchy plus a `Json` façade:
+JEP 540, *Simple JSON API (Incubator)*, is integrated in **JDK 28** (general availability on 2027-03-09) and puts JSON in the platform for the first time, in the incubating `jdk.incubator.json` module. The shape is a sealed `JsonValue` hierarchy plus a `Json` façade:
 
 ```java
 // jdk.incubator.json — JDK 28, incubator module

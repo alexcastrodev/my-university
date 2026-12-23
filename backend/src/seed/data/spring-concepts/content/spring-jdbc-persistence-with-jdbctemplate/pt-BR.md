@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-01
+version: 1.1
+updatedAt: 2026-12-23
 title: Persistência com JDBC no Spring usando JdbcTemplate e SimpleJdbcInsert
 summary: Como o JdbcTemplate elimina o boilerplate de conexão/statement/result set do JDBC com query()/queryForObject() e um RowMapper, como o SimpleJdbcInsert simplifica inserts que precisam de uma chave gerada, e como schema.sql/data.sql inicializam o banco automaticamente na subida, além de por que o JdbcClient do Spring Framework 6.1 é agora a fachada fluente recomendada para o mesmo trabalho.
 ---
@@ -141,6 +141,31 @@ embutido — o schema e os dados de referência simplesmente estão lá toda vez
 que a aplicação sobe, o que é conveniente para um banco de demo/dev mas não é
 algo que você gostaria de rodar de novo — com `delete from` destrutivo — a
 cada restart contra um banco de produção real.
+
+### Gravando muitas linhas: `JdbcClient.batch()`
+
+Um `insert` por linha é uma viagem ao banco por linha. Desde o Spring Framework 7.1, o `JdbcClient` as envia juntas, com os mesmos parâmetros nomeados:
+
+```java
+record Item(int id, String name) { }
+
+int[] counts = tx.execute(status -> {
+    var batch = client.sql("insert into item (id, name) values (:id, :name)").batch();
+    for (Item item : items) {
+        batch.entry(e -> e.paramSource(item));
+    }
+    return batch.update();
+});
+```
+
+10.000 linhas no PostgreSQL 18, as duas formas dentro de uma transação, três execuções:
+
+| Forma | Tempo |
+|---|---|
+| um `update()` por linha | 327 a 590 ms |
+| `batch()` | 29 a 43 ms |
+
+O banco estava na mesma máquina. Com uma rede no meio, a primeira forma piora a cada viagem, e a segunda quase não sente. Em versões anteriores, o caminho é `JdbcTemplate.batchUpdate(...)`. Para um arquivo muito grande, divida em partes de alguns milhares de linhas, para não manter tudo na memória.
 
 ## Trade-offs
 

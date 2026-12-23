@@ -1,6 +1,6 @@
 ---
-version: 1.1
-updatedAt: 2026-11-03
+version: 1.2
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -26,7 +26,7 @@ JEP 483  JDK 24  classes, already read, parsed, loaded and linked        (delive
 JEP 514  JDK 25  one-step commands to create the cache                   (delivered)
 JEP 515  JDK 25  method profiles from the training run                   (delivered)
 JEP 516  JDK 26  cached Java objects usable with any GC, including ZGC   (delivered)
-JEP 544  JDK 28  compiled native code for hot methods                    (targeted, not yet shipped)
+JEP 544  JDK 28  compiled native code for hot methods                    (integrated, GA in March 2027)
 ```
 
 Each JEP extends the *same* cache and the same commands, so nothing in your launch script changes when a later JEP lands. JEP 515's own example shows what profiles buy: a short Stream program went from 90 ms to 73 ms, for about 250 KB of extra cache. JEP 544 is the step that removes most of the remaining warm-up, because compiled code, not just the information needed to compile it, comes from the cache.
@@ -96,7 +96,7 @@ $ java -XX:AOTCache=app.aot -cp app-v2.jar Main
 
 - **It does not raise peak throughput**: the JIT still produces the steady-state code, so a long-running service is as fast as before after warm-up; only the road to it is shorter.
 
-- **The feature set is still moving**: compiled-code caching (JEP 544) is targeted, not shipped, and flags have been renamed between releases (`AOTMode=on` became `required` in JDK 27). Pin a JDK version in the build and treat the launch flags as part of that version's contract.
+- **The feature set is still moving**: compiled-code caching (JEP 544) is integrated in JDK 28, which only becomes generally available in March 2027, and flags have been renamed between releases (`AOTMode=on` became `required` in JDK 27). Pin a JDK version in the build and treat the launch flags as part of that version's contract.
 
 ## Documentation Links
 

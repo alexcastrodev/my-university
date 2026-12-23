@@ -1,6 +1,6 @@
 ---
-version: 1.1
-updatedAt: 2026-11-03
+version: 1.2
+updatedAt: 2026-12-23
 title: "Project Leyden: AOT Cache, Warm-up e Startup"
 summary: Como o AOT cache do Project Leyden guarda classes, perfis de métodos, objetos e (em breve) código compilado de uma execução de treino para encurtar startup e warm-up sem abandonar a JVM dinâmica, e o que cada JEP entrega de fato hoje.
 ---
@@ -28,7 +28,7 @@ JEP 483  JDK 24  classes já lidas, interpretadas, carregadas e ligadas   (entre
 JEP 514  JDK 25  comandos de um passo para criar o cache                 (entregue)
 JEP 515  JDK 25  perfis de métodos da execução de treino                 (entregue)
 JEP 516  JDK 26  objetos Java em cache utilizáveis com qualquer GC       (entregue)
-JEP 544  JDK 28  código nativo compilado de métodos quentes              (planejada, ainda não lançada)
+JEP 544  JDK 28  código nativo compilado de métodos quentes              (integrada, GA em março de 2027)
 ```
 
 Cada JEP estende o *mesmo* cache e os mesmos comandos, então nada no seu script de inicialização muda quando uma JEP posterior chega. O exemplo da própria JEP 515 mostra o que os perfis compram: um programa curto com Stream foi de 90 ms para 73 ms, por cerca de 250 KB a mais de cache. A JEP 544 é o passo que remove a maior parte do warm-up restante, porque o código compilado, e não só a informação necessária para compilá-lo, vem do cache.
@@ -98,7 +98,7 @@ $ java -XX:AOTCache=app.aot -cp app-v2.jar Main
 
 - **Não aumenta o throughput de pico**: o JIT ainda produz o código do regime permanente, então um serviço de longa duração é tão rápido quanto antes depois do warm-up; só o caminho até lá fica mais curto.
 
-- **O conjunto de recursos ainda está se movendo**: o cache de código compilado (JEP 544) está planejado, não lançado, e flags foram renomeadas entre versões (`AOTMode=on` virou `required` no JDK 27). Fixe a versão do JDK no build e trate as flags de inicialização como parte do contrato dessa versão.
+- **O conjunto de recursos ainda está se movendo**: o cache de código compilado (JEP 544) está integrado ao JDK 28, que só fica disponível em março de 2027, e flags foram renomeadas entre versões (`AOTMode=on` virou `required` no JDK 27). Fixe a versão do JDK no build e trate as flags de inicialização como parte do contrato dessa versão.
 
 ## Documentation Links
 

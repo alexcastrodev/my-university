@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-02
+version: 1.1
+updatedAt: 2026-12-23
 title: "Project Valhalla: Value Classes"
 summary: Por que objetos custam mais que primitivos (identidade, header, alocação no heap, pressão sobre o GC), como Value Classes permitem que a JVM elimine esse overhead para tipos que são apenas seus dados, e por que List<int> ainda não existe por causa do type erasure dos generics.
 ---
@@ -100,13 +100,13 @@ Isso preservou compatibilidade retroativa com código pré-generics, mas também
 ## Trade-offs
 
 - **Identidade vs. achatamento** — uma value class abre mão da semântica de identidade `==` em troca de deixar a JVM armazená-la de forma plana (em arrays, em campos de outros objetos) sem uma alocação de heap por instância. Tipos que genuinamente precisam de identidade (`User`, `Session`) não podem adotar esse modelo.
-- **Status de preview** — a JEP 401 (Value Classes and Objects) mira o JDK 28 como feature de preview; a API e a semântica exata ainda podem mudar antes da finalização, então código de produção não deveria depender disso ainda.
+- **Status de preview** — a JEP 401, agora chamada *Value Objects*, está integrada ao JDK 28 (disponível a partir de 2027-03-09) como feature de preview; a API e a semântica exata ainda podem mudar antes da finalização, então código de produção não deveria depender disso ainda.
 - **A migração é opt-in, não automática** — classes existentes como os tipos wrapper (`Integer`, `Double`) podem evoluir em direção à semântica de valor (JEP 402), mas classes existentes arbitrárias não viram value classes de graça; um tipo precisa ser deliberadamente modelado como uma.
 - **`List<int>` completa ainda precisa de mais do que value classes** — armazenamento achatado para tipos de valor é o primeiro passo; generics genuinamente reificados/especializados sobre primitivos são uma parte separada do projeto, ainda em estudo.
 
 ## Documentation Links
 
-- [JEP 401: Value Classes and Objects (Preview)](https://openjdk.org/jeps/401) — doc
+- [JEP 401: Value Objects (Preview)](https://openjdk.org/jeps/401) — doc
 - [JEP 402: Enhanced Primitive Boxing (Preview)](https://openjdk.org/jeps/402) — doc
 - [Project Valhalla — OpenJDK](https://openjdk.org/projects/valhalla/) — doc
 - [Project Valhalla — State of Valhalla (Brian Goetz)](https://openjdk.org/projects/valhalla/design-notes/state-of-valhalla/01-background) — doc

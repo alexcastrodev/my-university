@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -13,7 +13,7 @@ vectorisation *explicit* — you write the loop in terms of fixed-width vectors
 and the runtime maps each operation onto the best instruction the current CPU
 has, falling back to a software implementation where it has none. It is still
 an incubator module — shipped as `jdk.incubator.vector` since JDK 16, on its
-eleventh round in JDK 26 and a twelfth targeted at JDK 27 — so it needs
+twelfth round in JDK 27 and a thirteenth in JDK 28 — so it needs
 `--add-modules` to compile and run, and its API can still change between
 releases.
 
@@ -203,8 +203,8 @@ overload. `Vector` further offers `slice`, `rearrange`, `shuffle`,
 ## Trade-offs
 
 - **Incubator status is a real dependency risk** — the module has been
-  incubating since JDK 16 (JEP 338), with a twelfth round targeted at JDK 27
-  (JEP 537), waiting on Project Valhalla value types before it can be promoted
+  incubating since JDK 16 (JEP 338), with a thirteenth round in JDK 28
+  (JEP 548), waiting on Project Valhalla value types before it can be promoted
   to preview. Method signatures have changed between rounds, and the run-time
   warning cannot be suppressed. Because standard modules are forbidden from
   declaring `requires transitive` on an incubator module, a library that
@@ -258,3 +258,4 @@ overload. `Vector` further offers `slice`, `rearrange`, `shuffle`,
 - [VectorOperators — Java SE 25 API](https://docs.oracle.com/en/java/javase/25/docs/api/jdk.incubator.vector/jdk/incubator/vector/VectorOperators.html) — doc
 - [JEP 537: Vector API (Twelfth Incubator)](https://openjdk.org/jeps/537) — doc
 - [JEP 338: Vector API (Incubator)](https://openjdk.org/jeps/338) — doc
+- [JEP 548: Vector API (Thirteenth Incubator)](https://openjdk.org/jeps/548) - doc

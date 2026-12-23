@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-02
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -98,13 +98,13 @@ This preserved backward compatibility with pre-generics code, but it's also exac
 ## Trade-offs
 
 - **Identity vs. flattening** — a value class gives up `==` identity semantics in exchange for letting the JVM store it flat (in arrays, in other objects' fields) without a heap allocation per instance. Types that genuinely need identity (`User`, `Session`) can't adopt this model.
-- **Preview status** — JEP 401 (Value Classes and Objects) targets JDK 28 as a preview feature; the API and exact semantics can still change before finalization, so production code shouldn't depend on it yet.
+- **Preview status** — JEP 401, now called *Value Objects*, is integrated in JDK 28 (general availability on 2027-03-09) as a preview feature; the API and exact semantics can still change before finalization, so production code shouldn't depend on it yet.
 - **Migration is opt-in, not automatic** — existing classes like the wrapper types (`Integer`, `Double`) can be evolved toward value semantics (JEP 402), but arbitrary existing classes don't become value classes for free; a type has to be deliberately modeled as one.
 - **Full `List<int>` still needs more than value classes** — flattened storage for value types is the first step; genuinely reified/specialized generics over primitives are a separate, still-in-study part of the project.
 
 ## Documentation Links
 
-- [JEP 401: Value Classes and Objects (Preview)](https://openjdk.org/jeps/401) — doc
+- [JEP 401: Value Objects (Preview)](https://openjdk.org/jeps/401) — doc
 - [JEP 402: Enhanced Primitive Boxing (Preview)](https://openjdk.org/jeps/402) — doc
 - [Project Valhalla — OpenJDK](https://openjdk.org/projects/valhalla/) — doc
 - [Project Valhalla — State of Valhalla (Brian Goetz)](https://openjdk.org/projects/valhalla/design-notes/state-of-valhalla/01-background) — doc

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-23
 title: "Vector API: Aritmética SIMD Explícita"
 summary: Usar a API incubadora jdk.incubator.vector para expressar aritmética de arrays como operações SIMD explícitas por lane, em vez de depender do JIT para auto-vetorizar um laço escalar.
 ---
@@ -15,7 +15,7 @@ vetorização *explícita* — você escreve o laço em termos de vetores de lar
 e o runtime mapeia cada operação para a melhor instrução que a CPU atual
 tem disponível, recorrendo a uma implementação por software onde não tem nenhuma. Ainda é
 um módulo incubador — distribuído como `jdk.incubator.vector` desde o JDK 16, em sua
-décima primeira rodada no JDK 26 e uma décima segunda planejada para o JDK 27 — então precisa
+décima segunda rodada no JDK 27 e uma décima terceira no JDK 28 — então precisa
 de `--add-modules` para compilar e rodar, e sua API ainda pode mudar entre
 releases.
 
@@ -205,8 +205,8 @@ Javadoc de `Vector` é a referência prática.
 ## Trade-offs
 
 - **O status de incubadora é um risco de dependência real** — o módulo vem
-  incubando desde o JDK 16 (JEP 338), com uma décima segunda rodada planejada para o JDK 27
-  (JEP 537), aguardando os tipos de valor do Project Valhalla antes de poder ser promovido
+  incubando desde o JDK 16 (JEP 338), com uma décima terceira rodada no JDK 28
+  (JEP 548), aguardando os tipos de valor do Project Valhalla antes de poder ser promovido
   a preview. Assinaturas de métodos mudaram entre rodadas, e o aviso em tempo de execução
   não pode ser suprimido. Como módulos padrão são proibidos de declarar
   `requires transitive` sobre um módulo incubador, uma biblioteca que
@@ -260,3 +260,4 @@ Javadoc de `Vector` é a referência prática.
 - [VectorOperators — Java SE 25 API](https://docs.oracle.com/en/java/javase/25/docs/api/jdk.incubator.vector/jdk/incubator/vector/VectorOperators.html) — doc
 - [JEP 537: Vector API (Twelfth Incubator)](https://openjdk.org/jeps/537) — doc
 - [JEP 338: Vector API (Incubator)](https://openjdk.org/jeps/338) — doc
+- [JEP 548: Vector API (Thirteenth Incubator)](https://openjdk.org/jeps/548) - doc
