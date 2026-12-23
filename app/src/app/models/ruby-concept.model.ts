@@ -43,5 +43,4 @@ export const RUBY_CONCEPT_TOPIC_ORDER: readonly string[] = [
   'Testing',
   'Tooling & Debugging',
   'Web & Frameworks',
-  'Security',
 ];

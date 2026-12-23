@@ -799,6 +799,63 @@
     ]
   },
   {
+    "slug": "unsafe-deserialization-eval-and-command-injection",
+    "id": 31,
+    "title": "Unsafe Deserialization, eval, and Command Injection",
+    "topic": "Language Core & Idioms",
+    "summary": "Marshal.load, eval, send, and backticks turn data into behavior. See what Ruby 4.0 already blocks, why public_send is not enough, and the safe form of each case.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "The Gem Supply Chain: Cooldown, Checksums, and Trusted Publishing",
+        "slug": "gem-supply-chain-cooldown-checksums-and-trusted-publishing",
+        "feature": "ruby-concepts"
+      },
+      {
+        "label": "Ruby Regex Beyond the Basics, and the ReDoS Trap",
+        "slug": "advanced-regex-and-redos",
+        "feature": "ruby-concepts"
+      },
+      {
+        "label": "Injection, XSS, and Content Security Policy in Rails",
+        "slug": "rails-injection-xss-and-content-security-policy",
+        "feature": "rubyonrails-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Marshal: security considerations, Ruby 4.0 docs",
+        "url": "https://docs.ruby-lang.org/en/4.0/Marshal.html",
+        "type": "doc"
+      },
+      {
+        "label": "Command Injection, Ruby 4.0 docs",
+        "url": "https://docs.ruby-lang.org/en/4.0/security/command_injection_rdoc.html",
+        "type": "doc"
+      },
+      {
+        "label": "Psych, Ruby 4.0 docs",
+        "url": "https://docs.ruby-lang.org/en/4.0/Psych.html",
+        "type": "doc"
+      },
+      {
+        "label": "Open3, Ruby 4.0 docs",
+        "url": "https://docs.ruby-lang.org/en/4.0/Open3.html",
+        "type": "doc"
+      },
+      {
+        "label": "OS Command Injection Defense Cheat Sheet, OWASP",
+        "url": "https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html",
+        "type": "doc"
+      },
+      {
+        "label": "Code execution through image_processing operation dispatch, GitHub advisory",
+        "url": "https://github.com/janko/image_processing/security/advisories/GHSA-jm85-wxjw-3vv5",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "advanced-regex-and-redos",
     "id": 18,
     "title": "Ruby Regex Beyond the Basics, and the ReDoS Trap",
@@ -1312,6 +1369,63 @@
     ]
   },
   {
+    "slug": "gem-supply-chain-cooldown-checksums-and-trusted-publishing",
+    "id": 30,
+    "title": "The Gem Supply Chain: Cooldown, Checksums, and Trusted Publishing",
+    "topic": "Tooling & Debugging",
+    "summary": "Installing a gem runs someone else's code on your machine. Watch Bundler reject a swapped file, hold back a version that is too new, and ignore an impostor gem.",
+    "publishedAt": "2026-12-23",
+    "related": [
+      {
+        "label": "Bundler, Gemfiles, and Dependency Management",
+        "slug": "bundler-gemfiles-and-dependency-management",
+        "feature": "ruby-concepts"
+      },
+      {
+        "label": "Unsafe Deserialization, eval, and Command Injection",
+        "slug": "unsafe-deserialization-eval-and-command-injection",
+        "feature": "ruby-concepts"
+      },
+      {
+        "label": "The Rails Security Pipeline: Brakeman, bundler-audit, and bin/ci",
+        "slug": "rails-security-pipeline-brakeman-bundler-audit-and-bin-ci",
+        "feature": "rubyonrails-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Security, RubyGems Guides",
+        "url": "https://guides.rubygems.org/security/",
+        "type": "doc"
+      },
+      {
+        "label": "How to delay new gem versions with cooldown, RubyGems Guides",
+        "url": "https://guides.rubygems.org/cooldown/",
+        "type": "doc"
+      },
+      {
+        "label": "Trusted Publishing, RubyGems Guides",
+        "url": "https://guides.rubygems.org/trusted-publishing/",
+        "type": "doc"
+      },
+      {
+        "label": "bundle config, Bundler reference",
+        "url": "https://guides.rubygems.org/command-reference/bundle-config/",
+        "type": "doc"
+      },
+      {
+        "label": "Backstabber's Knife Collection, Ohm et al., DIMVA 2020",
+        "url": "https://arxiv.org/abs/2005.09535",
+        "type": "doc"
+      },
+      {
+        "label": "Towards Measuring Supply Chain Attacks on Package Managers for Interpreted Languages, Duan et al., NDSS 2021",
+        "url": "https://arxiv.org/abs/2002.01139",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "ruby-style-rubocop-and-standard",
     "id": 28,
     "title": "Ruby Style: RuboCop, Standard, and Enforcing Conventions",
@@ -1458,120 +1572,6 @@
       {
         "label": "Programming Ruby 3.3 (Pickaxe) — Ruby and the Web: Rack",
         "url": "https://pragprog.com/titles/ruby5/programming-ruby-3-3-5th-edition/",
-        "type": "doc"
-      }
-    ]
-  },
-  {
-    "slug": "unsafe-deserialization-eval-and-command-injection",
-    "id": 31,
-    "title": "Unsafe Deserialization, eval, and Command Injection",
-    "topic": "Security",
-    "summary": "Marshal.load, eval, send, and backticks turn data into behavior. See what Ruby 4.0 already blocks, why public_send is not enough, and the safe form of each case.",
-    "publishedAt": "2026-12-23",
-    "related": [
-      {
-        "label": "The Gem Supply Chain: Cooldown, Checksums, and Trusted Publishing",
-        "slug": "gem-supply-chain-cooldown-checksums-and-trusted-publishing",
-        "feature": "ruby-concepts"
-      },
-      {
-        "label": "Ruby Regex Beyond the Basics, and the ReDoS Trap",
-        "slug": "advanced-regex-and-redos",
-        "feature": "ruby-concepts"
-      },
-      {
-        "label": "Injection, XSS, and Content Security Policy in Rails",
-        "slug": "rails-injection-xss-and-content-security-policy",
-        "feature": "rubyonrails-concepts"
-      }
-    ],
-    "references": [
-      {
-        "label": "Marshal: security considerations, Ruby 4.0 docs",
-        "url": "https://docs.ruby-lang.org/en/4.0/Marshal.html",
-        "type": "doc"
-      },
-      {
-        "label": "Command Injection, Ruby 4.0 docs",
-        "url": "https://docs.ruby-lang.org/en/4.0/security/command_injection_rdoc.html",
-        "type": "doc"
-      },
-      {
-        "label": "Psych, Ruby 4.0 docs",
-        "url": "https://docs.ruby-lang.org/en/4.0/Psych.html",
-        "type": "doc"
-      },
-      {
-        "label": "Open3, Ruby 4.0 docs",
-        "url": "https://docs.ruby-lang.org/en/4.0/Open3.html",
-        "type": "doc"
-      },
-      {
-        "label": "OS Command Injection Defense Cheat Sheet, OWASP",
-        "url": "https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html",
-        "type": "doc"
-      },
-      {
-        "label": "Code execution through image_processing operation dispatch, GitHub advisory",
-        "url": "https://github.com/janko/image_processing/security/advisories/GHSA-jm85-wxjw-3vv5",
-        "type": "doc"
-      }
-    ]
-  },
-  {
-    "slug": "gem-supply-chain-cooldown-checksums-and-trusted-publishing",
-    "id": 30,
-    "title": "The Gem Supply Chain: Cooldown, Checksums, and Trusted Publishing",
-    "topic": "Security",
-    "summary": "Installing a gem runs someone else's code on your machine. Watch Bundler reject a swapped file, hold back a version that is too new, and ignore an impostor gem.",
-    "publishedAt": "2026-12-23",
-    "related": [
-      {
-        "label": "Bundler, Gemfiles, and Dependency Management",
-        "slug": "bundler-gemfiles-and-dependency-management",
-        "feature": "ruby-concepts"
-      },
-      {
-        "label": "Unsafe Deserialization, eval, and Command Injection",
-        "slug": "unsafe-deserialization-eval-and-command-injection",
-        "feature": "ruby-concepts"
-      },
-      {
-        "label": "The Rails Security Pipeline: Brakeman, bundler-audit, and bin/ci",
-        "slug": "rails-security-pipeline-brakeman-bundler-audit-and-bin-ci",
-        "feature": "rubyonrails-concepts"
-      }
-    ],
-    "references": [
-      {
-        "label": "Security, RubyGems Guides",
-        "url": "https://guides.rubygems.org/security/",
-        "type": "doc"
-      },
-      {
-        "label": "How to delay new gem versions with cooldown, RubyGems Guides",
-        "url": "https://guides.rubygems.org/cooldown/",
-        "type": "doc"
-      },
-      {
-        "label": "Trusted Publishing, RubyGems Guides",
-        "url": "https://guides.rubygems.org/trusted-publishing/",
-        "type": "doc"
-      },
-      {
-        "label": "bundle config, Bundler reference",
-        "url": "https://guides.rubygems.org/command-reference/bundle-config/",
-        "type": "doc"
-      },
-      {
-        "label": "Backstabber's Knife Collection, Ohm et al., DIMVA 2020",
-        "url": "https://arxiv.org/abs/2005.09535",
-        "type": "doc"
-      },
-      {
-        "label": "Towards Measuring Supply Chain Attacks on Package Managers for Interpreted Languages, Duan et al., NDSS 2021",
-        "url": "https://arxiv.org/abs/2002.01139",
         "type": "doc"
       }
     ]
