@@ -1146,6 +1146,72 @@
     ]
   },
   {
+    "slug": "securing-the-dotnet-pipeline-codeql-secrets-and-image-scanning",
+    "id": 968,
+    "category": "Platform & Tooling",
+    "title": "Securing the .NET Pipeline: CodeQL, Secrets, and Image Scanning",
+    "topic": "NuGet & Packaging",
+    "summary": "Four questions the pipeline should answer besides 'does it work?', with what each tool finds and lets through: analyzers that are quiet by default, a token that only appears in the Git history, the NuGet warning that stops nothing, and three base images compared in Trivy.",
+    "publishedAt": "2026-12-23",
+    "requires": [
+      "ci-cd-for-dotnet-github-actions-sbom-sourcelink-and-signing"
+    ],
+    "related": [
+      {
+        "label": "CI/CD for .NET: GitHub Actions, SBOM, SourceLink and Signing",
+        "slug": "ci-cd-for-dotnet-github-actions-sbom-sourcelink-and-signing",
+        "feature": "dotnet-concepts"
+      },
+      {
+        "label": "NuGet Supply Chain: Audit, Lock Files and Minimum Publish Age",
+        "slug": "nuget-supply-chain-audit-lock-files-and-publish-age",
+        "feature": "dotnet-concepts"
+      },
+      {
+        "label": "Software Supply Chain and CI/CD Security",
+        "slug": "software-supply-chain-and-ci-cd-security",
+        "feature": "system-design"
+      }
+    ],
+    "references": [
+      {
+        "label": "How Bad Can It Git? Characterizing Secret Leakage in Public GitHub Repositories, Meli, McNiece and Reaves, NDSS 2019",
+        "url": "https://www.ndss-symposium.org/ndss-paper/how-bad-can-it-git-characterizing-secret-leakage-in-public-github-repositories/",
+        "type": "doc"
+      },
+      {
+        "label": "About code scanning with CodeQL, GitHub Docs",
+        "url": "https://docs.github.com/en/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning-with-codeql",
+        "type": "doc"
+      },
+      {
+        "label": "CA2100: Review SQL queries for security vulnerabilities, Microsoft Learn",
+        "url": "https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/ca2100",
+        "type": "doc"
+      },
+      {
+        "label": "Auditing package dependencies, Microsoft Learn",
+        "url": "https://learn.microsoft.com/en-us/nuget/concepts/auditing-packages",
+        "type": "doc"
+      },
+      {
+        "label": "Official .NET container images, Microsoft Learn",
+        "url": "https://learn.microsoft.com/en-us/dotnet/core/docker/container-images",
+        "type": "doc"
+      },
+      {
+        "label": "Gitleaks",
+        "url": "https://github.com/gitleaks/gitleaks",
+        "type": "doc"
+      },
+      {
+        "label": "Trivy",
+        "url": "https://trivy.dev/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "self-contained-single-file-and-trimmed-publishing",
     "id": 210,
     "category": "Platform & Tooling",
@@ -8864,6 +8930,52 @@
     ]
   },
   {
+    "slug": "spatial-data-nettopologysuite-and-srid",
+    "id": 967,
+    "category": "Data Access",
+    "title": "Spatial Data: NetTopologySuite and SRID",
+    "topic": "EF Core Modeling",
+    "summary": "Stores within 5 km with EF Core 11 and PostGIS, and the three mistakes that throw no exception: latitude and longitude swapped, distance in degrees instead of meters, and the query that ignores the index (1,248 ms against 3.6 ms over 300,000 points).",
+    "publishedAt": "2026-12-23",
+    "requires": [
+      "ef-core-model-building-conventions-and-fluent-api"
+    ],
+    "related": [
+      {
+        "label": "EF Core Provider Differences: PostgreSQL, SQL Server and SQLite",
+        "slug": "ef-core-provider-differences-postgresql-sql-server-sqlite",
+        "feature": "dotnet-concepts"
+      },
+      {
+        "label": "EF.Functions and Database-Specific Translation",
+        "slug": "ef-core-functions-and-database-specific-translation",
+        "feature": "dotnet-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "R-trees: A Dynamic Index Structure for Spatial Searching, Guttman, SIGMOD 1984",
+        "url": "http://www-db.deis.unibo.it/courses/SI-LS/papers/Gut84.pdf",
+        "type": "doc"
+      },
+      {
+        "label": "Spatial data in EF Core, Microsoft Learn",
+        "url": "https://learn.microsoft.com/en-us/ef/core/modeling/spatial",
+        "type": "doc"
+      },
+      {
+        "label": "Spatial mapping with NetTopologySuite, Npgsql",
+        "url": "https://www.npgsql.org/efcore/mapping/nts.html",
+        "type": "doc"
+      },
+      {
+        "label": "ST_DWithin, PostGIS",
+        "url": "https://postgis.net/docs/ST_DWithin.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "ef-core-logging-query-tags-and-diagnostics",
     "category": "Data Access",
     "title": "EF Core Logging, Query Tags and Diagnostics",
@@ -11004,6 +11116,52 @@
       }
     ],
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/dotnet-concepts/message-brokers-masstransit-azure-service-bus-and-rabbitmq"
+  },
+  {
+    "slug": "sagas-and-process-managers",
+    "id": 966,
+    "category": "Concurrency & Background Work",
+    "title": "Sagas and Process Managers",
+    "topic": "Background Jobs",
+    "summary": "An order that goes through three services does not fit in one transaction. Why try/catch loses the compensation when the process dies, and a process manager with persisted state, killed at each point and always resumed. With the double charge and the lost update that appear without idempotency and without a version.",
+    "publishedAt": "2026-12-23",
+    "requires": [
+      "transactional-outbox-inbox-and-idempotent-consumers"
+    ],
+    "related": [
+      {
+        "label": "Transactional Outbox, Inbox and Idempotent Consumers",
+        "slug": "transactional-outbox-inbox-and-idempotent-consumers",
+        "feature": "dotnet-concepts"
+      },
+      {
+        "label": "The Saga Pattern",
+        "slug": "saga-pattern",
+        "feature": "system-design"
+      },
+      {
+        "label": "Message Brokers: MassTransit, Azure Service Bus and RabbitMQ",
+        "slug": "message-brokers-masstransit-azure-service-bus-and-rabbitmq",
+        "feature": "dotnet-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Sagas, Garcia-Molina and Salem, SIGMOD 1987",
+        "url": "https://www.cs.cornell.edu/andru/cs711/2002fa/reading/sagas.pdf",
+        "type": "doc"
+      },
+      {
+        "label": "Saga design pattern, Azure Architecture Center",
+        "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/saga",
+        "type": "doc"
+      },
+      {
+        "label": "Handling concurrency conflicts in EF Core, Microsoft Learn",
+        "url": "https://learn.microsoft.com/en-us/ef/core/saving/concurrency",
+        "type": "doc"
+      }
+    ]
   },
   {
     "slug": "task-and-async-await-internals",
