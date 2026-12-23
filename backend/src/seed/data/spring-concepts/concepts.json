@@ -1356,6 +1356,39 @@
     ]
   },
   {
+    "slug": "jpa-associations-cascade-and-orphan-removal",
+    "id": 120,
+    "category": "Spring Boot",
+    "title": "JPA Associations: Cascade and Orphan Removal",
+    "topic": "Data Access",
+    "related": [
+      {
+        "label": "JPA Fetching: N+1, Entity Graphs, and Open-in-View",
+        "slug": "jpa-fetching-n-plus-one-entity-graphs-and-open-in-view",
+        "feature": "spring-concepts"
+      },
+      {
+        "label": "Persisting Data with Spring Data JPA Repositories",
+        "slug": "spring-data-jpa-repositories",
+        "feature": "spring-concepts"
+      }
+    ],
+    "summary": "Removing one item from an order can cost 3 or 13 SQL commands, depending on one annotation. Who owns the relationship, why ManyToMany asks for a Set, and the LAZY OneToOne that makes 51 queries.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Hibernate ORM User Guide",
+        "url": "https://docs.hibernate.org/stable/orm/userguide/html_single/",
+        "type": "doc"
+      },
+      {
+        "label": "Jakarta Persistence 3.2",
+        "url": "https://jakarta.ee/specifications/persistence/3.2/",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "jpql-criteria-api-and-native-queries",
     "id": 89,
     "category": "Spring Boot",
@@ -2724,6 +2757,171 @@
       {
         "label": "JEP 514: Ahead-of-Time Command-Line Ergonomics",
         "url": "https://openjdk.org/jeps/514",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "file-uploads-in-spring-mvc",
+    "id": 121,
+    "category": "Spring Boot",
+    "title": "File Uploads in Spring MVC",
+    "topic": "Production Patterns",
+    "related": [
+      {
+        "label": "Object Storage and the Direct-Upload Pattern",
+        "slug": "object-storage-and-direct-upload",
+        "feature": "system-design-concepts"
+      }
+    ],
+    "summary": "A 300 MB file brought down getBytes() for lack of memory, and the name ../../etc/cron.d/x left the uploads folder. How to receive, check, store and return files without trusting what the client declares.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Spring Framework: Multipart",
+        "url": "https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-controller/ann-methods/multipart-forms.html",
+        "type": "doc"
+      },
+      {
+        "label": "OWASP: File Upload Cheat Sheet",
+        "url": "https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "pagination-with-keyset-and-projections",
+    "id": 122,
+    "category": "Spring Boot",
+    "title": "Keyset Pagination and Projections in Spring Data",
+    "topic": "Production Patterns",
+    "related": [
+      {
+        "label": "Persisting Data with Spring Data JPA Repositories",
+        "slug": "spring-data-jpa-repositories",
+        "feature": "spring-concepts"
+      },
+      {
+        "label": "PostgreSQL EXPLAIN and the Query Planner",
+        "slug": "postgresql-explain-and-the-query-planner",
+        "feature": "database-concepts"
+      }
+    ],
+    "summary": "At row 800,000, OFFSET took 412 ms and the ready-made keyset of Spring Data, 491 ms. The same query with a tuple comparison took 2 ms. Why it happens, and how much is gained by bringing only the columns of the screen.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Spring Data: Scrolling",
+        "url": "https://docs.spring.io/spring-data/commons/reference/repositories/scrolling.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Data JPA: Projections",
+        "url": "https://docs.spring.io/spring-data/jpa/reference/repositories/projections.html",
+        "type": "doc"
+      },
+      {
+        "label": "Markus Winand: No Offset",
+        "url": "https://use-the-index-luke.com/no-offset",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "idempotent-endpoints-in-spring",
+    "id": 123,
+    "category": "Spring Boot",
+    "title": "Idempotent Endpoints in Spring",
+    "topic": "Production Patterns",
+    "related": [
+      {
+        "label": "Idempotency in Distributed Systems",
+        "slug": "idempotency",
+        "feature": "system-design-concepts"
+      },
+      {
+        "label": "@Transactional: Propagation, Isolation, and Proxy Pitfalls",
+        "slug": "transactional-propagation-isolation-and-proxy-pitfalls",
+        "feature": "spring-concepts"
+      }
+    ],
+    "summary": "20 simultaneous requests with the same key created 20 payments in the naive version and only 1 in the one that reserves the key first. The Idempotency-Key header, the cases to decide, and what changes when the charge is external.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "IETF draft: The Idempotency-Key HTTP Header Field",
+        "url": "https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/",
+        "type": "doc"
+      },
+      {
+        "label": "Stripe API: Idempotent requests",
+        "url": "https://docs.stripe.com/api/idempotent_requests",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "scheduled-tasks-with-several-instances",
+    "id": 124,
+    "category": "Spring Boot",
+    "title": "Scheduled Tasks with Several Instances",
+    "topic": "Production Patterns",
+    "related": [
+      {
+        "label": "PostgreSQL Job Queue with SKIP LOCKED",
+        "slug": "postgresql-job-queue-with-skip-locked",
+        "feature": "database-concepts"
+      },
+      {
+        "label": "Idempotent Endpoints in Spring",
+        "slug": "idempotent-endpoints-in-spring",
+        "feature": "spring-concepts"
+      }
+    ],
+    "summary": "With three instances, a @Scheduled task ran 15 times instead of 5. A lock with an expiry date in the database, why it does not exempt you from repeating without damage, and the single thread that delayed a 250 ms task by 3 seconds.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Spring Framework: Task Execution and Scheduling",
+        "url": "https://docs.spring.io/spring-framework/reference/integration/scheduling.html",
+        "type": "doc"
+      },
+      {
+        "label": "ShedLock",
+        "url": "https://github.com/lukas-krecan/ShedLock",
+        "type": "doc"
+      }
+    ]
+  },
+  {
+    "slug": "read-replicas-with-spring",
+    "id": 125,
+    "category": "Spring Boot",
+    "title": "Read Replicas with Spring",
+    "topic": "Production Patterns",
+    "related": [
+      {
+        "label": "@Transactional: Propagation, Isolation, and Proxy Pitfalls",
+        "slug": "transactional-propagation-isolation-and-proxy-pitfalls",
+        "feature": "spring-concepts"
+      },
+      {
+        "label": "Spring Cache Abstraction and Redis",
+        "slug": "spring-cache-abstraction-and-redis",
+        "feature": "spring-concepts"
+      }
+    ],
+    "summary": "Reads on the replica and writes on the primary, chosen by the readOnly you already write. Where each call goes, the problem of not seeing your own write, and the change accepted in silence in the wrong database.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "Spring Framework: LazyConnectionDataSourceProxy",
+        "url": "https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/jdbc/datasource/LazyConnectionDataSourceProxy.html",
+        "type": "doc"
+      },
+      {
+        "label": "PostgreSQL Documentation: Hot Standby",
+        "url": "https://www.postgresql.org/docs/18/hot-standby.html",
         "type": "doc"
       }
     ]

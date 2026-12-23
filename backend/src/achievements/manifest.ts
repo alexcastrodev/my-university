@@ -509,6 +509,7 @@ export const MANIFEST: TrackManifest[] = [
       { sessionId: '01a14507-ff5a-7137-8670-19ec21827bde', title: 'Architecture', label: 'Architecture' },
       { sessionId: '01a2a395-718e-7cb5-9e60-11e8220d08e0', title: 'APIs, Gateway & AI', label: 'APIs, Gateway & AI' },
       { sessionId: '01a2a30e-6355-7d7a-bbd9-187976572dd9', title: 'Testing & Production', label: 'Testing & Production' },
+      { sessionId: '01a2a433-cada-7253-9221-5af6d2739f81', title: 'Production Patterns', label: 'Production Patterns' },
     ],
   },
   {
