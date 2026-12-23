@@ -3689,6 +3689,59 @@
     ]
   },
   {
+    "slug": "regex-backtracking-and-redos",
+    "id": 121,
+    "session": "Text, Numbers, Time and Data",
+    "title": "Regular Expressions That Hang: Backtracking and ReDoS",
+    "topic": "Core APIs & Tooling",
+    "related": [
+      {
+        "label": "Regular Expressions with Pattern and Matcher",
+        "slug": "regular-expressions",
+        "feature": "java-concepts"
+      },
+      {
+        "label": "Unicode Code Points and Surrogate Pairs in String",
+        "slug": "unicode-code-points-and-surrogate-pairs",
+        "feature": "java-concepts"
+      }
+    ],
+    "summary": "A text of 30 letters occupied a CPU for more than 10 seconds, and 80,000 spaces took 15. What Java 9 already solved, what is still open, and four defenses with their times.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "OWASP: Regular expression Denial of Service",
+        "url": "https://owasp.org/www-community/attacks/Regular_expression_Denial_of_Service_-_ReDoS",
+        "type": "doc"
+      },
+      {
+        "label": "Russ Cox: Regular Expression Matching Can Be Simple And Fast",
+        "url": "https://swtch.com/~rsc/regexp/regexp1.html",
+        "type": "doc"
+      },
+      {
+        "label": "Staicu and Pradel: Freezing the Web, a Study of ReDoS Vulnerabilities (USENIX Security 2018)",
+        "url": "https://www.usenix.org/system/files/conference/usenixsecurity18/sec18-staicu.pdf",
+        "type": "doc"
+      },
+      {
+        "label": "Stack Overflow: Outage Postmortem, July 20, 2016",
+        "url": "https://stackstatus.tumblr.com/post/147710624694/outage-postmortem-july-20-2016",
+        "type": "doc"
+      },
+      {
+        "label": "Java 25: java.util.regex.Pattern",
+        "url": "https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/regex/Pattern.html",
+        "type": "doc"
+      },
+      {
+        "label": "RE2/J: linear time regular expression matching in Java",
+        "url": "https://github.com/google/re2j",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "annotations-in-java",
     "id": 19,
     "session": "Reflection, Classloading and Runtime",

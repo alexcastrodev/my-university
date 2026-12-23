@@ -3597,6 +3597,55 @@
     ]
   },
   {
+    "slug": "webhooks-signatures-retries-and-duplicates",
+    "id": 94,
+    "session": "Messaging Patterns and Event-Driven Design",
+    "title": "Webhooks: Signatures, Retries and Duplicates",
+    "topic": "Messaging & Streaming",
+    "summary": "A webhook is an HTTP request that anyone can forge, that arrives twice, late and out of order. How to receive it in four steps, how to send it without knocking over the customer, with the numbers of each mistake.",
+    "publishedAt": "2026-12-23",
+    "difficulty": "Intermediate",
+    "readingTime": 12,
+    "tags": [
+      "Webhooks",
+      "Security",
+      "Idempotency",
+      "Integration"
+    ],
+    "prerequisites": [],
+    "related": [
+      {
+        "label": "The Transactional Outbox Pattern",
+        "slug": "outbox-pattern"
+      },
+      {
+        "label": "Idempotency in Distributed Systems",
+        "slug": "idempotency"
+      },
+      {
+        "label": "Designing a Payment System",
+        "slug": "payment-system-design"
+      }
+    ],
+    "references": [
+      {
+        "label": "Standard Webhooks specification",
+        "url": "https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md",
+        "type": "doc"
+      },
+      {
+        "label": "GitHub: Best practices for using webhooks",
+        "url": "https://docs.github.com/en/webhooks/using-webhooks/best-practices-for-using-webhooks",
+        "type": "doc"
+      },
+      {
+        "label": "RFC 2104: HMAC, Keyed-Hashing for Message Authentication",
+        "url": "https://www.rfc-editor.org/rfc/rfc2104",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "read-write-splitting-and-cqrs-lite",
     "id": 6,
     "session": "Messaging Patterns and Event-Driven Design",
