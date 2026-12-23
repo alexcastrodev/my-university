@@ -4558,6 +4558,49 @@
     ]
   },
   {
+    "slug": "object-level-authorization-and-idor",
+    "id": 129,
+    "category": "Spring Security",
+    "title": "Object-Level Authorization: The User Who Changes the Id",
+    "topic": "Spring Security",
+    "related": [
+      {
+        "label": "Method Security: Preauthorization and Postauthorization",
+        "slug": "spring-security-method-security-preauthorization-and-postauthorization",
+        "feature": "spring-concepts"
+      },
+      {
+        "label": "Authorization Models: RBAC, ABAC, ReBAC and Policy Engines",
+        "slug": "authorization-models-rbac-abac-rebac-and-policy-engines",
+        "feature": "identity-concepts"
+      },
+      {
+        "label": "PostgreSQL Row-Level Security",
+        "slug": "postgresql-row-level-security",
+        "feature": "database-concepts"
+      }
+    ],
+    "summary": "Authenticated and with the right role, Ana read 990 invoices of someone else just by changing the number in the URL. How to filter in the query, why @PostAuthorize returned 403 and saved anyway, and the test that finds the forgotten endpoints.",
+    "publishedAt": "2026-12-23",
+    "references": [
+      {
+        "label": "OWASP API Security Top 10, API1:2023 Broken Object Level Authorization",
+        "url": "https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/",
+        "type": "doc"
+      },
+      {
+        "label": "OWASP: Insecure Direct Object Reference Prevention Cheat Sheet",
+        "url": "https://cheatsheetseries.owasp.org/cheatsheets/Insecure_Direct_Object_Reference_Prevention_Cheat_Sheet.html",
+        "type": "doc"
+      },
+      {
+        "label": "Spring Security: Method Security",
+        "url": "https://docs.spring.io/spring-security/reference/servlet/authorization/method-security.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "spring-security-keycloak-authorization-server-integration",
     "id": 85,
     "session": "Tokens and OAuth 2",

@@ -1714,6 +1714,59 @@
     ]
   },
   {
+    "slug": "threat-modeling-with-stride",
+    "id": 92,
+    "session": "Resilience, Observability, Delivery and Security",
+    "title": "Threat Modeling with STRIDE",
+    "topic": "Security in Distributed Systems",
+    "summary": "Finding security flaws in the drawing, before there is code. The four questions, the diagram with trust boundaries, and STRIDE applied to a password reset, where a single request header made the link in the email point to the attacker's domain.",
+    "publishedAt": "2026-12-23",
+    "difficulty": "Intermediate",
+    "readingTime": 11,
+    "tags": [
+      "Security",
+      "Architecture",
+      "Process"
+    ],
+    "prerequisites": [],
+    "related": [
+      {
+        "label": "Authentication and Authorization at Scale",
+        "slug": "authentication-and-authorization-at-scale"
+      },
+      {
+        "label": "Software Supply Chain and CI/CD Security",
+        "slug": "software-supply-chain-and-ci-cd-security"
+      },
+      {
+        "label": "Rate Limiting",
+        "slug": "rate-limiting"
+      }
+    ],
+    "references": [
+      {
+        "label": "Adam Shostack, \"Threat Modeling: Designing for Security\" (Wiley, 2014)",
+        "url": "https://shostack.org/books/threat-modeling-book",
+        "type": "book"
+      },
+      {
+        "label": "Threat Modeling Manifesto",
+        "url": "https://www.threatmodelingmanifesto.org/",
+        "type": "doc"
+      },
+      {
+        "label": "OWASP: Threat Modeling Cheat Sheet",
+        "url": "https://cheatsheetseries.owasp.org/cheatsheets/Threat_Modeling_Cheat_Sheet.html",
+        "type": "doc"
+      },
+      {
+        "label": "Microsoft: STRIDE threat categories",
+        "url": "https://learn.microsoft.com/en-us/azure/security/develop/threat-modeling-tool-threats",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "software-supply-chain-and-ci-cd-security",
     "id": 83,
     "session": "Resilience, Observability, Delivery and Security",
