@@ -4527,7 +4527,7 @@
     "category": "ASP.NET Core",
     "title": "External Authorization with OpenFGA or OPA in ASP.NET Core",
     "topic": "Identity & Access",
-    "summary": "An external PDP (real OpenFGA and OPA in Docker) called from a resource-based AuthorizationHandler and an endpoint filter in ASP.NET Core, measured on .NET 10 with OpenFga.Sdk 0.10.5: latency per call (0.45 ms against 0.15 ms for a built-in handler), the N+1 problem on lists (one Check per item, BatchCheck capped at 50, ListObjects silently capped at 1000), decision caching and the stale decision after a revoke (a 5 s TTL, in both directions, plus OpenFGA's own query cache and HIGHER_CONSISTENCY), OPA bundles and decision logs, and what happens when the PDP is down or hung (fail-open against fail-closed, SDK retries, timeouts).",
+    "summary": "A list of a thousand documents took more than half a second only asking what the person could see. How to take the permission rules out of the application, with OPA or OpenFGA, and what to do when they do not answer.",
     "publishedAt": "2026-11-19",
     "requires": [
       "authentication-and-authorization-fundamentals"
@@ -4663,7 +4663,7 @@
     "category": "ASP.NET Core",
     "title": "SAML 2.0 Single Sign-On in ASP.NET Core",
     "topic": "Identity & Access",
-    "summary": "SAML 2.0 service provider in ASP.NET Core, measured against a real Keycloak 26.8.2 in Docker with Sustainsys.Saml2.AspNetCore2 2.11.1 on net10.0. ASP.NET Core has no native SAML (shared framework and Microsoft packages checked), and the library state checked on 2026-11-19 (Sustainsys in security-only mode with four advisories fixed in 2.11.1, ITfoxtec active with net10 and net11 targets, Duende IdentityServer 8 SAML docs only). The AuthnRequest over the Redirect and POST bindings, the signed Response and Assertion decoded, SP and IdP metadata, attribute-to-claim mapping and the cookie session (7 role attributes, a 4017 byte chunked cookie, a 500 from ForbidAsync), and the attacks measured: tampered, unsigned and wrongly signed assertions, XML Signature Wrapping (a naive verifier is fooled, the library rejects), Audience, InResponseTo, the default 5 minute clock skew, replay (the cache is in memory and forgets on restart) and Single Logout (SP-initiated works, IdP back-channel logout does not end the app session).",
+    "summary": "The signature was valid, and even so the document said that the person was the administrator, which was a lie. What SAML is, how to accept the login of a customer company, and why not to check it by hand.",
     "publishedAt": "2026-11-19",
     "requires": [
       "authentication-and-authorization-fundamentals"
@@ -4814,7 +4814,7 @@
     "category": "ASP.NET Core",
     "title": "Windows Authentication in .NET: Negotiate, Kerberos and LDAP",
     "topic": "Identity & Access",
-    "summary": "Integrated authentication in ASP.NET Core 10 with Microsoft.AspNetCore.Authentication.Negotiate 10.0.15, measured against a real MIT Kerberos KDC and a real OpenLDAP in Docker (SDK 10.0.100, run on Ubuntu 24.04 with runtime 10.0.14). The 401 Negotiate challenge and the mutual-auth token, connection state (Kerberos is not kept per connection by default, NTLM is; PersistKerberosCredentials on and off), HTTP/2 and proxies, and the failures as client and server see them (no ticket, SPN by IP or alias, clock skew of 4 and 6 minutes, keytab without the key, a rotated key version, a missing keytab, all 500 by default and how to turn them into 401). NTLM on Linux needs gss-ntlmssp and a validator, and the user name changes spelling. Roles from EnableLdap on Linux (nested groups, 10 minute cache, MachineAccountName unsupported, no reconnect and a SIGSEGV after an LDAP restart, a 500 for a user without memberOf) and the handler's own LDAP injection fixed in 10.0.10 (CVE-2026-47303 and two more advisories), shown with principals such as bo* on 10.0.9 against 10.0.15. LDAP directly with System.DirectoryServices.Protocols: simple, anonymous and empty-password binds, SASL GSSAPI, LDAPS and StartTLS quirks on Linux, paging against a server-side total limit, and filter escaping (the library has none). System.DirectoryServices.AccountManagement is Windows-only (build and run shown). IIS, HTTP.sys and Kerberos delegation are docs only. Kerberos against OIDC and SAML.",
+    "summary": "The person opens the internal site and is already inside, without typing a password. With a clock six minutes wrong, they receive a 500. How the Windows login works in .NET, including on Linux.",
     "publishedAt": "2026-11-19",
     "requires": [
       "authentication-and-authorization-fundamentals"
@@ -5081,7 +5081,7 @@
     "category": "ASP.NET Core",
     "title": "OWASP in ASP.NET Core: Security Headers and CSP",
     "topic": "Resilience & Protection",
-    "summary": "The OWASP Top 10:2025 mapped to ASP.NET Core (what the framework does and what stays with you), security headers (CSP with a per-request nonce, nosniff, Referrer-Policy, Permissions-Policy, frame-ancestors), a hand-written middleware against the NetEscapades package, CSP with Blazor and inline scripts, mass assignment with a DTO, and user-secrets in development, all run on .NET 10.",
+    "summary": "I pasted a script in the search box of a page, and Chrome ran it. With one header, it stopped, and the page continued working. What to turn on so that a mistake of yours does not become an invasion.",
     "publishedAt": "2026-11-12",
     "requires": [
       "https-hsts-and-secure-defaults"
