@@ -1,149 +1,87 @@
 ---
-version: 1.0
-updatedAt: 2026-08-04
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-A single outer join already solves "show me every row from one table, matched
-against the other where possible" — but it only protects *one* side. Left-
-joining `DEPT` to `EMP` keeps every department, including ones with no
-employees, but an employee that somehow has no department still gets silently
-dropped, because the join is only outer on one side. Returning the missing rows
-from *both* tables in the same result set needs a genuinely different
-mechanism: a full outer join.
+The bank says that there were 3 payments. Your system also has 3. Are they the same? `FULL JOIN` puts the two lists side by side and shows what is missing in each one. This lesson assembles this comparison and shows the care with filters and `NULL`.
 
 ## Use Cases
 
-- Auditing referential integrity between two tables in both directions at
-  once — parent rows with no children, and orphaned child rows with no
-  parent — in a single query instead of two separate ones.
-- Building a combined report that must show every department (even empty
-  ones) and every employee (even one with no assigned department, a data
-  quality issue worth surfacing rather than hiding).
-- Reconciling two datasets that are supposed to line up — a source system and
-  a downstream copy — where "missing from either side" is itself the thing
-  being investigated.
+- Compare the statement of the bank with your system.
+- Compare the stock of two systems.
+- Find what is missing on **either** side.
 
 ## Deep Dive
 
-### Why a single-sided outer join isn't enough
+I ran everything with PostgreSQL 17.
 
-A `LEFT OUTER JOIN` from `DEPT` to `EMP` keeps every department, including the
-one with no employees at all:
+### Which `join` shows what
 
-```sql
-select d.deptno, d.dname, e.ename
-  from dept d left outer join emp e
-    on (d.deptno = e.deptno)
+| | Only on the left | In both | Only on the right |
+|---|---|---|---|
+| `join` | | yes | |
+| `left join` | yes | yes | |
+| `full join` | yes | yes | yes |
 
-   DEPTNO DNAME          ENAME
---------- -------------- ----------
-       20 RESEARCH       SMITH
-       30 SALES          ALLEN
-       ...
-       40 OPERATIONS
-```
-
-`OPERATIONS` (department 40) appears with no `ENAME`, exactly as intended —
-but this join says nothing about an employee who might exist with *no*
-department at all. Flipping to a `RIGHT OUTER JOIN` fixes that half of the
-problem but breaks the other: it recovers a deliberately inserted
-no-department employee (`YODA`), but `OPERATIONS` disappears from the result,
-because the join is now only outer-protecting `EMP`'s side. Neither single
-join, on its own, can protect both tables' unmatched rows in the same query.
-
-### DB2, MySQL, PostgreSQL, SQL Server: FULL OUTER JOIN — or a UNION workaround
-
-The explicit `FULL OUTER JOIN` keyword returns unmatched rows from both sides
-in one query:
+### The comparison
 
 ```sql
-select d.deptno, d.dname, e.ename
-  from dept d full outer join emp e
-    on (d.deptno = e.deptno)
+select coalesce(b.ref, s.ref) as ref,
+       b.amount as bank,
+       s.amount as system,
+       case
+         when b.id is null then 'missing in the bank'
+         when s.id is null then 'missing in the system'
+         when b.amount <> s.amount then 'different amount'
+         else 'ok'
+       end as situation
+from bank b
+full join system_payments s on s.ref = b.ref
+order by ref;
 ```
 
-`OPERATIONS` (unmatched on the `DEPT` side) and `YODA` (unmatched on the `EMP`
-side) both appear in the same result set, alongside every normally-matched
-row. MySQL is the one mainstream engine here with no native `FULL OUTER JOIN`
-— the book's fallback unions a `RIGHT OUTER JOIN` with a `LEFT OUTER JOIN` to
-get the same combined result:
+| ref | bank | system | situation |
+|---|---|---|---|
+| a | 10 | 10 | ok |
+| b | 20 | 25 | different amount |
+| c | `NULL` | 30 | missing in the bank |
+| d | 40 | `NULL` | missing in the system |
+
+Three details:
+
+- **`coalesce` in the key:** without it, `ref` comes out empty in the rows that exist on only one side.
+- **To know who is missing, test the `id`,** which is never `NULL` in a row that exists. If you test a column that can be empty, you confuse "the row does not exist" with "the value is empty".
+- **Only the problems:** `where b.amount is distinct from s.amount`. With `<>`, the missing rows disappear, because one side is `NULL`.
+
+### A `where` can undo everything
 
 ```sql
-select d.deptno, d.dname, e.ename
-  from dept d right outer join emp e
-    on (d.deptno = e.deptno)
-union
-select d.deptno, d.dname, e.ename
-  from dept d left outer join emp e
-    on (d.deptno = e.deptno)
+from bank b full join system_payments s on s.ref = b.ref
+where b.amount > 5      -- removes everything that is missing in the bank
 ```
 
-Plain `UNION` (not `UNION ALL`) is what makes this correct rather than
-duplicating every normally-matched row: rows that match on both sides appear
-identically in both halves of the union, and `UNION`'s built-in
-deduplication collapses each pair back down to one row.
-
-### Oracle: ANSI FULL OUTER JOIN, or the proprietary (+) syntax via UNION
-
-Oracle accepts either of the solutions above directly. It also has its own
-proprietary outer-join marker, `(+)`, attached to the column on the side that
-should be padded with `NULL`s when unmatched — but `(+)` has no full-outer
-equivalent on its own, so reaching for it here means the same union-of-two-
-outer-joins pattern MySQL needs, just spelled with `(+)` instead of
-`LEFT`/`RIGHT OUTER JOIN`:
+To compare only one month, filter **before**, in each table:
 
 ```sql
-select d.deptno, d.dname, e.ename
-  from dept d, emp e
- where d.deptno = e.deptno(+)
-union
-select d.deptno, d.dname, e.ename
-  from dept d, emp e
- where d.deptno(+) = e.deptno
+from (select * from bank            where day >= date '2026-01-01') b
+full join (select * from system_payments where day >= date '2026-01-01') s on s.ref = b.ref
 ```
 
-### What a full outer join is doing underneath
+### Rows without a reference
 
-A full outer join is exactly the union the fallback solutions spell out
-explicitly: run the left outer join, run the right outer join, union the two
-result sets together. The left-joined query keeps every `DEPT` row (including
-unmatched `OPERATIONS`); the right-joined query keeps every `EMP` row
-(including unmatched `YODA`); every normally-matched row appears in both
-halves and gets deduplicated by the union. `FULL OUTER JOIN` is a shorthand
-for that combination, not a fundamentally different join algorithm.
+Two rows with `ref` equal to `NULL` do not match, because `NULL = NULL` is not true. In my test, each one appeared alone, as missing on the other side. This is correct: they need to be looked at by a person.
+
+### Limits
+
+- In PostgreSQL, the condition must use `=`. With `<`, it gives the error `FULL JOIN is only supported with merge-joinable or hash-joinable join conditions`.
+- MySQL does not have `full join`. Do a `left join`, and add with `union all` what exists only on the right.
 
 ## Trade-offs
 
-- **A full outer join (or its union-based equivalent) can only be as correct
-  as the join condition itself.** A loose or incorrect `ON` condition still
-  produces wrong pairings on both sides simultaneously — protecting against
-  missing rows doesn't protect against a join key that's wrong to begin with.
-- **The union-based fallback costs a sort/dedup pass that a native
-  `FULL OUTER JOIN` doesn't necessarily need.** `UNION` (not `UNION ALL`) has
-  to compare every row from both halves to remove duplicates; on large
-  tables, this is real overhead a database's native full-outer-join
-  implementation can often avoid by tracking matched/unmatched rows directly
-  during a single pass instead.
-- **MySQL still has no native `FULL OUTER JOIN` — this isn't dated advice
-  from 2020, it's still the current state.** Confirmed against MySQL's
-  current reference documentation: the `JOIN` clause page lists inner and
-  left/right outer joins, with no `FULL [OUTER] JOIN` keyword. The book's
-  union-of-two-outer-joins workaround for MySQL remains the only option
-  there, not a historical artifact later superseded by a native keyword.
-- **Book vs. today (a simplification the book itself leaves on the table,
-  not something that changed since): Oracle's `(+)` syntax needing the same
-  union workaround as MySQL is a real limitation of `(+)`, but Oracle has
-  supported the plain ANSI `FULL OUTER JOIN` keyword directly since Oracle
-  9i (2001) — a fact the book's own text acknowledges ("Oracle users can
-  still use either of the preceding solutions") without stating why anyone
-  would prefer `(+)` here at all.** Since `(+)` offers no advantage over
-  ANSI syntax for this specific case — and actively needs a two-query union
-  where `FULL OUTER JOIN` needs one — there's little reason for an Oracle
-  query to ever use the `(+)`-based version of this particular recipe;
-  Oracle's own SQL language reference documents `FULL OUTER JOIN` as
-  standard ANSI join syntax, available identically to DB2/PostgreSQL/SQL
-  Server.
+- **The key must be unique on both sides.** With a repeated `ref`, the rows multiply.
+- **For more than two lists,** `union all` with a column of origin and a `group by` is simpler.
+- **If you only want to know if the tables are equal,** see `sql-comparing-two-tables-for-equality`.
 
 ## Documentation Links
 
