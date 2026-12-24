@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-14
+version: 1.1
+updatedAt: 2026-12-24
 title: Convenções de Nomenclatura em Java
 summary: As regras tipográficas do Java (capitalização de pacotes, classes, métodos, campos e parâmetros de tipo) e as regras gramaticais (frases nominais para classes, frases verbais para métodos de ação, is/has para booleanos) que mantêm o código legível e previsível.
 ---
@@ -69,6 +69,8 @@ if (car.speed() > 2 * SPEED_LIMIT)
 ```
 
 A forma prefixada com `get` é obrigatória se a classe que contém o método for um Bean, e é aconselhável se você estiver considerando transformar a classe em um Bean futuramente. Também há um forte precedente para a forma `get` quando a classe contém um método para definir o mesmo atributo — nesse caso, os dois métodos devem ser nomeados `getAttribute` e `setAttribute`.
+
+**Dois detalhes que mudam o comportamento, e não só o estilo.** A regra de JavaBeans aceita `is` só para o `boolean` primitivo. Com `Boolean isPaid()`, o `Introspector` não encontrou a propriedade: use `getPaid()`. E os acessores de um `record` não têm prefixo (`name()`, e não `getName()`), então o `Introspector` não encontra nenhuma propriedade nele. Bibliotecas que só conhecem JavaBeans não enxergam os dados de um record.
 
 Alguns nomes de método merecem menção especial:
 

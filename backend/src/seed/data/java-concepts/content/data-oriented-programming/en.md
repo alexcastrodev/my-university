@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -24,7 +24,9 @@ sealed interface Transaction permits Order, Refund {}
 record Order(String product, int quantity, double price) implements Transaction {}
 record Refund(String reason, double amount) implements Transaction {}
 
-record Customer(String name, String address, List<Transaction> history) {}
+record Customer(String name, String address, List<Transaction> history) {
+    Customer { history = List.copyOf(history); }   // without the copy, others can still change the list
+}
 ```
 
 Nothing here does anything. `Order` and `Refund` are pure data — no business method lives on either. The behavior lives elsewhere, as a function of the data:
@@ -34,8 +36,8 @@ double balanceFor(Customer c) {
     double balance = 0;
     for (Transaction tx : c.history()) {
         balance += switch (tx) {
-            case Order(var product, var qty, var price) -> qty * price;
-            case Refund(var reason, var amount)          -> -amount;
+            case Order(_, var qty, var price) -> qty * price;   // _ = not used (Java 22)
+            case Refund(_, var amount)        -> -amount;
         };
     }
     return balance;
@@ -61,7 +63,7 @@ A record with an unconstrained `String` field for "type" is exactly the shape DO
 record Order(String product, int quantity, double price) implements Transaction {
     Order {                                    // compact constructor
         if (quantity <= 0) throw new IllegalArgumentException("quantity must be positive");
-        if (price < 0)     throw new IllegalArgumentException("price cannot be negative");
+        if (!(price >= 0)) throw new IllegalArgumentException("invalid price");   // also refuses NaN
     }
 }
 ```
@@ -75,9 +77,9 @@ Before sealed types + record patterns (Java 21), the same idea existed but neede
 ## Trade-offs
 
 - **DOP is a fit for closed, data-shaped problems — not a general OOP replacement.** Code with genuine encapsulated invariants that must be maintained across many mutating operations over an object's lifetime (a connection pool, a cache with eviction policy) is still better served by classes that hide their state and expose behavior — DOP is specifically for the "here's a fixed set of data shapes, process them" problem.
-- **Exhaustiveness is only a guarantee while the hierarchy stays `sealed` and in one module/package boundary you control.** It buys you nothing for data shapes that come from a source you don't own (an external API, a plugin system) — those still need a runtime "unknown case" fallback, not a compile-time one.
+- **The compiler only warns the code it compiles.** A new type in the `sealed` breaks every `switch` that is recompiled. If a JAR with the old `switch` keeps running against the new version of the types, it throws `MatchException`. For data that comes from outside, such as JSON, keep an "unknown" case.
 - **Splitting data from operations can scatter logic that reads better together.** A `Refund` with a validation-heavy interpretation that's genuinely core to what a `Refund` *is* (as opposed to what one particular consumer does with it) may read more clearly as a compact-constructor invariant on the record than as external code — DOP doesn't argue against methods that belong to the data's own definition, only against methods that encode a specific caller's business process.
-- **The principle framing itself is still moving.** Goetz's own team revised the four principles once already (2022 → 2024's "v1.1"), which is worth knowing before treating any specific numbered list as the final, canonical statement of the idea rather than the current best articulation of it.
+- **The list of principles is not final.** Brian Goetz wrote the first one in 2022. In 2024 Nicolai Parlog, also from the Java team at Oracle, published version 1.1. Read them as good advice, and not as a standard.
 - **Records + sealed types + pattern matching are the prerequisites, not DOP itself** — a codebase that already uses all three individually hasn't automatically "done DOP"; the discipline is choosing to keep the data and the logic separate on purpose, which pattern matching over records enables but doesn't enforce.
 
 ## Documentation Links

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 title: Varredura do Classpath via Reflection
 summary: "Como um component scan funciona de fato por baixo dos panos: uma varredura recursiva de diretórios sobre arquivos .class compilados, Class.forName + isAnnotationPresent para achar classes marcadas por anotação, e por que frameworks de verdade leem metadados de bytecode via ASM em vez de carregar toda classe candidata."
 ---
@@ -54,17 +54,24 @@ Três passos por arquivo: descer para subdiretórios (DFS, então estruturas de 
 
 ### Por que `Class.forName()` é a parte cara
 
-`Class.forName(className)` não apenas lê metadados — ela **carrega e inicializa** a classe: executando inicializadores estáticos, resolvendo as próprias dependências da classe e registrando-a com o class loader da JVM. Para uma checagem de anotação marcadora que pode rejeitar 95% das classes escaneadas, isso significa pagar o custo total de carregamento de classe para classes que acabam não sendo controllers/services de forma alguma — incluindo quaisquer efeitos colaterais que esses inicializadores estáticos tenham, independentemente de a classe acabar sendo usada ou não.
+`Class.forName(className)` **carrega e inicializa** a classe: ele roda os blocos `static` de toda classe encontrada, inclusive das que não são controllers. Uma delas pode abrir uma conexão, ou falhar. E a falha é um `ExceptionInInitializerError`, que o `catch (Exception e)` acima não captura: uma única classe ruim derruba a varredura inteira.
+
+A melhoria mais simples é `Class.forName(className, false, loader)`. Com `false`, a classe é carregada mas seus blocos `static` não rodam. No meu teste eles só rodaram quando a classe foi usada de verdade.
 
 ### A alternativa moderna: ler bytecode sem carregar a classe
 
 ```java
-// Conceptually, what ASM-based scanning does instead:
-ClassReader reader = new ClassReader(classBytes);   // parse .class bytes directly
-reader.accept(new AnnotationVisitor() { ... }, 0);   // visit annotations without loading the class
+static boolean hasAnnotation(Path file, String descriptor) throws IOException {
+    ClassModel model = ClassFile.of().parse(Files.readAllBytes(file));
+    return model.findAttribute(Attributes.runtimeVisibleAnnotations())
+            .map(a -> a.annotations().stream()
+                    .anyMatch(x -> x.className().equalsString(descriptor)))
+            .orElse(false);
+}
+// hasAnnotation(file, "Lapp/SimpleController;")
 ```
 
-O `ClassPathScanningCandidateComponentProvider` do Spring (a maquinaria por trás do `@ComponentScan`) lê metadados de classe via ASM — uma biblioteca de manipulação de bytecode — em vez de chamar `Class.forName()` em cada candidata. Isso significa que o Spring consegue checar `@Component`/`@Service`/`@Repository`/`@Controller` fazendo o parse da tabela de anotações do bytecode compilado diretamente, sem nunca carregar (e, portanto, sem disparar inicializadores estáticos ou efeitos colaterais de classloading para) classes que não deem match. Só classes que passam na checagem de metadados são de fato carregadas na JVM. Bibliotecas de terceiros como ClassGraph ou Reflections adotam a mesma abordagem de base — ler metadados primeiro, carregar de forma preguiçosa — pelo mesmo motivo.
+Este código usa a Class-File API, final desde o Java 24. Ele leu a anotação sem rodar nenhum bloco `static`. O Spring faz o mesmo no `@ComponentScan`: lê os bytes e só carrega as classes escolhidas. Até a versão 6 ele usava a biblioteca ASM. O Spring 7, no Java 24 ou mais novo, usa a Class-File API. Se você precisa disso no seu projeto, bibliotecas como ClassGraph e Jandex já tratam JARs e módulos.
 
 ## Trade-offs
 

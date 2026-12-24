@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 title: "JShell: o REPL do Java"
 summary: "Como o JShell permite avaliar expressões, declarar variáveis/métodos/classes, e obter feedback imediato sem um wrapper completo de classe/método main — a convenção de variável de resultado, referências antecipadas, os /commands essenciais, e como ele difere do lançamento de código-fonte em arquivo único."
 ---
@@ -108,7 +108,7 @@ O JShell inicia com um conjunto padrão de pacotes comuns já importados, então
 jshell> FileInputStream fin = new FileInputStream("myfile.txt");
 ```
 
-`FileInputStream` resolve sem `import java.io.*;` porque o script de inicialização padrão pré-importa `java.io`, `java.math`, `java.net`, `java.nio.file`, `java.util`, `java.util.concurrent`, `java.util.function`, `java.util.prefs`, `java.util.regex`, e `java.util.stream`. Qualquer coisa fora dessa lista ainda precisa de um `import` explícito, e `/imports` lista o que está ativo no momento.
+`FileInputStream` funciona sem `import` porque o JShell já começa com alguns. No Java 25 é um só, `import module java.base`, que cobre `java.util`, `java.io`, `java.time`, `java.util.concurrent` e tudo mais desse módulo. No Java 21 era uma lista de dez pacotes. O que está em outro módulo, como `java.sql` ou `java.util.prefs`, ainda precisa de `import`. Digite `/imports` para ver o que está ativo.
 
 ### Os comandos `/`
 
@@ -140,10 +140,15 @@ jshell> /list
 
 - **Feedback rápido vs. nenhuma persistência por padrão** — nada sobrevive além do `/exit` a menos que seja explicitamente salvo com `/save`, então o JShell é melhor para exploração descartável, não para construir algo que precise durar além da sessão.
 - **Conveniência esconde a estrutura** — a classe e o método sintéticos que fazem statements soltos funcionarem são invisíveis, o que é ótimo para velocidade mas pode obscurecer *por que* um `return` de nível superior ou um método avulso são legais aqui mas não compilariam assim em um `.java` real.
-- **Auto-import e tratamento automático de exceção reduzem atrito, mas também reduzem fidelidade** — o JShell trata silenciosamente exceções checadas em snippets e pré-importa vários pacotes, então código que "simplesmente funciona" interativamente pode precisar de statements `try`/`catch` e `import` explícitos uma vez copiado para um arquivo-fonte real:
+- **O que funciona no prompt pode não compilar em um arquivo.** Uma linha solta que lança uma exceção checada é aceita, e a exceção aparece se acontecer. Mas dentro de um método o JShell exige o `throws` ou o `try`, igual ao `javac`:
 
 ```
-jshell> FileInputStream fin = new FileInputStream("myfile.txt"); // no try/catch, no import needed here
+jshell> FileInputStream fin = new FileInputStream("myfile.txt");
+|  Exception java.io.FileNotFoundException: myfile.txt (No such file or directory)
+
+jshell> void read() { new FileInputStream("myfile.txt"); }
+|  Error:
+|  unreported exception java.io.FileNotFoundException; must be caught or declared to be thrown
 ```
 
 ## Lab

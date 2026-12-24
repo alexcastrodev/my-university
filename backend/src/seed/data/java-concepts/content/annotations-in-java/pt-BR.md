@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 title: Annotations: Retention, Meta-Annotations e Reflection
 summary: Como @Retention/RetentionPolicy controlam se uma annotation sobrevive além do código-fonte, as meta-annotations @Target/@Inherited/@Repeatable, a leitura de annotations em tempo de execução via AnnotatedElement, e as annotations embutidas @Deprecated/@SafeVarargs/@FunctionalInterface/@Documented.
 ---
@@ -79,6 +79,8 @@ Meta-annotations — annotations que anotam outras declarações de annotation �
 Sem um `@Target` explícito, a annotation é válida em qualquer **declaração** — classes, métodos, campos, parâmetros, até outras declarações de annotation — mas não em contextos de type-use (por exemplo, `List<@MyAnno String>`), o que raramente é o que se quer, então é boa prática sempre especificar um.
 
 `@Inherited` afeta apenas annotations colocadas em declarações de classe: se uma subclasse não carrega a annotation por si mesma, uma busca sobe até a superclasse e retorna sua annotation marcada com `@Inherited` em vez de `null`.
+
+Três casos em que `@Inherited` não faz nada: uma anotação em uma interface não passa para a classe que a implementa, uma em um método não passa para o método sobrescrito, e uma em um campo também não é herdada. O Spring procura nesses lugares por conta própria, com `AnnotatedElementUtils`, e por isso um `@Transactional` em uma interface pode funcionar lá e não com reflection pura.
 
 ```java
 @Inherited
@@ -171,7 +173,14 @@ for (MyAnno2 a : m.getAnnotationsByType(MyAnno2.class)) {
 }
 ```
 
-`getAnnotation(MyRepeatedAnnos.class)` também funciona e retorna o contêiner segurando ambas, mas `getAnnotationsByType(MyAnno2.class)` lê através do contêiner automaticamente e devolve a annotation repetível diretamente.
+**Leia sempre uma anotação repetível com `getAnnotationsByType`.** O resultado dos outros métodos muda com a quantidade:
+
+| No método | `isAnnotationPresent(MyAnno2.class)` | `getAnnotation(MyRepeatedAnnos.class)` | `getAnnotationsByType(MyAnno2.class)` |
+|---|---|---|---|
+| uma `@MyAnno2` | `true` | `null` | 1 |
+| duas `@MyAnno2` | **`false`** | o contêiner | 2 |
+
+Um código que testa `isAnnotationPresent` funciona até o dia em que alguém coloca a segunda anotação.
 
 ### Annotations embutidas: `@Deprecated`, `@SafeVarargs`, `@FunctionalInterface`, `@Documented`
 

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -106,7 +106,7 @@ JShell starts with a default set of common packages already imported, so code th
 jshell> FileInputStream fin = new FileInputStream("myfile.txt");
 ```
 
-`FileInputStream` resolves without `import java.io.*;` because the default startup script pre-imports `java.io`, `java.math`, `java.net`, `java.nio.file`, `java.util`, `java.util.concurrent`, `java.util.function`, `java.util.prefs`, `java.util.regex`, and `java.util.stream`. Anything outside that list still needs an explicit `import`, and `/imports` lists whatever is currently active.
+`FileInputStream` works without an `import` because JShell already starts with some. On Java 25 there is a single one, `import module java.base`, which covers `java.util`, `java.io`, `java.time`, `java.util.concurrent` and everything else in that module. On Java 21 it was a list of ten packages. What is in another module, such as `java.sql` or `java.util.prefs`, still needs an `import`. Type `/imports` to see what is active.
 
 ### The `/` commands
 
@@ -138,10 +138,15 @@ jshell> /list
 
 - **Fast feedback vs. no persistence by default** — nothing survives past `/exit` unless it's explicitly saved with `/save`, so JShell is best for throwaway exploration, not for building anything meant to last beyond the session.
 - **Convenience hides the framework** — the synthetic class and method that make bare statements work are invisible, which is great for speed but can obscure *why* a top-level `return` or a stand-alone method is legal here but wouldn't compile as-is in a real `.java` file.
-- **Auto-import and automatic exception handling lower friction, but also lower fidelity** — JShell silently handles checked exceptions in snippets and pre-imports several packages, so code that "just works" interactively may need explicit `try`/`catch` and `import` statements once copied into a real source file:
+- **What works at the prompt may not compile in a file.** A loose line that throws a checked exception is accepted, and the exception appears if it happens. But inside a method JShell demands the `throws` or the `try`, just like `javac`:
 
 ```
-jshell> FileInputStream fin = new FileInputStream("myfile.txt"); // no try/catch, no import needed here
+jshell> FileInputStream fin = new FileInputStream("myfile.txt");
+|  Exception java.io.FileNotFoundException: myfile.txt (No such file or directory)
+
+jshell> void read() { new FileInputStream("myfile.txt"); }
+|  Error:
+|  unreported exception java.io.FileNotFoundException; must be caught or declared to be thrown
 ```
 
 ## Lab

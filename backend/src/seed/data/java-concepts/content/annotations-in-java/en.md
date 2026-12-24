@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -77,6 +77,8 @@ Meta-annotations — annotations that annotate other annotation declarations —
 Without an explicit `@Target`, the annotation is legal on any **declaration** — classes, methods, fields, parameters, even other annotation declarations — but not on type-use contexts (e.g. `List<@MyAnno String>`), which is rarely what you want, so it's good practice to always specify one.
 
 `@Inherited` only affects annotations placed on class declarations: if a subclass doesn't carry the annotation itself, a lookup walks up to the superclass and returns its `@Inherited`-marked annotation instead of `null`.
+
+Three cases where `@Inherited` does nothing: an annotation on an interface is not passed to the class that implements it, one on a method is not passed to the overridden method, and one on a field is not inherited either. Spring looks in these places by itself, with `AnnotatedElementUtils`, and that is why `@Transactional` on an interface can work there and not with plain reflection.
 
 ```java
 @Inherited
@@ -169,7 +171,14 @@ for (MyAnno2 a : m.getAnnotationsByType(MyAnno2.class)) {
 }
 ```
 
-`getAnnotation(MyRepeatedAnnos.class)` also works and returns the container holding both, but `getAnnotationsByType(MyAnno2.class)` reads through the container automatically and hands back the repeatable annotation directly.
+**Always read a repeatable annotation with `getAnnotationsByType`.** The result of the other methods changes with the quantity:
+
+| On the method | `isAnnotationPresent(MyAnno2.class)` | `getAnnotation(MyRepeatedAnnos.class)` | `getAnnotationsByType(MyAnno2.class)` |
+|---|---|---|---|
+| one `@MyAnno2` | `true` | `null` | 1 |
+| two `@MyAnno2` | **`false`** | the container | 2 |
+
+Code that tests `isAnnotationPresent` works until the day someone adds the second annotation.
 
 ### Built-in annotations: `@Deprecated`, `@SafeVarargs`, `@FunctionalInterface`, `@Documented`
 
