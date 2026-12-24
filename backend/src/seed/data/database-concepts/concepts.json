@@ -4902,7 +4902,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Redis Strings, Lists, and Hashes are three distinct structures, not variations on key-value: Strings hold bytes/integers/floats with atomic SET/GET/INCR and a 512 MB cap; Lists are true linked lists giving O(1) push/pop at either end via LPUSH/RPUSH/LPOP/RPOP/LRANGE (O(N) for anything else) and power queues via BRPOP/RPOPLPUSH; Hashes map String fields to String values via HSET/HGET/HGETALL/HINCRBY, collapsing related fields (an Instagram case study cut 21 GB to roughly 5 GB moving from per-field String keys to Hashes) — and since Redis 7.0 the compact internal encoding both books call ziplist is renamed listpack.",
+    "summary": "Strings, hashes and lists in Redis: when to use each one, and why INCR counts right where GET and SET lose increments.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -4976,7 +4976,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Sets, Sorted Sets, Bitmaps, and HyperLogLog are four distinct data structures, not just more commands: Sets give O(1) unique membership with real set algebra (SINTER/SUNION/SDIFF); Sorted Sets keep a skip-list ordering by score that doubles as both a ranked leaderboard and a range index; Bitmaps repurpose a String as one bit per integer ID for compact boolean analytics; and HyperLogLog trades exactness for a fixed ~12 KB cardinality estimate regardless of scale.",
+    "summary": "Sets, sorted sets, bitmaps and HyperLogLog: counting 1 million visitors in 32 MB or in 14 kB, and rankings in microseconds.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -5056,7 +5056,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Redis Streams (5.0, 2018) are a persisted, append-only log with time-ordered entry IDs, read via XADD/XRANGE/XREAD — but the real payoff is consumer groups (XGROUP, XREADGROUP, XACK, XPENDING, XCLAIM/XAUTOCLAIM), which give multiple cooperating consumers per-message acknowledgment and crash recovery via a Pending Entries List, an at-least-once guarantee neither Pub/Sub's fire-and-forget fan-out nor a plain List-based queue provides natively.",
+    "summary": "Queues with Redis Streams: groups, confirmation, the recovery of a dead consumer, and the limit that prevents endless growth.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -5130,7 +5130,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "MULTI/EXEC gives Redis a serialized, uninterrupted run of a queued command sequence, not a SQL-style rollback-on-error transaction — a command that fails during EXEC (e.g. LPOP against a string) does not abort the ones after it, so the app, not Redis, has to decide up front (via DISCARD) whether to run at all; WATCH layers optimistic-locking check-and-set on top, aborting EXEC if a watched key changed since the watch, while pipelines solve an entirely different problem — batching commands to cut network round trips, with no atomicity guarantee of their own — and the two are orthogonal: a pipeline can run without MULTI/EXEC, and MULTI/EXEC is itself always sent as a pipeline under the hood.",
+    "summary": "Why MULTI does not undo anything, how much a pipeline accelerates, and what to use to read, decide and write with safety.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -5189,7 +5189,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Redis Pub/Sub is a live broadcast built on SUBSCRIBE/PUBLISH/PSUBSCRIBE with no storage layer underneath: a message published to a channel with zero subscribers is lost forever, at-most-once, with no queue, no persistence, and no replay for a reconnecting client, and a subscribed connection is dedicated to receiving pushed messages until every channel and pattern is unsubscribed (RESP2) or RESP3 lifts that restriction; Redis 7.0's Sharded Pub/Sub (SSUBSCRIBE/SPUBLISH) scales the broadcast itself across a cluster by hashing shard channels to the same 16384 hash slots as keys, without changing any of those delivery guarantees.",
+    "summary": "Pub/Sub only delivers to whoever is listening at that instant: what is lost, the good uses, and when to change to a stream.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -5258,7 +5258,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Redis in Action's memory-reduction chapter covers three techniques: short-structure encodings (ziplist/intset, whose Redis 7.0 rename to listpack is covered in the Core Data Types concept), sharding one logical HASH or SET across many keyed shards, and packing fixed-width records into Strings with GETRANGE/SETRANGE/GETBIT/SETBIT — the sharded-HASH pattern is still official Redis guidance today, while the sharded-SET-for-unique-counting use case has been substantially superseded by HyperLogLog's fixed ~12KB approximate count.",
+    "summary": "How the compact format of Redis works, where it ends, and a technique that reduced the memory from 59 to 14 MB.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -5444,7 +5444,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Redis's WATCH/MULTI/EXEC optimistic locking degrades badly under contention, so Redis in Action walks through building an explicit distributed lock from SETNX — first without a timeout (unsafe: a crashed holder never releases it), then with one via EXPIRE (the book's own manual SETNX-then-EXPIRE workaround is what modern SET key value NX EX makes unnecessary) — and then generalizes that lock into a counting semaphore backed by a ZSET, whose naive clock-trusting version is unfair (a slow client can steal a slot) until a monotonic counter and, ultimately, a reused lock close the remaining race condition; the production-grade descendant of the whole chapter is Redis's own Redlock algorithm, whose safety guarantees remain genuinely disputed between Martin Kleppmann and Redis's creator.",
+    "summary": "A correct lock in Redis, the error that deletes the lock of another, and what to do when two together cost money.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -5504,7 +5504,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Redis offers two independent, combinable persistence mechanisms: RDB forks a child process to write a compact point-in-time binary snapshot (fast restarts and backups, but a hard floor on data loss between saves), and AOF appends every write command to a log replayed on restart (near-zero loss under appendfsync everysec, at the cost of disk I/O, disk space, and slower recovery on large datasets) — Redis Essentials's own comparison and both books converge on running them together for workloads that need full durability, and since Redis 7.0 the single-file AOF both books describe has been replaced by Multi Part AOF (base + incremental files plus a manifest, in a dedicated directory).",
+    "summary": "What Redis loses when the process dies in each configuration, with RDB and AOF tested, and which one to turn on.",
     "publishedAt": "2026-08-20",
     "references": [
       {
