@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-02
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -54,7 +54,7 @@ record Employee(String name, int idNum) {
 }
 ```
 
-Any additional constructor must call the canonical constructor (directly or transitively) via `this(...)` as its first statement — it can't assign the fields itself. This guarantees every object of the record type goes through the same validation/normalization logic, no matter which constructor created it.
+Any additional constructor must call the canonical constructor, directly or through another one, with `this(...)`. It cannot assign the fields itself, so every object goes through the same validation. Since Java 25, other statements may come before `this(...)`, such as a check of the arguments. In earlier versions, it had to be the first statement (see `flexible-constructor-bodies`).
 
 ### Sealed types: closing the set of subtypes
 
@@ -68,6 +68,8 @@ record Triangle(double base, double height) implements Shape {}
 
 Every class named in a `permits` clause must directly extend/implement the sealed type, and every one of them must itself be declared `final`, `sealed`, or `non-sealed` — there's no fourth, unrestricted option. `non-sealed` is the deliberate escape hatch: it reopens exactly that one branch of the hierarchy to arbitrary subclassing while every other branch stays closed. If every permitted subtype lives in the same file as the sealed type (and has default/package access), the `permits` clause can be omitted — the compiler infers it from what's declared alongside it.
 
+There is also a rule about the place. In a project without modules, all of them must be in the **same package**: otherwise, the error is "class S in unnamed module cannot extend a sealed class in a different package". In a named module, being in the same module is enough.
+
 ### Sealed interface + record implementations: the idiomatic pairing
 
 Combining the two gives you a hierarchy that is both closed (nothing outside `permits` can appear) and exhaustively destructurable — a `switch` over a sealed type's permitted subtypes can be exhaustive without a `default` branch, because the compiler can prove every case is covered. How to actually match and destructure that hierarchy with `switch`/`instanceof` patterns is its own concept — see `pattern-matching` — this one is about the modeling side: designing the closed shape those patterns then consume.
@@ -78,7 +80,12 @@ Combining the two gives you a hierarchy that is both closed (nothing outside `pe
   ```java
   record Team(String name, List<String> members) {}
   var t = new Team("Blue", new ArrayList<>(List.of("Ana")));
-  t.members().add("Bo");   // compiles fine — the List itself is still mutable
+  t.members().add("Bo");   // works: the list is still mutable
+
+  // the fix: copy it in the compact constructor
+  record Team(String name, List<String> members) {
+      Team { members = List.copyOf(members); }   // now add() throws UnsupportedOperationException
+  }
   ```
 - **A record can never `extend` a class — sealed *classes* (not sealed interfaces implemented by records) are the tool when you need real inheritance and a closed hierarchy at the same time.**
   ```java
@@ -95,7 +102,7 @@ Combining the two gives you a hierarchy that is both closed (nothing outside `pe
       };
   }
   ```
-- **Record patterns (JDK 21) and unnamed patterns (JDK 21, JEP 456) make destructuring records inside a `switch` noticeably terser than when records first shipped in JDK 16** — e.g., matching `Point(var x, _)` to bind only `x` and discard `y` with `_`. That refinement lives in the mechanics of pattern matching itself, not in what a record or a sealed type *is*, so it's covered in depth by the `pattern-matching` concept rather than here.
+- **Taking a record apart in a `switch` came later.** Records are from Java 16, record patterns from Java 21, and `_` for what you do not need, as in `Point(var x, _)`, from Java 22 (JEP 456). The details are in `pattern-matching`.
 
 ## Lab
 

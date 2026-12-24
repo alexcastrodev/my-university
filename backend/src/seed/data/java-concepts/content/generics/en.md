@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-02
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -104,7 +104,7 @@ A class implementing a generic interface must itself be generic (or bind the int
 
 ### Erasure
 
-At compile time, all generic type information is *erased*: every type parameter is replaced by its bound (`Object` if unbounded), and the compiler inserts the casts needed to make the code behave as if a type-specific version existed. At runtime there is exactly one class file for `Gen`, not one per type argument — `Gen<Integer>` and `Gen<String>` are the same `.class`.
+The code that runs does not know the type arguments. Each type parameter is replaced by its bound (`Object` if there is none), and the compiler inserts the necessary casts. There is a single class file for `Gen`: `Gen<Integer>` and `Gen<String>` are the same class at runtime.
 
 ```java
 class Gen2 extends Gen<String> {
@@ -117,6 +117,19 @@ The compiler resolves the mismatch by generating a synthetic *bridge method* (`O
 
 Erasure is also why two overloads that only differ by two different type parameters can be ambiguous (both erase to `Object`), why you can't `new T[10]` (the compiler doesn't know what array type to allocate), and why a generic class can't extend `Throwable` (there's no such thing as a type-specific exception class at the bytecode level).
 
+**An object forgets its type arguments, but a declaration does not.** The types written in fields, methods and superclasses stay in the class file, and reflection can read them:
+
+```java
+Object a = new ArrayList<String>(), b = new ArrayList<Integer>();
+a.getClass() == b.getClass();                    // true: the object does not know
+
+Map<String, Integer> stock;                      // a field of the class Shop
+Shop.class.getDeclaredField("stock").getGenericType();
+// java.util.Map<java.lang.String, java.lang.Integer>
+```
+
+That is why Jackson asks for `new TypeReference<List<User>>() {}`, with the braces at the end: it creates a subclass, and the type is recorded in its superclass.
+
 ## Trade-offs
 
 - **Bounded types trade flexibility for compiler guarantees.** `Stats<T extends Number>` can no longer be instantiated with a non-numeric type — that's the point, not a limitation.
@@ -126,8 +139,9 @@ Erasure is also why two overloads that only differ by two different type paramet
   ```
 - **Raw types (a generic class used with no type argument at all) exist only for legacy interop and silently drop type safety** — the compiler still emits *unchecked* warnings, but a bad assignment now fails at runtime instead of compile time.
   ```java
-  Gen raw = new Gen(Double.valueOf(98.6));
-  int i = (Integer) raw.getOb();   // compiles, throws ClassCastException at runtime
+  List<String> names = new ArrayList<>();
+  ((List) names).add(42);     // only a warning
+  String s = names.get(0);    // ClassCastException, far from the mistake
   ```
 - **A generic array of a specific type argument can't be created** — only a wildcarded one — because the JVM needs a concrete component type for `new`, and erasure has already thrown that information away by the time the array would be allocated.
   ```java

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-02
+version: 1.1
+updatedAt: 2026-12-24
 title: "Generics: Tipos Limitados, Wildcards e Erasure"
 summary: Como tipos parametrizados movem casts e verificações de incompatibilidade de tipo do runtime para o tempo de compilação, o que tipos limitados e wildcards PECS (extends/super) realmente restringem, e por que erasure significa que só existe, de fato, um arquivo de classe por tipo genérico em tempo de execução.
 ---
@@ -106,7 +106,7 @@ Uma classe que implementa uma interface genérica precisa, ela mesma, ser genér
 
 ### Erasure
 
-Em tempo de compilação, toda informação de tipo genérico é *apagada* (erasure): cada parâmetro de tipo é substituído por seu limite (`Object` se não limitado), e o compilador insere os casts necessários para que o código se comporte como se existisse uma versão específica do tipo. Em tempo de execução existe exatamente um arquivo de classe para `Gen`, não um por argumento de tipo — `Gen<Integer>` e `Gen<String>` são o mesmo `.class`.
+O código que roda não conhece os argumentos de tipo. Cada parâmetro de tipo é trocado pelo seu limite (`Object` se não houver), e o compilador insere os casts necessários. Há um único arquivo de classe para `Gen`: `Gen<Integer>` e `Gen<String>` são a mesma classe em tempo de execução.
 
 ```java
 class Gen2 extends Gen<String> {
@@ -119,6 +119,19 @@ O compilador resolve a incompatibilidade gerando um *bridge method* sintético (
 
 Erasure também é o motivo pelo qual duas sobrecargas que diferem só por dois parâmetros de tipo distintos podem ser ambíguas (ambas viram `Object` após o erasure), pelo qual não é possível fazer `new T[10]` (o compilador não sabe que tipo de array alocar), e pelo qual uma classe genérica não pode estender `Throwable` (não existe uma classe de exceção específica por tipo no nível do bytecode).
 
+**Um objeto esquece os argumentos de tipo, mas uma declaração não.** Os tipos escritos em campos, métodos e superclasses ficam no arquivo de classe, e a reflection consegue lê-los:
+
+```java
+Object a = new ArrayList<String>(), b = new ArrayList<Integer>();
+a.getClass() == b.getClass();                    // true: o objeto não sabe
+
+Map<String, Integer> stock;                      // um campo da classe Shop
+Shop.class.getDeclaredField("stock").getGenericType();
+// java.util.Map<java.lang.String, java.lang.Integer>
+```
+
+É por isso que o Jackson pede `new TypeReference<List<User>>() {}`, com as chaves no fim: isso cria uma subclasse, e o tipo fica registrado na superclasse dela.
+
 ## Trade-offs
 
 - **Tipos limitados trocam flexibilidade por garantias do compilador.** `Stats<T extends Number>` não pode mais ser instanciada com um tipo não numérico — esse é o objetivo, não uma limitação.
@@ -128,8 +141,9 @@ Erasure também é o motivo pelo qual duas sobrecargas que diferem só por dois 
   ```
 - **Tipos raw (uma classe genérica usada sem nenhum argumento de tipo) existem só para interoperabilidade legada e descartam silenciosamente a segurança de tipos** — o compilador ainda emite avisos *unchecked*, mas uma atribuição inválida agora falha em runtime em vez de em tempo de compilação.
   ```java
-  Gen raw = new Gen(Double.valueOf(98.6));
-  int i = (Integer) raw.getOb();   // compiles, throws ClassCastException at runtime
+  List<String> names = new ArrayList<>();
+  ((List) names).add(42);     // só um aviso
+  String s = names.get(0);    // ClassCastException, longe do erro
   ```
 - **Um array genérico de um argumento de tipo específico não pode ser criado** — só um com wildcard — porque a JVM precisa de um tipo de componente concreto para o `new`, e o erasure já descartou essa informação no momento em que o array seria alocado.
   ```java

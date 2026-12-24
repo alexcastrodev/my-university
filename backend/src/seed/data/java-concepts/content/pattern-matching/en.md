@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-26
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -28,9 +28,9 @@ if (s instanceof Rectangle r) {
 
 `Rectangle r` here is a **type pattern**: a type plus a single pattern variable. If `s` is a `Rectangle`, the test succeeds and `r` is initialized with `s`, already cast — no separate `(Rectangle) s` needed. If it fails, `r` is simply not in scope.
 
-### Type patterns and generics: still only reifiable types
+### Type patterns and generics: only what the compiler can prove
 
-Binding a pattern variable does not relax `instanceof`'s long-standing restriction on generic types: the reference type in a pattern must still be **reifiable** — fully known at runtime — so a parameterized type like `List<String>` is illegal whether or not it binds a variable:
+The type arguments do not exist at runtime, so `instanceof` can only check that the object is a `List`, not a `List` of `String`. Starting from an `Object`, the compiler refuses, with or without a variable:
 
 ```java
 static void plain(Object obj) {
@@ -42,7 +42,17 @@ static void withPattern(Object obj) {
 }
 ```
 
-Both fail with the identical compiler error, `Object cannot be safely cast to List<String>` — pattern matching's cast-and-bind convenience doesn't come with a special exemption from erasure. The only generic forms `instanceof` accepts are the unbounded wildcard and the raw type, both of which are reifiable:
+Both fail with `Object cannot be safely cast to List<String>`. But since Java 16 the parameterized type **is accepted** when the declared type already guarantees the elements:
+
+```java
+void read(Collection<String> names) {
+    if (names instanceof List<String> list) {   // compiles: the elements were already String
+        System.out.println(list.get(0));
+    }
+}
+```
+
+Starting from an `Object`, use the unbounded wildcard, or the raw type:
 
 ```java
 if (obj instanceof List<?> list) {   // legal: unbounded wildcard is reifiable
@@ -106,11 +116,11 @@ switch (obj) {
 }
 ```
 
-Guards do not participate in dominance checking the way plain patterns do, so the compiler lets a guarded pattern sit before a constant label that it could also match.
+A pattern with a guard can come before a constant that it also matches, and the compiler does not complain. In `case Integer i when i > 0 -> ...` followed by `case 1 -> ...`, the value 1 goes into the first one. Put the constants first.
 
 ### Handling null explicitly
 
-`switch` used to throw `NullPointerException` on a `null` selector. A pattern `switch` can instead match `null` directly:
+A `switch` still throws `NullPointerException` when the value is `null`, **even if it has a `default`**. To handle it, write the case:
 
 ```java
 switch (obj) {
@@ -124,7 +134,7 @@ switch (obj) {
 
 ### Exhaustiveness with sealed types
 
-Without `sealed`, the compiler can't know every possible subtype, so a pattern `switch` expression without `default` fails to compile:
+Without `sealed`, the compiler cannot know every subtype. A `switch` with patterns that does not cover everything does not compile, and this is true for the expression **and for the statement**:
 
 ```java
 interface Shape {}
@@ -165,6 +175,8 @@ record Triangle(double base, double height) implements Shape {}
 
 If `Shape` and `Triangle` are recompiled but the class containing `area(Shape s)` is not, that `.class` file still thinks `Circle`/`Rectangle` are exhaustive. Calling `area(new Triangle(3, 4))` against the stale bytecode compiles fine at the time but throws `MatchException` at runtime — recompiling `area` too turns it back into a compile error demanding a `Triangle` case.
 
+There is a second cause for the same exception: an accessor of the record that throws while the pattern takes it apart. The `MatchException` carries the original as its cause, so look at the `Caused by`.
+
 ### Pattern variable scope and fall-through
 
 A pattern variable is only in scope for its own label's guard and body. In colon form, falling through *past* a pattern label into the next one is a compile error, because the next label doesn't see the previous one's variable:
@@ -174,7 +186,7 @@ switch (obj) {
     case Character c:
         System.out.println("char");
         // falls through
-    case Integer i:              // error: variable c is already in scope, control falls through
+    case Integer i:              // error: illegal fall-through to a pattern
         System.out.println(i);
 }
 ```
@@ -214,10 +226,10 @@ area(new Triangle(3, 4)); // MatchException at runtime
 ```java
 case Character c:
     // falls through
-case Integer i:   // error: c falls through into this label
+case Integer i:   // error: illegal fall-through to a pattern
 ```
 
-- **A pattern variable doesn't grant generics an exemption from erasure** — `obj instanceof List<String> list` fails with the exact same compile error as the pattern-free `obj instanceof List<String>`; only the unbounded wildcard (`List<?>`) or the raw type (`List`) are legal, and reaching for the raw type reintroduces ordinary unchecked-warning territory the moment it's used generically:
+- **Type arguments are not checked at runtime.** From an `Object`, only `List<?>` and the raw `List` are accepted. With `List<?>` you can read the elements as `Object`, and check each one. The raw type lets you put anything in, with only a warning:
 
 ```java
 if (obj instanceof List<String> list) { }   // error: Object cannot be safely cast to List<String>

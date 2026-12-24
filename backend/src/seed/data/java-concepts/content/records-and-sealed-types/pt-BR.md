@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-02
+version: 1.1
+updatedAt: 2026-12-24
 title: Records e Tipos Sealed
 summary: Como um record reduz uma classe carregadora de dados a uma linha (construtores canônico/compacto, equals/hashCode/toString de graça, imutabilidade rasa), e como classes/interfaces sealed substituem o "qualquer um pode estender isso" por uma lista permits explícita e exaustiva — a combinação que torna seguro modelar hierarquias fechadas.
 ---
@@ -56,7 +56,7 @@ record Employee(String name, int idNum) {
 }
 ```
 
-Qualquer construtor adicional precisa chamar o construtor canônico (direta ou transitivamente) via `this(...)` como sua primeira instrução — ele não pode atribuir os campos por conta própria. Isso garante que todo objeto do tipo record passe pela mesma lógica de validação/normalização, não importa qual construtor o criou.
+Qualquer construtor adicional precisa chamar o construtor canônico, direto ou por meio de outro, com `this(...)`. Ele não pode atribuir os campos sozinho, então todo objeto passa pela mesma validação. Desde o Java 25, outras instruções podem vir antes do `this(...)`, como uma conferência dos argumentos. Nas versões anteriores, ele tinha de ser a primeira instrução (veja `flexible-constructor-bodies`).
 
 ### Tipos sealed: fechando o conjunto de subtipos
 
@@ -70,6 +70,8 @@ record Triangle(double base, double height) implements Shape {}
 
 Toda classe nomeada em uma cláusula `permits` precisa estender/implementar diretamente o tipo sealed, e cada uma delas precisa, por sua vez, ser declarada `final`, `sealed` ou `non-sealed` — não existe uma quarta opção irrestrita. `non-sealed` é a válvula de escape deliberada: ela reabre exatamente aquele ramo da hierarquia para subclassamento arbitrário, enquanto todos os outros ramos permanecem fechados. Se todo subtipo permitido estiver no mesmo arquivo do tipo sealed (e tiver acesso padrão/de pacote), a cláusula `permits` pode ser omitida — o compilador a infere a partir do que está declarado ao lado.
 
+Há também uma regra sobre o lugar. Em um projeto sem módulos, todas precisam estar no **mesmo pacote**: senão, o erro é "class S in unnamed module cannot extend a sealed class in a different package". Em um módulo com nome, basta estar no mesmo módulo.
+
 ### Interface sealed + implementações em record: a combinação idiomática
 
 Combinar os dois dá uma hierarquia que é ao mesmo tempo fechada (nada fora de `permits` pode aparecer) e exaustivamente desestruturável — um `switch` sobre os subtipos permitidos de um tipo sealed pode ser exaustivo sem um ramo `default`, porque o compilador consegue provar que todo caso está coberto. Como de fato casar e desestruturar essa hierarquia com padrões `switch`/`instanceof` é um conceito à parte — veja `pattern-matching` — este aqui trata do lado da modelagem: desenhar a forma fechada que esses padrões depois consomem.
@@ -80,7 +82,12 @@ Combinar os dois dá uma hierarquia que é ao mesmo tempo fechada (nada fora de 
   ```java
   record Team(String name, List<String> members) {}
   var t = new Team("Blue", new ArrayList<>(List.of("Ana")));
-  t.members().add("Bo");   // compiles fine — the List itself is still mutable
+  t.members().add("Bo");   // funciona: a lista continua mutável
+
+  // a correção: copiar no construtor compacto
+  record Team(String name, List<String> members) {
+      Team { members = List.copyOf(members); }   // agora add() lança UnsupportedOperationException
+  }
   ```
 - **Um record nunca pode dar `extend` em uma classe — classes sealed (não interfaces sealed implementadas por records) são a ferramenta certa quando você precisa de herança de verdade e de uma hierarquia fechada ao mesmo tempo.**
   ```java
@@ -97,7 +104,7 @@ Combinar os dois dá uma hierarquia que é ao mesmo tempo fechada (nada fora de 
       };
   }
   ```
-- **Padrões de record (JDK 21) e padrões sem nome (JDK 21, JEP 456) tornam a desestruturação de records dentro de um `switch` bem mais concisa do que quando os records surgiram no JDK 16** — por exemplo, casar `Point(var x, _)` para vincular só `x` e descartar `y` com `_`. Esse refinamento pertence à mecânica do pattern matching em si, não ao que um record ou um tipo sealed *é*, então é coberto em profundidade pelo conceito `pattern-matching`, não aqui.
+- **Desmontar um record em um `switch` veio depois.** Records são do Java 16, record patterns do Java 21, e o `_` para o que você não precisa, como em `Point(var x, _)`, do Java 22 (JEP 456). Os detalhes estão em `pattern-matching`.
 
 ## Lab
 
