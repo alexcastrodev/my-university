@@ -1,215 +1,138 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Stopping a running Spring Batch job is not a hard kill. You can't reliably
-halt executing Java code from the outside, so Spring Batch makes stopping
-*cooperative*: a **stop message** flips the execution's status to `STOPPING`,
-and the job stops cleanly at the next **chunk boundary** rather than mid-work.
-Two audiences trigger this. An **operator** stops a job from the outside — an
-alert fires, and they call `JobOperator.stop(...)` from a JMX console or admin
-endpoint. A **developer** stops a job from the inside — a business rule is
-violated (don't import more than 1,000 products a day, don't run past 8 a.m.),
-so step code calls `StepExecution.setTerminateOnly()`.
-
-Because the stop lands on a chunk boundary, the in-flight transaction commits
-or rolls back as a whole unit — you never tear a chunk in half. The execution
-ends in `STOPPED`, and unlike an abandoned or crashed run a `STOPPED` execution
-is **restartable**: relaunching resumes where it left off (see
-`spring-batch-restart-and-recovery`). This entry covers both paths; wiring the
-launcher/operator bean is in `spring-batch-job-launcher-api-and-async-launching`.
+To stop a job well is to let it finish what it has started, and to continue later from the same point. This lesson shows how to do this, and three surprises: the status `STOPPED` can appear while the job is **still working**, a badly written stop can make the next execution do nothing, and a simple deploy leaves the job stuck.
 
 ## Use Cases
 
-- An operator receives an alert ("the import file contains bad data") two hours
-  into a long job and stops that specific execution from a JMX console to stop
-  wasting server resources.
-- A developer enforces a business limit from inside the job — stop after the
-  1,000th imported item, or stop a catalog-indexing job before 8 a.m. peak
-  traffic — without coupling the reader/processor/writer to that decision.
-- Scheduling a *stop*, not just a start: a job runs overnight but a scheduled
-  task sends a stop signal at 6 a.m. so it never overlaps business hours.
-- Stopping cleanly so the run stays restartable — resuming a half-finished
-  import instead of re-running it from scratch or corrupting a partial chunk.
+- Stop an import that is making the database slow.
+- Deploy a new version while a job is running.
+- Stop a step when the disk is almost full.
 
 ## Deep Dive
 
-### Stopping from the outside: the operator and `JobOperator.stop(...)`
+I tested everything with Spring Batch 6.1 and Spring Boot 4.2.
 
-The operator doesn't know Spring Batch internals — only that a job is running
-and must stop. `JobOperator` exposes exactly that: look up the running execution
-IDs for a job name, then signal a stop on one. The book's 2012 snippet:
+### Asking for the stop
 
 ```java
-Set<Long> runningExecs = jobOperator.getRunningExecutions("importJob");
-Long executionId = runningExecs.iterator().next();
-boolean stopMessageSent = jobOperator.stop(executionId);
+JobExecution execution = jobRepository.getJobExecution(id);
+jobOperator.stop(execution);       // asks for the stop
+jobOperator.restart(execution);    // later: continues from where it stopped
 ```
 
-The `boolean` return is the crucial detail: it reports whether the stop
-*message was sent*, **not** whether the job has stopped — the only way to know
-that is to poll the execution status. Hence "stop message", covered next.
+A chunk step stops between two chunks. In my test, it stopped with 30 items written. After the restart, there were 80, without repeating or losing any.
 
-### The stop message: why a job stops at the next chunk boundary
+### `STOPPED` does not mean that it has stopped
 
-You call `stop(...)`, but there's no guarantee the execution halts on that
-call, because Java can't interrupt arbitrary running code on demand. Spring
-Batch stops the job only once it *retakes control of the flow*. For a
-chunk-oriented step that happens every chunk: Spring Batch drives the
-read-process-write loop, so it regains control at each boundary and stops
-promptly. That boundary is also the transactional safety net — the chunk's
-transaction commits (or rolls back) as one unit before the stop takes effect,
-so the store is never left in a torn, half-a-chunk state (see
-`spring-batch-chunk-processing` for the commit-interval mechanics).
+In a `Tasklet` with a long loop, Spring Batch cannot interrupt your code. But **the database showed `STOPPED` in 0.1 second, and the tasklet continued to work.** I called `restart` at this moment, and the two ran at the same time.
 
-The exception is a **custom `Tasklet`** with a long body: Spring Batch can't
-regain control until `execute(...)` returns, so a long tasklet should itself
-check `Thread.currentThread().isInterrupted()` and return `RepeatStatus.FINISHED`
-(or throw) to end cleanly.
-
-### Stopping from the inside: `setTerminateOnly()` from a tasklet or listener
-
-A developer has two ways to stop from within. Throwing an exception works but
-is fragile — a chunk step configured to *skip* that exception type swallows it.
-The preferred way sets the stop flag: `StepExecution.setTerminateOnly()`,
-equivalent to sending a stop message. How you reach the `StepExecution` depends
-on the step type.
-
-A **tasklet** has direct access through the chunk context:
+Your tasklet needs to know about the stop. Implement `StoppableTasklet`:
 
 ```java
-public class ProcessItemsTasklet implements Tasklet {
-    @Override
-    public RepeatStatus execute(StepContribution contribution,
-                                ChunkContext chunkContext) throws Exception {
-        if (shouldStop()) {
-            chunkContext.getStepContext()
-                        .getStepExecution().setTerminateOnly();
-        }
-        processItem();
-        return moreItemsToProcess() ? RepeatStatus.CONTINUABLE
-                                    : RepeatStatus.FINISHED;
+class ImportPages implements StoppableTasklet {
+
+  private volatile boolean stopped;
+
+  @Override
+  public RepeatStatus execute(StepContribution contribution, ChunkContext context)
+      throws Exception {
+    for (int page = 0; page < 60 && !stopped; page++) {
+      importPage(page);
     }
+    return RepeatStatus.FINISHED;
+  }
+
+  @Override
+  public void stop() {
+    stopped = true;
+  }
 }
-```
 
-A **chunk-oriented step** deliberately hides the `StepExecution` from the
-`ItemReader`/`ItemProcessor`/`ItemWriter` — those components should focus on
-their job, not on stopping. Instead, a listener captures the `StepExecution`
-via `@BeforeStep` and checks the stop condition on a lifecycle event such as
-`@AfterRead`:
-
-```java
-public class StopListener {
-    private StepExecution stepExecution;
-
-    @BeforeStep
-    public void beforeStep(StepExecution stepExecution) {
-        this.stepExecution = stepExecution;
-    }
-
-    @AfterRead
-    public void afterRead() {
-        if (stopConditionsMet()) {
-            stepExecution.setTerminateOnly();
-        }
-    }
-}
-```
-
-This keeps stopping a *crosscutting concern*: only the dedicated listener knows
-about it. The book registers that listener in XML; today it's a `StepBuilder`
-call:
-
-```java
 @Bean
-public Step importProductsStep(JobRepository jobRepository,
-                               PlatformTransactionManager tx,
-                               ItemReader<Product> reader,
-                               ItemWriter<Product> writer,
-                               StopListener stopListener) {
-    return new StepBuilder("importProductsStep", jobRepository)
-            .<Product, Product>chunk(100, tx)
-            .reader(reader)
-            .writer(writer)
-            .listener(stopListener)
-            .build();
+@StepScope
+ImportPages importPages() {
+  return new ImportPages();
 }
 ```
 
-### Restarting a `STOPPED` job
+Two details are mandatory. I discovered each one with a test that failed:
 
-A graceful stop is only half the value — the run can resume. A `STOPPED`
-execution leaves its `JobInstance` open, so restarting starts a *new*
-`JobExecution` of the *same* instance, resuming from the last committed chunk
-(contrast `abandon(...)`, which marks an execution `ABANDONED` and
-non-restartable):
+- **The `Job` must be a bean.** `stop` looks for the job by its name in the registry of Spring. With a job created inside a method, `stop()` of the tasklet was never called.
+- **Use `@StepScope`.** Without it, the same object serves all the executions, and `stopped` continues `true`. The next execution finished as `COMPLETED` **without importing anything.**
+
+If your code can be divided, there is a simpler option: do one page for each call and return `RepeatStatus.CONTINUABLE`. Spring Batch checks the stop between the calls.
+
+### In a deploy
+
+When the server receives the signal to end (`SIGTERM`), nobody stops the jobs. I tested it with a job running:
+
+| | Status in the database | Restart |
+|---|---|---|
+| without any care | `STARTED`, forever | `JobRestartException`, until you call `recover` |
+| with the class below | `STOPPED` | continued from where it stopped |
 
 ```java
-JobExecution stopped = jobRepository.getJobExecution(executionId);
-JobExecution resumed = jobOperator.restart(stopped);
+@Service
+class JobStarter {
+
+  private final JobOperator jobOperator;
+  private final Set<JobExecution> started = ConcurrentHashMap.newKeySet();
+
+  JobStarter(JobOperator jobOperator) { this.jobOperator = jobOperator; }
+
+  JobExecution start(Job job, JobParameters parameters) throws Exception {
+    started.removeIf(execution -> !execution.isRunning());
+    JobExecution execution = jobOperator.start(job, parameters);
+    started.add(execution);
+    return execution;
+  }
+
+  @EventListener(ContextClosedEvent.class)
+  void stopAll() throws Exception {
+    for (JobExecution execution : started) {
+      if (execution.isRunning()) {
+        jobOperator.stop(execution);
+      }
+    }
+  }
+}
 ```
 
-The `JobInstance`/`JobExecution` identity that makes this resume rather than
-re-run is detailed in `spring-batch-job-instance-execution-flow`; recovery
-mechanics are in `spring-batch-restart-and-recovery`.
+It stops only the jobs **started by this server.** Do not use `findRunningJobExecutions` for this: it returns the jobs of all the servers.
 
-### Book vs. today: `JobOperator` is now THE API, and the book's stop calls are deprecated
+If the process was killed without a warning, use `jobOperator.recover(execution)` and then `restart`.
 
-The *mechanics* are unchanged — `stop` still just sends a message, and
-`setTerminateOnly()` still sets the flag Spring Batch checks when it regains
-control — but the surface has shifted in Spring Batch 6.0:
+### Stopping from the inside
 
-- **`JobOperator` is now the operator API and extends `JobLauncher`.** No
-  separate launcher bean is needed; `JobOperator` *is* the launcher plus the
-  operations (`stop`, `restart`, `startNextInstance`, `abandon`, `recover`).
-  The book's four-dependency `SimpleJobOperator` XML bean is gone.
-- **The book's exact two lines are both deprecated for removal in 6.2+.**
-  `getRunningExecutions(String)` (returning `Set<Long>`) and `stop(long)` are
-  each `@Deprecated(since = "6.0", forRemoval = true)`. The replacement queries
-  the repository for `JobExecution` objects and passes one to `stop`:
-  ```java
-  Set<JobExecution> running = jobRepository.findRunningJobExecutions("importJob");
-  JobExecution execution = running.iterator().next();
-  boolean stopSignalSent = jobOperator.stop(execution); // stop(JobExecution)
-  ```
-- **`setTerminateOnly()` is identical, but `StepExecution` moved** from
-  `org.springframework.batch.core` to `org.springframework.batch.core.step`
-  (6.0's reorganization also moved `JobExecution`/`JobInstance` to `...core.job`).
-  Spring Batch 6 adds a `StoppableStep` interface whose default
-  `stop(StepExecution)` calls `setTerminateOnly()` and sets `STOPPED`.
-- **Configuration is Java, not the `batch:` XML namespace** the book uses for
-  the job, step, and listener wiring — the namespace is deprecated in 6.0 in
-  favor of `JobBuilder`/`StepBuilder` (see `spring-batch-chunk-processing`).
+```java
+class StopWhenFull implements ItemReadListener<Product>, StepExecutionListener {
 
-Confirmed via the Spring Batch 6.0.4 source (`JobOperator`,
-`StepExecution.setTerminateOnly`, `JobRepository.findRunningJobExecutions`,
-`StoppableStep`), the Spring Batch reference on running jobs, and the Spring
-Batch 6.0 migration guide.
+  private StepExecution stepExecution;
+
+  @Override
+  public void beforeStep(StepExecution stepExecution) { this.stepExecution = stepExecution; }
+
+  @Override
+  public void afterRead(Product item) {
+    if (diskIsAlmostFull()) {
+      stepExecution.setTerminateOnly();
+    }
+  }
+}
+```
+
+I tested it with chunks of 10 and the stop at item 25: the step wrote 30 and ended as `STOPPED`. The chunk that had started was completed. In a tasklet, call the same method in `context.getStepContext().getStepExecution()`.
 
 ## Trade-offs
 
-- **A stop is a request, not a guarantee.** `stop(...)` returns `true` when the
-  *message* is sent, not when the job halts — code must poll the execution
-  status, and a long custom tasklet that ignores
-  `Thread.currentThread().isInterrupted()` can stay "stopping" a long time.
-  Chunk steps avoid this because the framework drives the loop.
-- **`setTerminateOnly()` beats throwing an exception.** An exception is the
-  obvious way to bail out, but a chunk step configured to skip that exception
-  type will silently swallow it and keep going. The stop flag is deterministic:
-  Spring Batch honors it the moment it regains control, regardless of skip
-  configuration.
-- **Chunk boundary means clean but not instant.** A large `commit-interval`
-  keeps the in-flight chunk running longer before the stop can take effect;
-  smaller chunks stop sooner but pay more transaction overhead — the same
-  throughput-vs-latency trade covered in `spring-batch-chunk-processing`.
-- **Book vs. today: the book's stop code compiles but targets removal-scheduled
-  methods.** `getRunningExecutions(String)` and `stop(long)` run on 6.0.x but
-  are `forRemoval` in 6.2+; new code should use
-  `JobRepository.findRunningJobExecutions` plus `stop(JobExecution)` to avoid
-  migration debt.
+- **`setTerminateOnly()` is better than an exception.** An exception marks the job as `FAILED`, and a step that skips errors can ignore it.
+- **Large chunks take longer to stop.** The current one always ends first.
+- **`abandon` is final.** The execution cannot be restarted. Use it only when you do not want to continue.
+- **Kubernetes waits 30 seconds** before it kills the process. If a chunk takes longer, increase `terminationGracePeriodSeconds`.
 
 ## Documentation Links
 

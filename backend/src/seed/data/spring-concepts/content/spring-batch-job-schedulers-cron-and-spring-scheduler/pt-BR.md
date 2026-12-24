@@ -1,178 +1,108 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 title: Disparando Jobs do Spring Batch — cron vs. o Spring Scheduler
-summary: Como as entradas de crontab do cron disparam o CommandLineJobRunner como um processo novo do sistema operacional a cada agendamento, como o suporte @Scheduled/TaskScheduler do Spring oferece uma alternativa in-process com opções fixedRate/fixedDelay/cron desde o Spring 3.0, e por que o Kubernetes CronJob substituiu em grande parte o crontab bruto como modelo de deploy para o mesmo padrão de disparar um processo batch.
+summary: Como escolher entre cron, CronJob do Kubernetes e @Scheduled para rodar um job, por que uma tarefa lenta atrasa as outras por padrão e o que acontece com vários servidores.
 ---
 ## Objective
 
-O `CommandLineJobRunner` (coberto em `spring-batch-command-line-launching`)
-sabe como transformar argumentos de `java -classpath ...` em um job do
-Spring Batch rodando — mas alguma coisa ainda precisa *invocar* esse
-comando de forma recorrente. Este conceito trata desse gatilho, não do
-runner em si: `cron`, o clássico agendador de jobs do UNIX que cria um
-processo novo a partir de uma expressão baseada em tempo, e o suporte
-`@Scheduled`/`TaskScheduler` do próprio Spring, que agenda uma chamada de
-método dentro de um contexto Spring já em execução. Os dois resolvem o
-mesmo problema de "disparar isso periodicamente" em camadas diferentes —
-agendamento de processo do SO vs. agendamento de tarefa in-process — e a
-escolha entre eles depende principalmente de se um contexto de aplicação
-Spring já está de pé e de quão custoso é inicializá-lo.
+O Spring Batch não decide **quando** um job roda. Quem decide é algo de fora: o `cron`, o Kubernetes ou o `@Scheduled` dentro da aplicação. Esta lição compara as opções e mostra os problemas da última quando há mais de uma tarefa ou mais de um servidor.
 
 ## Use Cases
 
-- Um job noturno de reindexação ou importação de arquivo com uma janela de
-  tempo larga (por exemplo, "algum momento entre 2h e 4h da manhã") onde
-  criar uma JVM nova uma vez por dia é barato em relação ao tempo de
-  execução do próprio job — um bom encaixe para `cron` +
-  `CommandLineJobRunner`.
-- Um job que precisa rodar com muita frequência (por exemplo, escanear um
-  diretório a cada minuto) onde inicializar o contexto Spring —
-  inicializando um `SessionFactory` do Hibernate, connection pools, etc. —
-  já é, em si, intensivo em CPU e dominaria ou ultrapassaria o próprio
-  tempo de execução do job se repetido a cada rodada; o scheduler do Spring
-  evita esse custo mantendo o contexto residente.
-- Uma aplicação que já roda como um processo de vida longa (uma aplicação
-  web ou qualquer outro container gerenciado) e quer adicionar disparos
-  batch agendados sem depender de acesso a cron no nível do SO — relevante
-  para alvos de deploy restritos ou somente-container.
-- Escolher entre um intervalo fixo simples ("a cada minuto") e uma regra de
-  calendário complexa ("último dia útil do mês às 23h") — o scheduler do
-  Spring suporta os dois sem forçar todo caso a passar por uma expressão
-  cron.
+- Importar um arquivo todo dia às 4 da manhã.
+- Escolher entre um processo separado e a aplicação que já está rodando.
+- Impedir que um job lento atrase os outros.
 
 ## Deep Dive
 
-### Disparando com cron: a entrada de crontab
+### Qual escolher
 
-Uma linha de crontab tem três partes — expressão cron, usuário e comando:
+| | `cron` ou `CronJob` do Kubernetes | `@Scheduled` |
+|---|---|---|
+| Onde roda | um processo novo a cada vez | na aplicação que já está rodando |
+| Início | lento: inicia tudo | imediato |
+| Vários servidores | roda uma vez | **roda uma vez em cada servidor** |
+| Aplicação parada na hora | roda mesmo assim | não roda, e ninguém avisa |
+| Memória | só do job | dividida com a aplicação |
 
+Para um job diário, prefira o primeiro. Use o segundo para tarefas pequenas e frequentes.
+
+### Fora da aplicação: Kubernetes
+
+```yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: import-products
+spec:
+  schedule: "0 4 * * *"
+  timeZone: Europe/Lisbon
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: import
+              image: registry.example.com/import:1.0
 ```
-0 4 * * ?     acogoluegnes    java -classpath "/usr/local/bin/sb/lib/*" \
-  org.springframework.batch.core.launch.support.CommandLineJobRunner \
-  import-products-job.xml importProductsJob \
-  inputFile=file:/home/sb/import/products.txt date=2010/12/08
-```
 
-`0 4 * * ?` significa "todo dia às 4h da manhã"; o comando é a mesma
-invocação de `CommandLineJobRunner` de `spring-batch-command-line-launching`
-— o único trabalho do cron é decidir *quando* rodá-lo. Cada disparo cria
-uma JVM totalmente nova: inicializa o contexto Spring, roda o job, encerra.
-Isso é tranquilo para um job pouco frequente; vira o gargalo para um job
-disparado a cada minuto se a inicialização do contexto for cara, já que o
-próximo tick do cron pode disparar antes mesmo da JVM anterior terminar de
-subir.
+- **`concurrencyPolicy: Forbid`** não inicia um novo enquanto o anterior está rodando.
+- **`backoffLimit`** tenta de novo depois de uma falha. Para isso, a aplicação precisa sair com um código de erro (veja `spring-batch-command-line-launching`).
 
-### Disparando in-process: `@Scheduled`
+Com o `cron` do Linux, a linha roda o mesmo `java -jar`.
 
-O scheduler do Spring precisa de um contexto de aplicação Spring em
-execução — normalmente você o embute em uma aplicação web ou outro
-ambiente gerenciado, em vez de disparar de forma standalone. A própria
-lógica de disparo é um método simples que chama o job launcher:
+### Dentro da aplicação: `@Scheduled`
 
 ```java
-public class SpringSchedulingAnnotatedLauncher {
+@Component
+class ImportSchedule {
 
-    private Job job;
-    private JobLauncher jobLauncher;
+  private final JobOperator jobOperator;
+  private final Job importProducts;
 
-    @Scheduled(fixedRate = 1000)
-    public void launch() throws Exception {
-        JobParameters jobParams = createJobParameters();
-        jobLauncher.run(job, jobParams);
-    }
+  ImportSchedule(JobOperator jobOperator, Job importProducts) {
+    this.jobOperator = jobOperator;
+    this.importProducts = importProducts;
+  }
 
-    private JobParameters createJobParameters() {
-        // typically a timestamp or sequence, to give each run a distinct
-        // JobInstance identity
-    }
+  @Scheduled(cron = "0 0 4 * * *", zone = "Europe/Lisbon")
+  void run() throws Exception {
+    jobOperator.start(importProducts, new JobParametersBuilder()
+        .addLocalDate("date", LocalDate.now())
+        .toJobParameters());
+  }
 }
 ```
 
-Ativando o suporte a `@Scheduled` e (opcionalmente) um thread pool:
+Coloque `@EnableScheduling` em uma classe de configuração. O primeiro campo da expressão são os **segundos**, que não existem no `cron` do Linux.
 
-```xml
-<task:scheduler id="scheduler" pool-size="10" />
-<task:annotation-driven scheduler="scheduler" />
-```
+A data como parâmetro ajuda: se o método rodar duas vezes no mesmo dia, a segunda recebe `JobInstanceAlreadyCompleteException`.
 
-Declarar o bean scheduler é opcional — o Spring recorre a um scheduler de
-thread única assim que qualquer método `@Scheduled` existe — mas
-declará-lo explicitamente, com um tamanho de pool, importa a partir do
-momento em que vários jobs agendados podem se sobrepor nos horários de
-disparo e não deveriam bloquear em uma única thread compartilhada.
-`fixedRate` aqui usa o horário de *início* da invocação anterior para medir
-o intervalo; `fixedDelay`, em vez disso, mede a partir da *conclusão* da
-invocação anterior, e `cron` aceita uma expressão cron completa quando o
-agendamento é irregular demais para um intervalo fixo. Diferente do `cron`
-do sistema, o próprio parser de cron do Spring suporta um campo de
-segundos.
+### Uma tarefa lenta atrasa as outras
 
-### Livro vs. hoje: `@Scheduled` ganhou suporte a reativo/virtual threads, e o Kubernetes CronJob substituiu em grande parte o crontab bruto
+Por padrão, o Spring Boot usa **uma thread** para todas as tarefas agendadas. Testei, por 5 segundos, uma tarefa que leva 3 segundos e uma curta. As duas estavam configuradas para rodar a cada segundo:
 
-A mecânica do `@Scheduled` acima está inalterada desde o livro (Spring
-3.0): `fixedRate`, `fixedDelay`, `cron`, e `@EnableScheduling` (o
-equivalente em anotação de `<task:annotation-driven>`) continuam
-funcionando exatamente como descrito. Duas coisas mudaram desde 2012:
+| Configuração | Tarefa curta | Tarefa lenta |
+|---|---|---|
+| padrão | 2 vezes | 2 vezes |
+| `spring.threads.virtual.enabled=true` | 6 vezes | 6 vezes, **uma em cima da outra** |
 
-- **O Spring Framework 6.1 adicionou suporte reativo e a virtual threads no
-  `@Scheduled`.** Um método agendado agora pode retornar `Mono`/`Flux` (ou
-  uma função suspend do Kotlin), e uma nova implementação
-  `SimpleAsyncTaskScheduler` dispara cada execução agendada em sua própria
-  virtual thread do JDK 21 — útil para um scheduler do Spring que distribui
-  muitos disparos de job ligados a I/O sem dimensionar antecipadamente um
-  pool fixo de platform threads. Nada disso muda o vocabulário de gatilhos
-  (`fixedRate`/`fixedDelay`/`cron` são as mesmas três opções da tabela 4.5
-  do livro); muda o que roda na thread que o scheduler entrega.
-- **O modelo de deploy em torno do `cron` mudou mais do que o `cron` em
-  si.** `cron` + `CommandLineJobRunner` ainda funciona sem alterações como
-  mecânica — mas em um deploy containerizado/Kubernetes, o equivalente a
-  "editar `/etc/crontab` numa máquina" é um recurso `CronJob` do
-  Kubernetes, que roda a mesma invocação de
-  `CommandLineJobRunner`/`CommandLineJobOperator` dentro de um container em
-  uma expressão cron de `spec.schedule`, com o cluster (não o daemon
-  `cron` de uma única máquina) responsável por disparar, retentar em caso
-  de falha e aplicar a política de concorrência. O trade-off subjacente de
-  "criar um processo novo a cada rodada agendada" do livro — sem contexto
-  residente, custo total de inicialização toda vez — se mantém idêntico; o
-  que mudou é *onde* o agendamento vive e quem é o dono de dispará-lo, não
-  a mecânica que estava sendo comparada entre cron e o scheduler do Spring.
+- **No padrão,** a curta esperou a lenta. Aumente o número de threads com `spring.task.scheduling.pool.size`.
+- **Com virtual threads,** ninguém espera, mas a lenta começa de novo antes de terminar. Se isso for um problema, use `fixedDelay`, que conta a partir do fim da anterior.
 
-Confirmado pela documentação de referência atual do Spring Framework sobre
-agendamento de tarefas e pela documentação do Kubernetes sobre o recurso
-`CronJob`.
+### Vários servidores
+
+Com três servidores, o `@Scheduled` dispara nos três. Na primeira execução, o banco só deixa um rodar. Em um reinício, não. Veja a trava em `spring-batch-job-repository-database-configuration`.
 
 ## Trade-offs
 
-- **O cron cria uma JVM nova por execução — simples, mas paga o custo total
-  de inicialização do contexto Spring a cada disparo.** Ótimo para um job
-  noturno; para um job disparado a cada minuto, um contexto caro (por
-  exemplo, um que inicializa um `SessionFactory` do Hibernate) pode levar
-  mais tempo para subir do que o próprio job leva para rodar, e nesse caso
-  um scheduler residente do Spring evita completamente o custo repetido.
-- **O cron não tem nenhuma noção do contexto Spring em que está
-  disparando.** Ele só roda um comando de shell; se a JVM da rodada
-  anterior ainda está encerrando ou o classpath/configuração muda, o cron
-  não tem como saber ou coordenar — o scheduler do Spring roda dentro do
-  mesmo contexto de vida longa contra o qual agenda, então job e scheduler
-  compartilham o mesmo ciclo de vida.
-- **O deploy mais simples do scheduler do Spring atrela o disparo do job ao
-  próprio uptime da aplicação.** Ele precisa de um contexto de aplicação
-  Spring em execução para disparar — nenhum acesso a cron no nível do SO é
-  necessário, o que é atraente para ambientes restritos ou
-  somente-container, mas um disparo de job agendado só acontece enquanto
-  aquela instância específica da aplicação está de pé; reiniciar ou fazer
-  redeploy da aplicação e, sem uma verificação persistida de "isso já
-  disparou hoje", uma janela perdida é simplesmente perdida, em vez de ser
-  retomada por um daemon independente no nível do SO.
-- **A configuração de agendamento em XML é desacoplada do método Java que
-  ela dispara; o `@Scheduled` orientado a anotação não é.**
-  `<task:scheduled ref="..." method="launch" fixed-rate="1000" />` vive
-  inteiramente fora da classe Java, então renomear ou trocar o método alvo
-  exige editar XML — mas o agendamento pode ser externalizado para um
-  arquivo de propriedades por ambiente. `@Scheduled(fixedRate = 1000)`
-  mantém o agendamento junto do código que ele governa, ao custo de ficar
-  hardcoded e só utilizável em métodos que você controla.
+- **Monitore o job que não rodou.** Nenhuma opção avisa sozinha. Crie um alerta como "nenhum sucesso desde ontem".
+- **Evite a hora da mudança do relógio.** Em muitos países, entre 1 e 3 da manhã, um horário pode acontecer duas vezes ou não acontecer. Declare sempre o fuso horário.
+- **O `LocalDate.now()` dificulta repetir um dia.** Para importar de novo o arquivo de ontem, você precisa de outra forma de iniciar o job com a data desejada.
 
 ## Documentation Links
 
