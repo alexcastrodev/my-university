@@ -5564,7 +5564,7 @@
     "category": "ASP.NET Core",
     "title": "Observability Backends: Prometheus, Grafana, Tempo and Application Insights",
     "topic": "Observability",
-    "summary": "Where OpenTelemetry signals go and how to query them, measured on Docker with two ASP.NET Core services: the Collector as the single endpoint (OTLP over gRPC and HTTP), Prometheus with PromQL and the effect of an exploding tag on series, Tempo traces, Loki logs with trace_id, Grafana datasources provisioned by file and checked through the API, head sampling in the SDK against tail sampling in the Collector, and Application Insights from the docs only.",
+    "summary": "To save money, I kept 10% of the traces, and lost 45 of the 50 errors. Where the data of OpenTelemetry go, how to ask questions to them, and how to keep less without losing what matters.",
     "publishedAt": "2026-11-19",
     "requires": [
       "opentelemetry-logs-metrics-and-traces"
@@ -5680,7 +5680,7 @@
     "category": "ASP.NET Core",
     "title": "Health Checks: Liveness and Readiness",
     "topic": "Operations",
-    "summary": "AddHealthChecks and MapHealthChecks, status codes (Degraded is still 200), IHealthCheck with failureStatus and exceptions, tags and Predicate for liveness, readiness and startup, a hanging check with and without a timeout, the EF Core DbContext check with SQLite, the private JSON report, and why dependencies in the liveness probe restart every replica, with the measured result of each experiment.",
+    "summary": "The stock service went down, and the platform restarted all the copies of a shop that was fine. The difference between: are you alive? and can you attend? And how to answer each one in ASP.NET Core.",
     "publishedAt": "2026-10-28",
     "requires": [
       "middleware-pipeline-and-program-cs"
@@ -5756,7 +5756,7 @@
     "category": "ASP.NET Core",
     "title": "Feature Flags with Microsoft.FeatureManagement",
     "topic": "Operations",
-    "summary": "Feature flags on .NET 10 measured for real: flags in configuration, the percentage, time window and targeting filters, FeatureGate on controllers and Minimal APIs, variants, reload and snapshots, per-flag tests with WebApplicationFactory, the debt of old flags, and what an external flag service adds.",
+    "summary": "I released the new page to half of the people, and the same person saw the new one, then the old one, then the new one. How to turn features on and off without publishing again, and release them little by little in the right way.",
     "publishedAt": "2026-11-12",
     "requires": [
       "configuration-and-the-options-pattern"
@@ -5833,7 +5833,7 @@
     "category": "ASP.NET Core",
     "title": "Windows Services and systemd Hosting",
     "topic": "Operations",
-    "summary": "UseSystemd and UseWindowsService read from the source, then a real app under systemd 257: Type=notify, journal priorities, crash and restart, graceful shutdown against TimeoutStopSec, port 80 without root, hardening, the watchdog, and the Windows Service side (sc.exe, accounts, recovery, Event Log) from the docs.",
+    "summary": "The task broke, the program closed saying that everything was fine, and Linux did not start it again. How to leave a .NET application running for months on a server, without a terminal open.",
     "publishedAt": "2026-11-19",
     "requires": [
       "kestrel-iis-and-hosting-models"
