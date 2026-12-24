@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -42,20 +42,30 @@ headers).
 
 ### Setup: one test dependency, and who applies `springSecurity()`
 
-The whole chapter rests on two artifacts on the test classpath:
+With Spring Boot 4, use these two dependencies:
 
 ```xml
 <dependency>
     <groupId>org.springframework.boot</groupId>
-    <artifactId>spring-boot-starter-test</artifactId>
+    <artifactId>spring-boot-starter-webmvc-test</artifactId>
     <scope>test</scope>
 </dependency>
 <dependency>
-    <groupId>org.springframework.security</groupId>
-    <artifactId>spring-security-test</artifactId>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-security-test</artifactId>
     <scope>test</scope>
 </dependency>
 ```
+
+**The dependencies of the book fail in Spring Boot 4.** I ran the same test, a `GET` with `@WithMockUser`, with three combinations:
+
+| Test dependencies | Result |
+|---|---|
+| `spring-boot-starter-test` + `spring-security-test` (the book) | does not compile: `AutoConfigureMockMvc` is missing |
+| `spring-boot-starter-webmvc-test` + `spring-security-test` | 401, `@WithMockUser` is ignored |
+| the two above | 200 |
+
+The second case is the hardest to notice, because everything compiles. If all your tests with `@WithMockUser` answer 401 after the migration, look for this dependency. `@AutoConfigureMockMvc` is now in the package `org.springframework.boot.webmvc.test.autoconfigure`.
 
 For `MockMvc` to see Spring Security at all, two things must be wired in:
 Spring Security's `FilterChainProxy` as a servlet `Filter`, and its
@@ -86,10 +96,7 @@ class SecurityMockMvcTests {
 }
 ```
 
-In a Spring Boot application you almost never write that. `@AutoConfigureMockMvc`
-(or the `@WebMvcTest` slice) applies `springSecurity()` for you when
-`spring-security-test` is on the classpath, so the Boot-flavoured test class is
-just:
+With Spring Boot, `@AutoConfigureMockMvc` and `@WebMvcTest` do this for you:
 
 ```java
 @SpringBootTest
@@ -480,12 +487,7 @@ moved around it:
    book's listing 20.9 uses the constructor; the current docs' equivalent factory
    example uses `authenticated(...)`, which is what the snippet above reflects.
 
-3. **Boot applies `springSecurity()` for you.** The book never shows
-   `SecurityMockMvcConfigurers.springSecurity()` because `@AutoConfigureMockMvc`
-   handles it — that's still true, and the current Spring Boot "Testing With
-   Spring Security" how-to shows a `@WebMvcTest` + `@WithMockUser` test with no
-   manual configurer at all. The explicit `.apply(springSecurity())` form remains
-   the documented setup for non-Boot `MockMvcBuilders.webAppContextSetup(...)`.
+3. **Spring Boot 4 split the test support into modules.** `spring-security-test` alone no longer connects security to `MockMvc`. Use `spring-boot-starter-security-test`, as shown at the start of this lesson.
 
 4. **`MockMvcTester` is the new front end.** Spring Framework 6.2 / Spring Boot
    3.4 added an AssertJ-based alternative to `MockMvc`, auto-configured by the
@@ -534,13 +536,7 @@ moved around it:
   genuinely depends on the concrete `Authentication` or principal type. If all
   you need is a different username or role set, that's an attribute on
   `@WithMockUser`, or a meta-annotation stacking it — no factory required.
-- **The annotations populate the *test thread's* `SecurityContextHolder`, so they
-  do nothing for real over-the-wire tests.** A `@SpringBootTest(webEnvironment =
-  RANDOM_PORT)` test driving `TestRestTemplate` against a live server is handled
-  by a different thread in the servlet container; `@WithMockUser` has no effect
-  there. Those tests have to authenticate the request itself (HTTP Basic header,
-  bearer token, real form post) — which is the section 20.5 technique, applied
-  out of necessity rather than choice.
+- **`@WithMockUser` does nothing against a real server.** With `webEnvironment = RANDOM_PORT`, the request runs on another thread. In my test, the answer was 401 even with the annotation. Send the login in the request, with an HTTP Basic header or a token.
 - **Annotation vs. `RequestPostProcessor` is an ordering decision, not a style
   one.** The annotation configures security before the test body builds the
   request; `.with(user(...))` mutates the request after it's built. Use the

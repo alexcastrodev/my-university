@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Testando Spring Security: Mock Users e Autenticação"
 summary: Como o spring-security-test estabelece um principal para o teste: @WithMockUser fabrica um UserDetails sem busca nenhuma (roles ganham o prefixo ROLE_ automaticamente, authorities não; vale no nível da classe e pode ser sobrescrito por método com @WithAnonymousUser), @WithUserDetails carrega um usuário real por um bean UserDetailsService para que o principal seja a sua própria implementação, e uma anotação customizada ligada a uma WithSecurityContextFactory via @WithSecurityContext serve quando o tipo concreto de Authentication importa. As três pulam a autenticação por completo, e por isso o caminho AuthenticationProvider/PasswordEncoder/handlers de sucesso e falha precisa ser exercitado à parte pelo MockMvc com httpBasic() ou o request builder formLogin() mais os matchers authenticated()/unauthenticated(). O idioma JUnit 4 do livro agora é @ExtendWith(SpringExtension.class)/@SpringJUnitConfig (implícito no @SpringBootTest), e springSecurity() é aplicado automaticamente no Spring Boot, mas continua explícito com .apply(springSecurity()) fora dele.
 ---
@@ -51,20 +51,30 @@ CSRF, headers CORS).
 
 ### Setup: uma dependência de teste, e quem aplica `springSecurity()`
 
-Todo o capítulo se apoia em dois artefatos no classpath de teste:
+Com o Spring Boot 4, use estas duas dependências:
 
 ```xml
 <dependency>
     <groupId>org.springframework.boot</groupId>
-    <artifactId>spring-boot-starter-test</artifactId>
+    <artifactId>spring-boot-starter-webmvc-test</artifactId>
     <scope>test</scope>
 </dependency>
 <dependency>
-    <groupId>org.springframework.security</groupId>
-    <artifactId>spring-security-test</artifactId>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-security-test</artifactId>
     <scope>test</scope>
 </dependency>
 ```
+
+**As dependências do livro falham no Spring Boot 4.** Rodei o mesmo teste, um `GET` com `@WithMockUser`, com três combinações:
+
+| Dependências de teste | Resultado |
+|---|---|
+| `spring-boot-starter-test` + `spring-security-test` (o livro) | não compila: falta `AutoConfigureMockMvc` |
+| `spring-boot-starter-webmvc-test` + `spring-security-test` | 401, o `@WithMockUser` é ignorado |
+| as duas acima | 200 |
+
+O segundo caso é o mais difícil de notar, porque tudo compila. Se todos os seus testes com `@WithMockUser` respondem 401 depois da migração, procure essa dependência. `@AutoConfigureMockMvc` agora fica no pacote `org.springframework.boot.webmvc.test.autoconfigure`.
 
 Para que o `MockMvc` sequer veja o Spring Security, duas coisas precisam
 estar conectadas: o `FilterChainProxy` do Spring Security como um servlet
@@ -96,10 +106,7 @@ class SecurityMockMvcTests {
 }
 ```
 
-Numa aplicação Spring Boot você quase nunca escreve isso.
-`@AutoConfigureMockMvc` (ou a slice `@WebMvcTest`) aplica `springSecurity()`
-para você quando `spring-security-test` está no classpath, então a classe
-de teste no sabor Boot é só:
+Com Spring Boot, `@AutoConfigureMockMvc` e `@WebMvcTest` fazem isso para você:
 
 ```java
 @SpringBootTest
@@ -503,13 +510,7 @@ coisas se moveram ao redor disso:
    do livro usa o construtor; o exemplo equivalente da documentação atual
    usa `authenticated(...)`, que é o que o snippet acima reflete.
 
-3. **O Boot aplica `springSecurity()` para você.** O livro nunca mostra
-   `SecurityMockMvcConfigurers.springSecurity()` porque
-   `@AutoConfigureMockMvc` cuida disso — isso ainda é verdade, e o how-to
-   atual "Testing With Spring Security" do Spring Boot mostra um teste
-   `@WebMvcTest` + `@WithMockUser` sem nenhum configurer manual. A forma
-   explícita `.apply(springSecurity())` continua sendo o setup documentado
-   para `MockMvcBuilders.webAppContextSetup(...)` sem Boot.
+3. **O Spring Boot 4 dividiu o suporte a testes em módulos.** `spring-security-test` sozinho não conecta mais a segurança ao `MockMvc`. Use `spring-boot-starter-security-test`, como mostrado no início desta lição.
 
 4. **`MockMvcTester` é o novo front end.** O Spring Framework 6.2 / Spring
    Boot 3.4 adicionou uma alternativa baseada em AssertJ ao `MockMvc`,
@@ -563,14 +564,7 @@ coisas se moveram ao redor disso:
   `Authentication` ou principal. Se tudo que você precisa é um username ou
   conjunto de roles diferente, isso é um atributo em `@WithMockUser`, ou
   uma meta-annotation empilhando ele — nenhuma factory necessária.
-- **As annotations populam o `SecurityContextHolder` da *thread do
-  teste*, então não fazem nada para testes reais over-the-wire.** Um
-  teste `@SpringBootTest(webEnvironment = RANDOM_PORT)` conduzindo
-  `TestRestTemplate` contra um servidor ao vivo é tratado por uma thread
-  diferente no container servlet; `@WithMockUser` não tem efeito ali.
-  Esses testes precisam autenticar o próprio request (header HTTP Basic,
-  bearer token, form post real) — que é a técnica da seção 20.5, aplicada
-  por necessidade em vez de escolha.
+- **`@WithMockUser` não faz nada contra um servidor real.** Com `webEnvironment = RANDOM_PORT`, a requisição roda em outra thread. No meu teste, a resposta foi 401 mesmo com a anotação. Envie o login na requisição, com um cabeçalho HTTP Basic ou um token.
 - **Annotation vs. `RequestPostProcessor` é uma decisão de ordenação, não
   de estilo.** A annotation configura segurança antes que o corpo do teste
   construa o request; `.with(user(...))` muta o request depois de

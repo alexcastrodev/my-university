@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -125,6 +125,7 @@ class CsrfTests {
   }
 
   @Test
+  @WithMockUser
   void helloPostWithCsrfTokenIsOk() throws Exception {
     mvc.perform(post("/hello").with(csrf()))
         .andExpect(status().isOk());
@@ -144,6 +145,17 @@ mvc.perform(post("/hello").with(csrf().useInvalidToken())); // valid shape, wron
 `asHeader()` is the right choice when the production client is JavaScript reading the token from a cookie, because that is how the token actually arrives — testing the parameter form there tests a path no real client uses. `useInvalidToken()` distinguishes "the filter rejects a *wrong* token" from "the filter rejects a *missing* one"; the bare no-token test alone can't tell you whether the token value is being compared at all.
 
 Note what `csrf()` deliberately does *not* do: it doesn't go fetch a token the way a browser would by first `GET`ting a page. It writes a valid token straight into the request and the repository, skipping the delivery mechanism entirely. So these tests validate `CsrfFilter`'s enforcement, not whether your Thymeleaf form actually renders the hidden input or your cookie repository actually reaches the frontend. That end of the story needs a `GET` that asserts the rendered token is present, or a real browser test.
+
+The test with the token needs `@WithMockUser`: CSRF is checked first and the login after it, so without a user the answer is 401.
+
+**The real server can answer 401 where the test says 403.** `MockMvc` does not go through the error page. I made the same `POST`, with the right user and without a token:
+
+| How | Status |
+|---|---|
+| `MockMvc` | 403 |
+| real server (`RANDOM_PORT`) | 401 |
+
+On the real server, the 403 goes to `/error`, which also asks for a login. To have the same code in both, allow `DispatcherType.ERROR`, as shown in `spring-security-csrf-protection`.
 
 ### Testing CORS: reproducing the preflight by hand
 
@@ -175,7 +187,7 @@ class CorsTests {
 }
 ```
 
-Both header names are required for the request to be treated as a preflight — `Origin` alone makes it a plain `OPTIONS` request and no CORS processing happens, which produces a confusing "the header just isn't there" failure that looks like a broken CORS config rather than a broken test.
+Send both headers. With only `Origin`, the request is not a preflight: it is a normal `OPTIONS`, and the CORS rule refused it with 403, because `OPTIONS` was not in the list of allowed methods.
 
 The `status().isOk()` assertion earns its place for a specific reason discussed in `spring-security-cors-configuration`: preflight requests carry **no credentials**. If CORS handling isn't wired into the security chain (`http.cors(...)` missing, or only `@CrossOrigin` on the controller), Spring Security rejects the preflight with `401` before any CORS logic runs. So a preflight test that fails on status rather than on headers is telling you about *ordering*, not about your `CorsConfiguration` values.
 
@@ -197,7 +209,7 @@ Without it, a config that accidentally allows every origin passes the positive t
 
 Every test above assumes `MockMvc` is running requests through Spring Security's `FilterChainProxy`. If it isn't, the CSRF and CORS tests assert nothing — a token-less `POST` returns `200` because no `CsrfFilter` ever ran, and the "wrong" answer is indistinguishable from a passing test only in the CSRF case, which is precisely the case where a false green is dangerous.
 
-With Spring Boot, `@AutoConfigureMockMvc` wires the filters in for you. Without Boot, apply the configurer explicitly:
+With Spring Boot 4, `@AutoConfigureMockMvc` adds the filters, but only if `spring-boot-starter-security-test` is in the project. Without Spring Boot, add them yourself:
 
 ```java
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -216,11 +228,18 @@ void setup() {
 - `MockMvcBuilders.standaloneSetup(controller)` — builds a minimal MVC environment with no filter chain at all. Fine for testing a controller's mapping and serialization, useless for testing security.
 - `@AutoConfigureMockMvc(addFilters = false)` — a common workaround for "my controller tests all fail with 401" that silently converts every security assertion in the class into a no-op.
 
-Method security is different and doesn't depend on any of this, since it's AOP rather than filters — but it has its own version of the same trap. `@EnableMethodSecurity` lives on a `@Configuration` class, and slice tests like `@WebMvcTest` don't load arbitrary `@Configuration` classes. In a slice, import it explicitly, or use `@SpringBootTest` as the book does:
+**`@WebMvcTest` does not load your security rules.** It ignores your `@Configuration` classes and uses the default security of Spring Boot. I called two endpoints with a user who had only the authority `read`:
+
+| Endpoint | Without `@Import` | With `@Import` |
+|---|---|---|
+| `/admin`, with `hasRole("ADMIN")` | **200** | 403 |
+| method with `@PreAuthorize("hasAuthority('write')")` | **200** | 403 |
+
+Import the classes, or use `@SpringBootTest`:
 
 ```java
 @WebMvcTest(NameController.class)
-@Import(MethodSecurityConfig.class)   // otherwise @PreAuthorize is simply not enforced
+@Import({ SecurityConfig.class, MethodSecurityConfig.class })
 class NameControllerTests { }
 ```
 
