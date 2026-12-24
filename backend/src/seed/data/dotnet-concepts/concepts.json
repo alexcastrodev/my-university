@@ -762,7 +762,7 @@
     "category": "Platform & Tooling",
     "title": "Central Package Management and Package Source Mapping",
     "topic": "NuGet & Packaging",
-    "summary": "Centralize versions in Directory.Packages.props (VersionOverride, transitive pinning, global references) and map package IDs to feeds in nuget.config to stop dependency confusion, with the real errors and the limits of each.",
+    "summary": "I asked for a package of my company and received another, from the public source, with the same name. How to keep all the versions in one file, and say where each package may come from.",
     "publishedAt": "2026-10-15",
     "requires": [
       "nuget-restore-versions-and-dependency-resolution"
@@ -809,7 +809,7 @@
     "category": "Platform & Tooling",
     "title": "Packaging and Publishing a NuGet Library",
     "topic": "NuGet & Packaging",
-    "summary": "How dotnet pack turns a project into a package (metadata, readme, symbols, Source Link), the SemVer and VersionSuffix rules, package validation catching a CP0002 breaking change, testing the package from a local feed, and what pushing to nuget.org or a private feed means.",
+    "summary": "I renamed a method, and the build of the package refused: whoever used the old one would break. How to create, test and publish a NuGet package without surprising who depends on it.",
     "publishedAt": "2026-10-15",
     "requires": [
       "central-package-management-and-package-source-mapping"
@@ -871,7 +871,7 @@
     "category": "Platform & Tooling",
     "title": "Multi-Targeting and .NET Standard",
     "topic": "NuGet & Packaging",
-    "summary": "What TargetFrameworks produces in a package, how NuGet picks the assembly for a net8.0 or net10.0 consumer, #if symbols, polyfills such as IsExternalInit, what netstandard2.0 is still for, and which C# features survive on an old target.",
+    "summary": "The same package ran one code in a .NET 10 application, and another in a .NET 8 one. How to serve old and new versions with a single library, and when this is not worth it.",
     "publishedAt": "2026-10-15",
     "requires": [
       "packaging-and-publishing-a-nuget-library"
@@ -927,7 +927,7 @@
     "category": "Platform & Tooling",
     "title": "NuGet Supply Chain: Audit, Lock Files and Minimum Publish Age",
     "topic": "NuGet & Packaging",
-    "summary": "Defense in depth for NuGet with real output from the 11.0.100 SDK: NuGetAudit modes and levels, packages.lock.json with --locked-mode (NU1004 versus NU1403), transitive pinning, package signatures and the new minimum publish age (minPublishAgeHours, NU1020).",
+    "summary": "I configured NuGet to refuse packages that are too new, and SDK 10 ignored it without any warning. Four protections against dangerous packages, and what each one lets through.",
     "publishedAt": "2026-11-12",
     "requires": [
       "nuget-restore-versions-and-dependency-resolution",
@@ -990,7 +990,7 @@
     "category": "Platform & Tooling",
     "title": "CI/CD for .NET: GitHub Actions, SBOM, SourceLink and Signing",
     "topic": "NuGet & Packaging",
-    "summary": "A build, test and publish pipeline measured on a toy library: locked restore with and without cache, coverlet, ReportGenerator and MTP coverage with a failing gate, deterministic builds (what changes the hash), SourceLink read from the PDB, MinVer versions from tags, NuGetAudit on a real vulnerable package, CycloneDX and SPDX SBOMs, dotnet nuget sign with a test certificate, push with --skip-duplicate, and trusted publishing, attestations and pipeline security from the docs.",
+    "summary": "The same code, compiled in two folders, generated two different files. A ready pipeline for .NET, how to publish without keeping a password, and how to prove from which code a file came.",
     "publishedAt": "2026-11-19",
     "requires": [
       "nuget-restore-versions-and-dependency-resolution"

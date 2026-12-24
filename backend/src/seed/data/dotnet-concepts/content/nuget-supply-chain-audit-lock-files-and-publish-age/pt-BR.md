@@ -1,139 +1,91 @@
 ---
-version: 1.0
-updatedAt: 2026-11-12
+version: 1.1
+updatedAt: 2026-12-24
 title: "Cadeia de suprimentos do NuGet: audit, lock file e idade mínima de publicação"
-summary: Defesa em camadas no NuGet com saídas reais do SDK 11.0.100, incluindo NuGetAudit e seus níveis, packages.lock.json com --locked-mode (NU1004 e NU1403), pinning transitivo, assinaturas e a nova idade mínima de publicação (minPublishAgeHours, NU1020).
+summary: "Configurei o NuGet para recusar pacotes novos demais, e o SDK 10 ignorou sem nenhum aviso. Quatro proteções contra pacotes perigosos, e o que cada uma deixa passar."
 ---
 ## Objective
 
-Cada `PackageReference` é código de um desconhecido que roda no seu agente de
-build e em produção. O NuGet tem várias defesas contra isso, e cada uma responde
-a uma pergunta diferente: esta versão é conhecida como vulnerável (`NuGetAudit`),
-este é o mesmo conteúdo que eu restaurei da última vez (o lock file e seus
-hashes), veio do feed que eu pretendia (Package Source Mapping), e ela é nova
-demais, de modo que ninguém teve tempo de notar uma versão maliciosa (a idade
-mínima de publicação que chegou com o SDK do .NET 11). Este concept coloca todas
-lado a lado: o que cada uma impede, o que não impede, os avisos e erros exatos
-que obtive do SDK 11.0.100 e como combiná-las sem quebrar todo build. Os
-fundamentos de restore e a mecânica do lock file estão no concept de restore, e
-Central Package Management e source mapping têm concept próprio; este é a visão
-de defesa em profundidade e a nova configuração de idade.
+Cada pacote que você instala é código de um estranho, rodando no seu servidor. Quando um pacote popular é invadido, alguém costuma perceber em poucos dias. Então o .NET 11 trouxe uma ideia simples: **não aceitar pacotes novos demais**.
+
+Testei a mesma configuração em dois SDKs. Para ver o efeito sem esperar, usei uma idade exagerada:
+
+| SDK | `dotnet package add Newtonsoft.Json` escolheu |
+|---|---|
+| 11.0.101 | 13.0.3, a antiga, como pedido |
+| 10.0.405 | 13.0.4, a mais nova: **ignorou a configuração, sem nenhum aviso** |
+
+Esta lição mostra quatro proteções, e o que cada uma não vê.
 
 ## Use Cases
 
-- Falhar um job de CI quando algum pacote do grafo, direto ou transitivo, tem advisory alto ou crítico conhecido.
-- Fazer o restore no agente de build falhar se o conteúdo de um pacote difere do que um desenvolvedor restaurou.
-- Esperar alguns dias antes que as ferramentas automáticas adotem uma versão recém-publicada.
-- Decidir qual defesa responde a qual incidente: uma CVE, uma versão sequestrada, uma colisão de nome, uma versão envenenada.
+- Parar o build quando um pacote tem uma falha grave.
+- Garantir que o servidor recebe os mesmos arquivos que você testou.
+- Diminuir o risco de instalar um pacote invadido ontem.
 
 ## Deep Dive
 
-### O que cada defesa impede
+Rodei tudo nos SDKs 10.0.405 e 11.0.101.
 
-| Defesa | Impede | Não impede |
+| Proteção | Evita | Não evita |
 |---|---|---|
-| `NuGetAudit` | adotar ou manter uma versão com advisory publicado | uma versão maliciosa que ninguém reportou ainda |
-| Lock file, `--locked-mode` | uma versão ou conteúdo que mudou desde o último restore | o primeiro restore, antes de o arquivo existir |
-| Package Source Mapping | um ID de pacote vindo do feed errado | um pacote ruim no feed certo |
-| Idade mínima de publicação | a escolha automática de uma versão nova demais | um pacote fixado à mão, ou que já está no grafo |
+| Auditoria | Pacotes com uma falha **conhecida** | Uma falha que ninguém descobriu |
+| Arquivo de lock | Um pacote que mudou desde a última vez | A primeira vez |
+| [Mapa de fontes](central-package-management-and-package-source-mapping) | Um pacote da fonte errada | Um pacote ruim na fonte certa |
+| Idade mínima | Um pacote novo demais | Uma versão que você escreveu à mão |
 
-Nenhuma linha cobre o risco inteiro, e é por isso que se empilham as defesas. A
-mesma tabela serve de guia de leitura para as seções abaixo.
+Nenhuma basta sozinha. As duas primeiras valem a pena em todo projeto:
 
-### NuGetAudit: modos, níveis e de onde vêm os dados
-
-O audit roda durante o restore e baixa os dados de vulnerabilidade do nuget.org
-(o log do restore mostra requisições a `api.nuget.org/v3/vulnerabilities/index.json`).
-Tudo abaixo é do SDK .NET 11.0.100 com um projeto `net11.0` referenciando
-`Microsoft.EntityFrameworkCore` 8.0.0, que depende de
-`Microsoft.Extensions.Caching.Memory` 8.0.0. Sem nenhuma configuração de audit:
-
-```text
-warning NU1903: Package 'Microsoft.Extensions.Caching.Memory' 8.0.0 has a known high severity vulnerability,
-https://github.com/advisories/GHSA-qj66-m88j-hmgj
+```xml
+<PropertyGroup>
+  <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  <WarningsAsErrors>$(WarningsAsErrors);NU1903;NU1904</WarningsAsErrors>
+</PropertyGroup>
 ```
 
-O pacote é transitivo, e o aviso apareceu por padrão: em projetos que miram um
-framework recente `NuGetAuditMode` é `all`. Mudando as configurações:
+### 1. Auditoria
 
-| Configuração | Resultado neste projeto |
+Já vem ligada. Ao restaurar, ela avisa, até sobre pacotes que vieram com outros:
+
+```text
+warning NU1903: Package 'Microsoft.Extensions.Caching.Memory' 8.0.0 has a known high severity vulnerability
+```
+
+Mas um aviso não para nada. Com o `WarningsAsErrors`, ele virou erro. Os códigos vão de `NU1901` (baixa) a `NU1904` (crítica).
+
+Cuidado com uma armadilha: o comando abaixo mostra as falhas, e termina **com sucesso** (código 0). Ele não serve para parar o pipeline.
+
+```bash
+dotnet list package --vulnerable --include-transitive
+```
+
+Se ainda não há correção, aceite só aquela falha, com um motivo e uma data:
+
+```xml
+<!-- ainda sem correção, rever em 2027-02-01 -->
+<ItemGroup>
+  <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-qj66-m88j-hmgj" />
+</ItemGroup>
+```
+
+### 2. Arquivo de lock
+
+O `packages.lock.json` guarda a assinatura de cada arquivo. Faça commit dele, e no pipeline:
+
+```bash
+dotnet restore --locked-mode
+```
+
+| Erro | O que significa |
 |---|---|
-| nenhuma | `NU1903` |
-| `<NuGetAuditMode>direct</NuGetAuditMode>` | sem aviso (o pacote é transitivo) |
-| `<NuGetAuditLevel>critical</NuGetAuditLevel>` | sem aviso (o advisory é alto) |
-| `<NuGetAudit>false</NuGetAudit>` | sem aviso |
-| `WarningsAsErrors` com `NU1901;NU1902;NU1903;NU1904` | `error NU1903: Warning As Error: ...` e o restore falha |
+| `NU1004` | Alguém mudou uma versão e não atualizou o arquivo |
+| `NU1403` | **Mesma versão, conteúdo diferente.** Pare e investigue |
 
-Os quatro códigos seguem a severidade: `NU1901` baixa, `NU1902` moderada,
-`NU1903` alta, `NU1904` crítica. `direct` é um ponto cego por definição, então
-use `all` no CI. Para ver o quadro todo, `dotnet list package --vulnerable --include-transitive`
-imprimiu `Transitive Package ... Microsoft.Extensions.Caching.Memory 8.0.0 High`
-com a URL do advisory, e `dotnet nuget why app.csproj Microsoft.Extensions.Caching.Memory`
-imprimiu o caminho `Microsoft.EntityFrameworkCore@8.0.0 > Microsoft.Extensions.Caching.Memory@8.0.0`,
-que diz quem você precisa atualizar.
+Mudei uma assinatura à mão, e o segundo erro apareceu, mesmo com o pacote já na máquina.
 
-Para aceitar um advisory que você ainda não consegue corrigir, suprima aquela
-URL. É um **item**: `<NuGetAuditSuppress Include="https://github.com/advisories/GHSA-qj66-m88j-hmgj" />`
-silenciou o aviso, enquanto a mesma URL escrita como propriedade
-(`<NuGetAuditSuppress>...</NuGetAuditSuppress>`) não fez nada e o aviso continuou.
-Uma supressão é uma dívida: acrescente um comentário com o motivo e uma data.
+### 3. Idade mínima (.NET 11)
 
-### Corrigindo um pacote transitivo vulnerável
-
-Atualizar o pai é o melhor caminho, mas nem sempre é possível. O Central Package
-Management pode subir o pacote transitivo para você (a mecânica está no concept
-anterior). Com `CentralPackageTransitivePinningEnabled` e
-`<PackageVersion Include="Microsoft.Extensions.Caching.Memory" Version="8.0.1" />`
-no `Directory.Packages.props`, o restore ficou limpo e `dotnet package list --include-transitive`
-mostrou `Microsoft.Extensions.Caching.Memory 8.0.1`. No lock file a entrada
-virou `"type": "CentralTransitive"` com `"requested": "[8.0.1, )"`, então o pin
-fica visível no code review.
-
-### O lock file e o modo locked
-
-`RestorePackagesWithLockFile` grava o `packages.lock.json` com a versão resolvida
-e um `contentHash` de cada pacote, direto e transitivo. No modo locked
-(`dotnet restore --locked-mode`, ou a propriedade `RestoreLockedMode`; a forma
-por propriedade restaurou normalmente na minha execução) o NuGet compara o lock
-file com o que o projeto pede e com o que baixa. Quebrei de duas formas:
-
-```text
-# editei um contentHash e removi aquele pacote do cache local
-error NU1403: Package content hash validation failed for Microsoft.Extensions.Logging.8.0.0.
-The package is different than the last restore.
-
-# subi uma versão central sem regenerar o lock file
-error NU1004: Mistmatch between the requestedVersion of a lock file dependency marked as CentralTransitive
-and the the version specified in the central package management file. ...
-The packages lock file is inconsistent with the project dependencies so restore can't be run in locked mode.
-```
-
-Os dois erros significam coisas diferentes. `NU1004` é deriva: o projeto e o
-lock discordam, normalmente um regenerate esquecido. `NU1403` é o que importa
-para a cadeia de suprimentos: mesmo ID e versão, bytes diferentes. Removi o
-pacote do meu cache local para que o restore precisasse baixá-lo de novo e
-comparar; não testei o que acontece quando o pacote já está no cache. (Os erros
-de digitação do `NU1004` estão na mensagem real.) Faça commit do lock file,
-revise o diff como código e deixe só um `dotnet restore` deliberado, sem
-`--locked-mode`, reescrevê-lo.
-
-### Assinaturas
-
-O nuget.org assina os pacotes. `dotnet nuget verify <arquivo.nupkg> --all` no
-`Newtonsoft.Json` 13.0.3 imprimiu duas assinaturas: `Signature type: Author`
-(subject `Json.NET (.NET Foundation)`) e `Signature type: Repository` (subject
-`NuGet.org Repository by Microsoft`), cada uma com o hash do certificado. Isso
-diz quem assinou e que os bytes não foram alterados depois da assinatura. Não
-diz que o código é seguro. Exigir assinaturas no restore é uma configuração de
-confiança separada que não testei; veja a página de boas práticas de segurança.
-
-### Idade mínima de publicação, novidade do SDK do .NET 11
-
-A ideia mais nova é emprestada de outros ecossistemas: não adotar uma versão até
-que ela esteja pública há algum tempo, para que a comunidade tenha chance de
-notar uma versão maliciosa. Ela exige NuGet 8.0 e o SDK .NET 11.0.100 (ou Visual
-Studio 18.12), e é opt-in. A configuração é `minPublishAgeHours`, por fonte, no
-`nuget.config`:
+No `nuget.config`, para 3 dias:
 
 ```xml
 <packageSources>
@@ -145,81 +97,23 @@ Studio 18.12), e é opt-in. A configuração é `minPublishAgeHours`, por fonte,
 </minPublishAgeExceptions>
 ```
 
-`dotnet nuget update source nuget.org --min-publish-age-hours 72` grava o
-atributo (e `add source` aceita a mesma opção). As exceções usam a sintaxe de
-padrões do Package Source Mapping e valem para todas as versões e todas as
-fontes; um `<minPublishAgeExceptions />` vazio impede exceções herdadas de
-arquivos de configuração externos.
+O que vi no SDK 11:
 
-Para ver funcionando num feed real sem esperar uma versão nova, configurei uma
-idade longa, 15000 horas (cerca de 625 dias). No nuget.org o `Newtonsoft.Json`
-13.0.3 foi publicado em 2023-03-08 e o 13.0.4 em 2025-09-16, então só o 13.0.3
-é antigo o bastante:
+| Situação | Resultado |
+|---|---|
+| `package add`, sem versão | Escolhe uma velha o bastante |
+| `package add --version 13.0.4` | Aceita: você pediu |
+| `dotnet restore` | **Não confere a idade** |
+| `Version="13.0.*"` | Erro `NU1020`: não funcionam juntos |
 
-```text
-$ dotnet package add Newtonsoft.Json
-... PackageReference for package 'Newtonsoft.Json' version '13.0.3' added ...
-
-$ dotnet package add Newtonsoft.Json --version 13.0.4      # pedido explícito
-... version '13.0.4' added ...                              # ignora a idade
-
-$ dotnet package update Newtonsoft.Json                    # a partir da 12.0.1
-Packages with newer versions that have not reached the configured minimum publish age: Newtonsoft.Json.
-    Updating Newtonsoft.Json 12.0.1 to 13.0.3.
-```
-
-A versão estável mais nova no nuget.org é a 13.0.4, então a idade mudou a
-escolha. Com `minPublishAgeExceptions` para `Newtonsoft.*`, o mesmo update foi
-para a 13.0.4. `dotnet package update --vulnerable` a partir da 12.0.1 escolheu
-a 13.0.1, a menor versão sem advisory conhecido. Segundo a documentação do
-NuGet, a idade ainda vale nesse caminho, então uma correção recém-publicada não
-é adotada automaticamente e você decide se espera ou pede a versão pelo nome.
-
-Três limites importam mais que o recurso:
-
-- **O restore não impõe a idade.** Com a referência 13.0.4 acima no projeto, `dotnet restore` funcionou. A documentação diz o mesmo para pacotes transitivos e para uma versão digitada à mão: a idade filtra só escolhas automáticas.
-- **Versões flutuantes são rejeitadas.** Uma referência `Version="13.0.*"` com idade na fonte falhou no restore: `error NU1020: The following PackageReference items cannot specify a floating version because package source cooldown is enabled: Newtonsoft.Json.` A exceção para `Newtonsoft.*` fez a mesma referência restaurar. A documentação acrescenta que, com Package Source Mapping, só as fontes mapeadas para o pacote são consideradas; não testei isso.
-- **Depende da data de publicação.** A documentação diz que uma fonte que não devolve datas faz o comando falhar em vez de adivinhar, e que espelhos podem informar a data da cópia em vez da original. Confira o seu feed interno.
-
-A documentação também diz que cada fonte é avaliada de forma independente (uma
-versão antiga o bastante numa fonte pode ser escolhida mesmo que outra fonte a
-tenha como nova demais), então combine com source mapping.
-
-### Uma mudança de restore no .NET 11
-
-Mais uma mudança vai na mesma direção. Quando a versão pedida não existe, o
-restore costumava escolher a "próxima melhor" versão nas fontes e também na pasta
-global de pacotes. No .NET 11 ele olha só as fontes (NU1603 como aviso, ou NU1102
-quando nenhuma fonte tem uma versão maior), então duas máquinas com caches
-diferentes escolhem a mesma versão. Não reproduzi; vem da página de breaking
-change linkada abaixo. O conselho prático é o mesmo de todo o resto: referencie
-versões que existem nas suas fontes.
+Ou seja, ela protege o momento da **escolha**. E como o SDK 10 ignora o atributo, fixe o SDK do time com o [global.json](dotnet-support-lifecycle-and-choosing-a-target).
 
 ## Trade-offs
 
-- **Audit como erro bloqueia releases que você não consegue corrigir ainda.** Um
-  advisory novo quebra todo build no mesmo dia. Mantenha os avisos visíveis
-  localmente e torne `NU1901` a `NU1904` erros num job só, com supressão e um
-  motivo como saída.
-  ```xml
-  <WarningsAsErrors>$(WarningsAsErrors);NU1903;NU1904</WarningsAsErrors>
-  ```
-- **`NuGetAuditMode` `direct` esconde o suspeito de sempre.** A maioria dos
-  advisories está em pacotes transitivos, como mostra o exemplo do `Caching.Memory`.
-- **Um lock file move o trabalho para o review.** Toda atualização toca dois
-  arquivos e o `--locked-mode` falha até alguém regenerar o lock. Esse atrito é o
-  objetivo, mas precisa de um dono.
-- **`NU1403` também pode ser uma republicação legítima.** Trate como "pare e
-  investigue", não como "tente de novo".
-- **Uma idade de publicação atrasa correções também.** Um patch novo para uma
-  vulnerabilidade espera junto com o resto. Use uma versão explícita depois de
-  ler o release, o que não remove a idade dos outros pacotes, em vez de uma
-  exceção, que remove.
-- **A idade é um quebra-molas, não um veredito.** Ela exige que o pacote seja
-  notado dentro da sua janela e não vale para o restore. Não confie nela para
-  pacotes que já estão no grafo.
-- **Versões flutuantes e idade não combinam.** Troque `1.2.*` por uma versão fixa
-  mais um lock file.
+- **Parar por uma falha pode travar uma correção urgente**: uma falha publicada hoje para todos os builds. Combine quem pode aceitá-la, e por quanto tempo.
+- **Esperar 3 dias também atrasa as boas correções**: para uma falha grave, peça a versão à mão.
+- **O arquivo de lock dá trabalho nas revisões**: olhe-o como código. É ali que aparece um pacote estranho.
+- **Menos pacotes é a melhor proteção**: antes de adicionar um, veja se o .NET já não faz.
 
 ## Lab
 
