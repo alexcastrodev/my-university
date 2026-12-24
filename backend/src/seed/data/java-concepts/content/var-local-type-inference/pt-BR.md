@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-18
+version: 1.1
+updatedAt: 2026-12-24
 title: "var: Inferência de Tipo de Variável Local"
 summary: "var permite que o compilador infira o tipo estático de uma variável local a partir do seu inicializador — não é tipagem dinâmica nem Object, e combiná-lo com o operador diamond silenciosamente produz ArrayList<Object>."
 ---
@@ -243,7 +243,7 @@ var names = new ArrayList<>();   // ArrayList<Object>, though a List<String> was
 names.add(42);                   // no complaint here
 ```
 
-- **Custo zero em runtime** — o tipo é resolvido e embutido no arquivo de classe em tempo de compilação, então `var` emite exatamente o mesmo bytecode, byte a byte, que a declaração explícita. Não há checagem de tipo em runtime, nem reflexão, nem efeito na compatibilidade binária da classe envolvente; supor o contrário é um mal-entendido comum sobre o recurso.
+- **Nenhum custo em runtime.** O tipo é decidido na compilação. Mas o `var` pega o tipo do **lado direito**: `var l = new ArrayList<String>()` faz de `l` um `ArrayList`, enquanto em `List<String> l = ...` ele é uma `List`. O bytecode só é igual ao de `ArrayList<String> l = ...`. Para uma variável local, isso raramente importa.
 
 - **Convenção de equipe importa mais que a regra** — como a linguagem permite `var` em qualquer lugar em que uma local seja permitida, a consistência precisa vir de um acordo de estilo (por exemplo: usar quando o lado direito é um construtor ou um cast, evitar para chamadas de método simples). Sem um, um código-base acaba misturando os dois estilos linha a linha sem nenhum motivo perceptível.
 

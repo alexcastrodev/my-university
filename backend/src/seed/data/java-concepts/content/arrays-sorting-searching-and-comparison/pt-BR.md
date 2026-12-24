@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-21
+version: 1.1
+updatedAt: 2026-12-24
 title: Arrays: Ordenação, Busca e Comparação Profunda
 summary: Cobre a divisão de Arrays.sort entre primitivos e Comparator, o comportamento indefinido e silencioso de binarySearch em dados não ordenados, e por que equals/toString precisam de suas variantes "deep" para arrays aninhados.
 ---
@@ -70,11 +70,8 @@ for (int i = 0, j = scores2.length - 1; i < j; i++, j--) {
 ```java
 int[] unsorted = { 5, 3, 8, 1, 9 };
 
-int index = Arrays.binarySearch(unsorted, 8);
-System.out.println(index); // may print 2 (correct by luck), or an unrelated,
-                            // wrong index, or a negative "not found" result —
-                            // the JDK makes no guarantee either way, and the
-                            // outcome can differ across JDK versions or inputs
+Arrays.binarySearch(unsorted, 8);   // 2: certo, por sorte
+Arrays.binarySearch(unsorted, 3);   // -1: "não achou", e ele está lá"
 ```
 
 O único uso seguro é ordenar primeiro, depois buscar:
@@ -85,7 +82,15 @@ Arrays.sort(data);                         // [1, 3, 5, 8, 9] — precondition s
 int found = Arrays.binarySearch(data, 8);  // 3 — guaranteed correct
 ```
 
-Se o valor estiver ausente, `binarySearch` retorna `-(ponto de inserção) - 1` — sempre negativo, nunca apenas `-1` — então `index >= 0` é a verificação correta de "foi encontrado", não `index != -1`.
+Se o valor não estiver lá, o resultado é `-(ponto de inserção) - 1`, sempre negativo. Ele só é `-1` quando o valor entraria na primeira posição: em `{1, 3, 5}`, procurar 0 dá `-1`, e procurar 4 dá `-3`. Por isso, compare com `index >= 0`, e nunca com `index != -1`.
+
+A busca precisa usar **a mesma ordem** da ordenação. Em um array decrescente, sem o `Comparator`, ela não acha o que está lá:
+
+```java
+Integer[] desc = { 8, 5, 3, 1 };
+Arrays.binarySearch(desc, 8);                              // -5: "não achou"
+Arrays.binarySearch(desc, 8, Comparator.reverseOrder());   // 0
+```
 
 ### `Arrays.equals` vs `Arrays.deepEquals`: referência vs. conteúdo para arrays aninhados
 
@@ -137,9 +142,10 @@ Arrays.fill(zeros, 1, 3, 9);                      // [7, 9, 9, 7] — fills only
   Integer[] boxed = {3, 1, 2};
   Arrays.sort(boxed, Comparator.reverseOrder()); // simple, allocates boxed Integers
   ```
-- **`binarySearch` em um array não ordenado é um bug de corretude silencioso, não uma falha explícita** — não há exceção para pegar em testes, então o erro tende a aparecer depois, como um defeito de "a busca encontrou o item errado" longe da causa real.
+- **`binarySearch` em um array não ordenado dá uma resposta errada, e não um erro.** E pode acertar no teste, por sorte:
   ```java
-  Arrays.binarySearch(new int[]{5, 3, 8}, 8); // undefined result — no exception thrown
+  Arrays.binarySearch(new int[]{5, 3, 8}, 8); // 2, certo por sorte
+  Arrays.binarySearch(new int[]{5, 3, 8, 1, 9}, 3); // -1, e o 3 está lá
   ```
 - **`equals`/`toString` vs `deepEquals`/`deepToString` é fácil de errar exatamente uma vez, em uma asserção de teste, e depois confiar para sempre** — um `assertTrue(Arrays.equals(expected2D, actual2D))` que deveria estar comparando conteúdo vai passar ou falhar baseado na identidade de objeto das linhas, não em seus valores.
   ```java

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-18
+version: 1.1
+updatedAt: 2026-12-24
 title: "Text Blocks: Literais String Multi-Linha"
 summary: "Como o text block com aspas triplas escreve SQL, JSON e HTML multi-linha sem escapes de \n ou concatenação com + — e o algoritmo preciso de whitespace incidental por trás disso, onde a própria coluna do delimitador de fechamento decide quanta indentação é removida, espaços finais desaparecem a menos que sejam presos com \s, e terminadores de linha são normalizados para \n. Continua sendo exatamente uma String em runtime, sem interpolação e sem forma de diferenciá-la de um literal comum."
 ---
@@ -193,7 +193,7 @@ String b = """
     """;          // "    x\n"  — same content, delimiter 4 columns left
 ```
 
-- **Sem interpolação.** Diferente de template literals em outras linguagens, `${...}` e afins não existem aqui; injetar um valor ainda significa `formatted()`, `String.format()`, ou concatenação — e para SQL especificamente, isso significa que um text block não faz nada para ajudar a evitar injeção, então placeholders de parâmetro continuam obrigatórios:
+- **Não há interpolação, e o `formatted()` não escapa nada.** Um nome com aspas quebra o JSON do exemplo acima: com `a"b`, o resultado é `{"user": "a"b", ...}`. Para montar JSON, use uma biblioteca como o Jackson. Para SQL, mantenha o `?` e um `PreparedStatement`:
 
 ```java
 String sql = """

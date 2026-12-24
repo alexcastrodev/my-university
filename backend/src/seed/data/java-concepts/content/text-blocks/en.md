@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-18
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -191,7 +191,7 @@ String b = """
     """;          // "    x\n"  — same content, delimiter 4 columns left
 ```
 
-- **No interpolation.** Unlike template literals in other languages, `${...}` and friends do not exist here; injecting a value still means `formatted()`, `String.format()`, or concatenation — and for SQL specifically, that means a text block does nothing to help you avoid injection, so parameter placeholders remain mandatory:
+- **There is no interpolation, and `formatted()` does not escape anything.** A name with a quote breaks the JSON of the example above: with `a"b`, the result is `{"user": "a"b", ...}`. To build JSON, use a library such as Jackson. For SQL, keep the `?` and a `PreparedStatement`:
 
 ```java
 String sql = """

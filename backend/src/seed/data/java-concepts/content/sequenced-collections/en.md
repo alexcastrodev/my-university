@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -88,7 +88,7 @@ nums.add(4);
 System.out.println(rev);        // [4, 3, 2, 1] — rev reflects the mutation
 ```
 
-This is the same relationship `Collections.unmodifiableList` or a `subList` has to its backing list — `reversed()` returns a genuine view backed by the original collection, so a structural change to either side is visible through the other. It replaces the older idiom of calling the mutating `Collections.reverse(list)` (which permanently reorders the original) just to iterate backwards once:
+`reversed()` returns a view: writing to it also changes the original (`rev.add(0)` puts the 0 at the **beginning** of `nums`). Unlike a `subList`, it goes on working when the original changes size. It replaces the old habit of calling `Collections.reverse(list)`, which reorders the original, just to go through it backwards once:
 
 ```java
 // before JEP 431 — mutates the list just to read it in reverse
@@ -103,25 +103,31 @@ for (String n : names.reversed()) { /* ... */ }
 ### An LRU cache using SequencedMap directly
 
 ```java
-class LruCache<K,V> extends LinkedHashMap<K,V> {
+class LruCache<K, V> {
+    private final LinkedHashMap<K, V> map = new LinkedHashMap<>();
     private final int capacity;
-    LruCache(int capacity) { super(16, 0.75f, true); this.capacity = capacity; }
+    LruCache(int capacity) { this.capacity = capacity; }
 
-    void put2(K k, V v) {
-        if (containsKey(k)) putLast(k, v);      // move to most-recently-used position
-        else {
-            put(k, v);
-            if (size() > capacity) pollFirstEntry();   // evict the least-recently-used entry
-        }
+    V get(K key) {
+        V value = map.get(key);
+        if (value != null) map.putLast(key, value);        // it becomes the most recent
+        return value;
+    }
+
+    void put(K key, V value) {
+        map.putLast(key, value);
+        if (map.size() > capacity) map.pollFirstEntry();   // the oldest one leaves
     }
 }
 ```
 
-`LinkedHashMap`'s third constructor argument (`accessOrder = true`) already reorders entries on `get()`; `SequencedMap`'s `putLast`/`pollFirstEntry` give the eviction and re-insertion logic a direct, named API instead of relying on `LinkedHashMap`'s own `removeEldestEntry()` override hook.
+The map is a private field on purpose. If the class extended `LinkedHashMap`, callers would also get the inherited `put()`, which does not respect the limit: in my test, a cache with capacity 2 reached 100 entries that way. This example is for a single thread.
 
 ## Trade-offs
 
-- **This is a pure addition, not a replacement.** No existing method was deprecated or removed — `list.get(0)` still works exactly as before; `SequencedCollection` only adds a second, more general way to say the same thing, which matters when writing code generic across `List`/`Deque`/`LinkedHashSet` rather than when working with one concrete type you already know.
+- **Not everything accepts the new methods.** They compile on every `SequencedCollection`, but `addFirst` on a `TreeSet` and `putFirst` on a `TreeMap` throw `UnsupportedOperationException`: there, the position comes from the order. And `removeFirst()` on a large `ArrayList` is slow, because it shifts all the others: emptying one with 200,000 elements took 2 seconds, against 3 ms in an `ArrayDeque`.
+- **Compile with `--release`.** With `-source 17 -target 17` on a newer JDK, `list.removeFirst()` compiles, and then fails on Java 17 with `NoSuchMethodError`. With `--release 17`, the compiler refuses it.
+- **No existing method was removed.** `list.get(0)` still works. The new methods are worth more in code that accepts any `SequencedCollection`.
 - **The exclusion of `HashSet`/`HashMap`/`PriorityQueue` is a feature, not a gap.** Retrofitting them would have made a promise about iteration stability none of the three can actually keep — if you need first/last semantics, the fix is switching to `LinkedHashSet`/`LinkedHashMap`/an actual sorted structure, not asking why `HashMap` lacks `firstEntry()`.
 - **A `reversed()` view being live, not a copy, is a real behavior to design around.** Passing a `list.reversed()` view somewhere that later mutates the original list changes what the view yields on its next read — usually the desired behavior for a live report, a bug if the caller assumed a snapshot; take an explicit copy (`new ArrayList<>(list.reversed())`) when a frozen order is what's actually needed.
 - **This lands on top of the existing type hierarchy, so a type already had partial coverage before JDK 21** — `Deque` already had `getFirst()`/`addFirst()` etc. long before `SequencedCollection` existed; JEP 431 didn't add new behavior to `Deque`, it gave that already-existing shape a name and extended the same shape to `List`, `LinkedHashSet`, and the map side, which previously had nothing comparable.

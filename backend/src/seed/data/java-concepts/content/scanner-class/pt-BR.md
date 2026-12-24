@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-24
 title: A Classe Scanner
 summary: "Scanner tokeniza a entrada vinda de System.in, de uma String ou de um arquivo via pares hasNextX()/nextX(), com uma armadilha clássica: nextInt() deixa a quebra de linha final sem consumir, então um nextLine() seguinte lê uma string vazia em vez da próxima linha de verdade."
 ---
@@ -22,7 +22,7 @@ summary: "Scanner tokeniza a entrada vinda de System.in, de uma String ou de um 
 ```java
 Scanner console = new Scanner(System.in);              // keyboard
 Scanner fromString = new Scanner("42 3.14 done");        // a String
-Scanner fromFile = new Scanner(Paths.get("data.txt"));   // a file, via Path (JDK 10+)
+Scanner fromFile = new Scanner(Path.of("data.txt"));     // a file
 ```
 
 Qualquer coisa que implemente `Readable` ou `ReadableByteChannel` pode alimentar um `Scanner` — um `FileReader` resolve para o construtor `Scanner(Readable)` da mesma forma que `System.in` (um `InputStream`) resolve para `Scanner(InputStream)`.
@@ -40,6 +40,18 @@ while (sc.hasNextInt()) {
 `hasNextInt()` espia se o *próximo token* pode ser interpretado como `int` sem consumi-lo; `nextInt()` consome e o retorna. Chamar um `nextX()` sem checar antes o `hasNextX()` correspondente lança `InputMismatchException` se o token não casar, ou `NoSuchElementException` se não sobrar token nenhum — checar antes é o que faz o loop terminar de forma limpa em vez de travar no primeiro token que não casa ou que falta.
 
 `nextDouble()` casa com qualquer coisa que possa ser lida como `double`, incluindo um inteiro simples como `2` — então misturar tipos na mesma leitura importa numa ordem específica: cheque o tipo mais específico primeiro. Ler um fluxo `int`-depois-`double` chamando `nextDouble()` antes de `nextInt()` lê silenciosamente *ambos* como doubles, porque o padrão de `nextDouble()` também casa com um token inteiro.
+
+**O formato do número depende do idioma da máquina.** O mesmo programa que lê `3.14` em um servidor em inglês falha em um computador em português do Brasil, onde o separador decimal é a vírgula. Pior: ali, `1.234` é lido como mil duzentos e trinta e quatro, sem nenhum erro.
+
+```java
+var sc = new Scanner("3.14").useLocale(Locale.of("pt", "BR"));
+sc.nextDouble();   // InputMismatchException: ele espera 3,14
+
+new Scanner("1.234").useLocale(Locale.of("pt", "BR")).nextDouble();   // 1234.0
+new Scanner("3.14").useLocale(Locale.ROOT).nextDouble();              // 3.14
+```
+
+Para ler arquivos e dados de outros sistemas, chame sempre `useLocale(Locale.ROOT)`.
 
 ### A armadilha clássica: `nextInt()` seguido de `nextLine()`
 
@@ -98,9 +110,10 @@ Fechar um `Scanner` fecha o `Readable`/stream que o alimenta (se essa fonte impl
 ## Trade-offs
 
 - **`Scanner(System.in)` não deve ser fechado se você precisar de `System.in` de novo depois.** Fechar um `Scanner` que envolve `System.in` também fecha o stream subjacente — um `new Scanner(System.in)` mais tarde no mesmo programa vai encontrá-lo já fechado. Esse é um motivo real pelo qual algum código deliberadamente evita try-with-resources especificamente para o caso do `System.in`.
-- **`Scanner` faz checagem de tipo em cada token contra o padrão solicitado, o que custa vazão de verdade** comparado a um tokenizador escrito à mão ou a `BufferedReader.readLine()` mais `split()`/parsing manual — tranquilo para entrada interativa ou arquivos modestos, um gargalo real em entradas muito grandes lidas token a token dentro de um loop quente.
+- **É lento com entradas grandes.** Somar 1 milhão de inteiros levou entre 250 e 820 ms com `Scanner`, e entre 20 e 80 ms com `BufferedReader` e `Integer.parseInt`.
+- **Ele esconde erros de leitura.** Se o disco ou a rede falha no meio, `hasNextLine()` só retorna `false`, como se o arquivo tivesse acabado. O erro fica guardado em `sc.ioException()`, e quase ninguém olha. Para arquivos, prefira `Files.readString`, `Files.readAllLines` ou `Files.lines`, que lançam exceção.
 - **A armadilha da quebra de linha `nextInt()`-depois-`nextLine()` não é um bug para remendar caso a caso — é consequência do que cada método consome**, e a correção generaliza: toda vez que uma chamada que não é `nextLine()` for seguida de uma chamada `nextLine()`, assuma que uma quebra de linha sobrando precisa de um descarte explícito antes, em vez de depurar isso do zero a cada vez que aparecer.
-- **Um token ausente ou incompatível lança exceção, não retorna um valor nulo/sentinela** — `NoSuchElementException` para entrada esgotada, `InputMismatchException` para incompatibilidade de tipo — o que é exatamente o motivo pelo qual a disciplina `hasNextX()`-antes-de-`nextX()` importa; pular essa etapa transforma uma condição normal de "não há mais entrada" em um fluxo de controle guiado por exceção.
+- **Um token errado lança exceção, e continua lá.** Depois de um `InputMismatchException`, o próximo `nextInt()` encontra o mesmo texto e falha de novo. Um `while` que captura a exceção e tenta outra vez nunca termina: descarte o token com `sc.next()`, ou confira antes com `hasNextInt()`.
 
 ## Documentation Links
 

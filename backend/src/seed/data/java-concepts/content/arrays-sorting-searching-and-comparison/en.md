@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-21
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -68,11 +68,8 @@ for (int i = 0, j = scores2.length - 1; i < j; i++, j--) {
 ```java
 int[] unsorted = { 5, 3, 8, 1, 9 };
 
-int index = Arrays.binarySearch(unsorted, 8);
-System.out.println(index); // may print 2 (correct by luck), or an unrelated,
-                            // wrong index, or a negative "not found" result —
-                            // the JDK makes no guarantee either way, and the
-                            // outcome can differ across JDK versions or inputs
+Arrays.binarySearch(unsorted, 8);   // 2: right, by luck
+Arrays.binarySearch(unsorted, 3);   // -1: "not found", and it is there"
 ```
 
 The only safe usage is to sort first, then search:
@@ -83,7 +80,15 @@ Arrays.sort(data);                         // [1, 3, 5, 8, 9] — precondition s
 int found = Arrays.binarySearch(data, 8);  // 3 — guaranteed correct
 ```
 
-If the value is absent, `binarySearch` returns `-(insertion point) - 1` — always negative, never `-1` alone — so `index >= 0` is the correct "was it found" check, not `index != -1`.
+If the value is absent, the result is `-(insertion point) - 1`, always negative. It is `-1` only when the value would go in the first position: in `{1, 3, 5}`, searching for 0 gives `-1`, and searching for 4 gives `-3`. So compare with `index >= 0`, and never with `index != -1`.
+
+The search has to use **the same order** as the sort. In a descending array, without the `Comparator`, it does not find what is there:
+
+```java
+Integer[] desc = { 8, 5, 3, 1 };
+Arrays.binarySearch(desc, 8);                              // -5: "not found"
+Arrays.binarySearch(desc, 8, Comparator.reverseOrder());   // 0
+```
 
 ### `Arrays.equals` vs `Arrays.deepEquals`: reference vs. content for nested arrays
 
@@ -135,9 +140,10 @@ Arrays.fill(zeros, 1, 3, 9);                      // [7, 9, 9, 7] — fills only
   Integer[] boxed = {3, 1, 2};
   Arrays.sort(boxed, Comparator.reverseOrder()); // simple, allocates boxed Integers
   ```
-- **`binarySearch` on an unsorted array is a silent correctness bug, not a crash** — there's no exception to catch in testing, so the mistake tends to surface later, as a "lookup found the wrong item" defect far from the actual cause.
+- **`binarySearch` on an unsorted array gives a wrong answer, and not an error.** And it may be right in the test, by luck:
   ```java
-  Arrays.binarySearch(new int[]{5, 3, 8}, 8); // undefined result — no exception thrown
+  Arrays.binarySearch(new int[]{5, 3, 8}, 8); // 2, right by luck
+  Arrays.binarySearch(new int[]{5, 3, 8, 1, 9}, 3); // -1, and the 3 is there
   ```
 - **`equals`/`toString` vs `deepEquals`/`deepToString` is easy to get wrong exactly once, in a test assertion, and then trust forever** — an `assertTrue(Arrays.equals(expected2D, actual2D))` that should be comparing content will pass or fail based on object identity of the rows, not their values.
   ```java
