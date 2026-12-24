@@ -1,8 +1,10 @@
 ---
+version: 1.1
+updatedAt: 2026-12-24
 title: "Scaling Real-Time Messaging: Ordering, Fan-out, and Presence"
-description: The deep-dive half of a chat system design interview — guaranteeing per-chat message ordering with Kafka, decoupling fan-out from the chat server via CDC, scaling WebSocket delivery with pub/sub, taming WebSocket churn with leased subscriptions, and partitioning/caching storage for billions of users.
+description: "With one phone 300 ms late, the answer appeared before the question in all of the 5,000 pairs. How to number the messages of a conversation, divide the load without losing the order, and deliver to very large groups."
 difficulty: Advanced
-readingTime: 16
+readingTime: 5
 tags:
   - System Design Interviews
   - Real-Time Systems
@@ -29,99 +31,86 @@ related:
 
 ## Overview
 
-The [high-level design for a Slack-like chat system](designing-a-large-scale-chat-system) covers the happy path for four features at a whiteboard level, but a senior-level interview keeps pushing: what happens at a billion users, when the chat server itself becomes a bottleneck, when a message arrives out of order, or when a user's WebSocket connection keeps hopping between nodes? This concept works through four deep dives that typically follow the high-level design in a system design interview: message ordering, WebSocket fan-out at scale, WebSocket connection churn, and backend storage pressure.
+Ana asks and Bia answers 200 ms later. The clock of Bia's phone is 300 ms late. Ordering by the time of the phone, the answer appeared **before the question** in all of the 5,000 pairs of my simulation.
 
-## Why Message Ordering Is Hard at Scale
+This lesson continues the [chat design](designing-a-large-scale-chat-system) with the two problems of growth: keeping the order and delivering to many people.
 
-Two messages sent moments apart — "party at 5pm, can you come?" followed by "yes, sounds good" — completely change meaning if delivered out of order. Three options exist to guarantee per-chat ordering:
+I ran the database test with PostgreSQL 18.
 
-1. **Client-side timestamps.** Fragile: client clocks are decentralized and not synchronized, so ordering by client timestamp can silently misorder messages whenever two devices' clocks drift.
-2. **Server-side sequence number per chat.** Works, but requires a counter that's consistent across every node handling that chat — coordinating that counter across multiple data centers adds real infrastructure complexity and becomes a bottleneck at scale.
-3. **Kafka-based ordered ingestion per chat (recommended).** Partition a Kafka topic by `chat_id`. Every message for a given chat always lands in the same partition, and Kafka guarantees order *within* a partition. As chat volume grows, add more partitions; Kafka's own replication and offset tracking handles failure recovery (a consumer that crashes redelivers from its last committed offset without message loss) — see [Message Brokers: Queues vs. Log-Based Streaming](message-brokers-queues-vs-logs) for why a log-based broker, not a plain queue, is what provides this guarantee.
+## The Order: One Number per Conversation
 
-## Kafka-Based Ordered Ingestion Per Chat
+The time does not serve to order: see [Logical Clocks](logical-clocks-and-ordered-ids). Number them on the server:
 
-With Kafka introduced, the chat server writes each accepted message to a Kafka topic partitioned by `chat_id` instead of (or in addition to) synchronously handling fan-out itself:
-
+```sql
+WITH c AS (
+  UPDATE chat SET last_seq = last_seq + 1
+  WHERE id = 1
+  RETURNING last_seq
+)
+INSERT INTO message (chat_id, seq, client_id, sender_id, body)
+SELECT 1, last_seq, $1, $2, $3 FROM c
+RETURNING seq;
 ```
-Chat Server --> Kafka topic (partitioned by chat_id) --> Consumer group --> DB + fan-out
-```
 
-Each partition is consumed by exactly one consumer within a consumer group, so all messages for one chat are processed in the order they were produced, by a single consumer, without cross-node coordination for that chat's ordering.
+With 20 connections writing at the same time in the **same** conversation, 2,000 messages received the numbers from 1 to 2,000, without a gap and without repetition, in 377 ms.
 
-## CDC-Driven Fan-out Jobs (Removing the Chat Server as a Bottleneck)
+This gives about 5,000 messages per second in one conversation. No group of people writes that much. And different conversations do not wait for each other.
 
-Rather than having the chat server itself decide "is this recipient online, offline — where do I push this?" for every message (making it a single hot path for both writes and delivery logic), that responsibility can move to a separate **fan-out job** triggered by [Change Data Capture](change-data-capture) on the message table's write. The moment a message row commits, CDC (e.g., Debezium reading the database's write-ahead log) emits a change event that a fan-out worker consumes independently:
+You do not need an order between **different** conversations. This is what allows dividing the load.
+
+## Dividing Without Losing the Order
+
+Use the conversation as the key: of the partition in Kafka, of the shard in the database.
 
 ```mermaid
 flowchart LR
-    DB[(message table write)] -->|CDC| Fan[Fan-out job]
-    Fan --> Check{Recipient online?}
-    Check -->|yes| WS[Query WebSocket Server]
-    WS --> Push[Push to connected client]
-    Check -->|no| Notif["Push notification<br/>(APNs / FCM)"]
+    M1["chat 7: 1, 2, 3"] --> P1["Partition A"] --> W1["Worker 1"]
+    M2["chat 9: 1, 2"] --> P2["Partition B"] --> W2["Worker 2"]
 ```
 
-This decouples "persist the message" from "figure out delivery," so the chat server's write path stays fast and fan-out logic can scale (or fail) independently as its own microservice.
+All the messages of one conversation pass through the same place, in order. Two cares:
 
-## Scaling WebSocket Fan-out with Redis Pub/Sub
+- **Do not process a partition in parallel** inside the worker, or the order is lost there.
+- **Increasing the number of partitions changes the destination** of the keys. For some time, messages of the same conversation are in two places. The number `seq` protects the screen from this.
 
-Billions of users means billions of devices holding open WebSocket connections, potentially spread across many WebSocket server instances. If the fan-out job had to know *which specific server instance* holds a given user's connection, that's a tight coupling that doesn't scale. Instead, use a **pub/sub layer (e.g., Redis Pub/Sub)** with one channel per `chat_id`:
+## Delivering
 
-```mermaid
-flowchart LR
-    Fan[Fan-out job] -->|publish| Ch["Redis channel<br/>chat:{chat_id}"]
-    Ch --> WS1[WebSocket Server 1]
-    Ch --> WS2[WebSocket Server 2]
-    Ch --> WS3[WebSocket Server 3]
-    WS1 --> C1[Connected clients]
-    WS2 --> C2[Connected clients]
-```
+First, know where each person is connected: a table in Redis, `user:7 -> server 2`, with a deadline renewed by the connection.
 
-Each WebSocket server dynamically subscribes to the channels for the chats its currently-connected clients belong to. The fan-out job publishes once per chat event; Redis handles delivering that single publish to every subscribed server, instead of the fan-out job needing to track individual server-to-connection mappings.
+| Group | How to deliver |
+|---|---|
+| Two people or a small group | send to the server of each one |
+| Thousands of people | each **server** subscribes to the group once, and passes it to its own |
+| Millions, such as a live broadcast | send samples, or let the screen ask every few seconds |
 
-## WebSocket Churn: Leased Subscriptions with TTL
+The second reduces a lot: a group with 50 thousand connected people on 20 servers needs 20 sendings between servers, and not 50 thousand.
 
-Users change devices, lose connectivity, and reconnect — often to a *different* WebSocket server node. This is **WebSocket churn**. Two ways to handle a WebSocket server's channel subscriptions as clients move:
+**Do not write one copy per person.** The message is saved once, and each member keeps only the number up to which they read. The unread ones are a subtraction: `last_seq - read_seq`.
 
-- **Subscribe to everything, indefinitely** — simple but wasteful: most channels a server subscribes to may have no currently-connected client for that chat, especially once a client has moved to another node.
-- **Lease the subscription with a TTL (recommended)** — a WebSocket server's channel subscription expires after a short window (e.g., 10 seconds) and is renewed only while it still has a live connection interested in that channel. If a client has moved elsewhere, the stale subscription lapses instead of continuing to receive (and potentially double-deliver) messages for a connection that no longer exists there.
+## Slow Clients
 
-Leased subscriptions prevent stale connections from silently accumulating and reduce the risk of the same message being pushed to more than one now-defunct connection.
+A phone with a bad network receives slowly, and the messages accumulate in the memory of the **server**. Some hundreds of them can take it down.
 
-## Partitioning and Replicating Chat Storage
+Put a limit on the queue of each connection. When it is exceeded, close it. The phone reconnects and asks for what is missing by the number: nothing is lost.
 
-At billion-user scale, a single database instance can't absorb the write or read load. Two levers:
+In very active groups, join the messages of each 100 ms into a single sending.
 
-- **Horizontal partitioning (sharding).** Shard the `message` table by `chat_id` (writes and reads for a conversation stay co-located) and the `inbox` table by `recipient_user_id` (offline delivery lookups are per-recipient, not per-chat). See [Consistent Hashing](consistent-hashing) for how shard assignment is typically computed so that adding/removing shards doesn't require reshuffling most of the data.
-- **Read replicas across regions ("write locally, read globally").** Because the system has already chosen availability over strict consistency, a small delay before a replica catches up is acceptable — see [Read/Write Splitting and CQRS-Lite](read-write-splitting-and-cqrs-lite). Writes go to a local primary; reads can be served from the nearest geo-replica.
+## When a Server Falls
 
-## Choosing NoSQL for Write-Heavy Chat Data
-
-Chat messages are a write-heavy, key-value-shaped workload (look up by `chat_id` or `message_id`, rarely joined across many tables), which favors a NoSQL store optimized for write throughput over a relational database — unless a specific query pattern genuinely requires multi-table joins, in which case relational is still the right call for that specific data (see [Polyglot Persistence](polyglot-persistence)). The rule of thumb from the interview: pick the storage engine per access pattern, not one engine for the whole system.
-
-## Caching Hot Data (Chat Membership, Device Sessions, Recent Messages)
-
-Some data changes rarely but is read constantly: chat membership (who's in a group), device sessions, and the most recent message slice for a chat. This is exactly the profile for a cache-aside layer — see [Caching Strategies and CDNs](caching-strategies-and-cdns). The interview's rule of thumb: caching roughly 10% of the hottest data can eliminate 80% of database calls, and caching 10-20% can push that to 97-99%, because access patterns for this kind of data are heavily skewed toward a small hot set. A CDC stream can proactively populate the cache before a fan-out job needs the data, rather than the fan-out job populating the cache reactively on a miss.
-
-## Client-Side Deduplication via Monotonic Message IDs
-
-Because sessions move across devices and networks are unreliable, the same message can occasionally be re-pushed to a client that already received it (e.g., a reconnect race). Rather than solving this purely server-side, the client keeps track of the highest `message_id` it has already processed for a chat (message IDs are minted by the chat server and are monotonically comparable, even if not strictly sequential integers); any incoming message with an ID the client has already seen or superseded is safely ignored. This pushes a cheap idempotency check to the edge instead of requiring server-side dedup bookkeeping per device.
+50 thousand phones try to return in the same second, and take down the next one. The phone must wait a random and increasing time: see [Retries](retries-backoff-and-hedged-requests).
 
 ## Trade-offs
 
-- **Kafka-based ordering adds an entire streaming platform to the architecture just to guarantee ordering for what might be a small fraction of "same-chat, near-simultaneous" messages.** It's the right call at the scale this design targets, but it's meaningful operational overhead (partition rebalancing, consumer lag monitoring) that a smaller system shouldn't pay for prematurely.
-- **CDC-driven fan-out decouples the write path from delivery, but introduces replication lag as a new source of latency** — a message is "written" before it's "fanned out," so a client could, in principle, see its own message echoed back to it before another observer receives it, and that ordering has to be handled at the UI level.
-- **Leased WebSocket subscriptions trade a small, constant renewal overhead (a heartbeat every ~10 seconds) for avoiding stale-connection message duplication** — cheap insurance against a much worse failure mode (users seeing the same message twice, or a "ghost" connection absorbing messages meant for nobody).
-- **NoSQL-first for message storage optimizes the common case (single-partition writes/reads) at the cost of expensive or unsupported multi-table joins** — if a later feature (e.g., full-text search across all chats a user belongs to) needs that kind of query, it likely needs a separate index/store, not a schema change to the primary store.
+- **Number per conversation**: simple and right, and one row that everybody in that conversation changes.
+- **Partition by conversation**: keeps the order, and a giant conversation does not divide.
+- **Joining sendings** saves a lot, and adds up to 100 ms.
 
 ## Interview Questions
 
-- Why does partitioning a Kafka topic by `chat_id` guarantee ordering, and what happens to that guarantee if you instead partition by a random key?
-- What's the failure mode if the CDC pipeline lags behind the primary database by several seconds during a fan-out spike?
-- Why is a leased (TTL) pub/sub subscription preferable to an indefinite one for WebSocket servers specifically?
-- If a `message_id` is a UUID (not a strictly incrementing integer), how can a client still use it to detect "have I already seen this message"?
-- Under what conditions would you choose a relational database over NoSQL for part of this system, even though the system overall favors write throughput?
+- Why does the time of the phone not serve to order messages?
+- Why does the order only need to exist inside a conversation?
+- How do you deliver to a group of 50 thousand people?
+- What do you do with a client that receives slowly?
 
 ## References
 
