@@ -111,7 +111,7 @@ Se a consulta falha, o próximo pedido tenta de novo. É o que queremos, mas lem
 
 - **O dado pode estar velho.** Não guarde em cache o que decide dinheiro, como o saldo na hora do pagamento.
 - **Ele usa memória, e não sabe a hora de parar.** O `IMemoryCache` tem um `SizeLimit`, e com ele toda entrada precisa dizer o tamanho.
-- **Ele esconde uma consulta lenta.** Tente antes um [índice](/pt-BR/database-concepts) no banco: ele resolve para todos, e não envelhece.
+- **Ele esconde uma consulta lenta.** Tente antes um [índice](/database-concepts/postgresql-index-types-and-when-to-use-each) no banco: ele resolve para todos, e não envelhece.
 
 ## Documentation Links
 
