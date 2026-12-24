@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-04
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -174,7 +174,7 @@ fills that gap:
   "properties": [
     {
       "name": "taco.orders.page-size",
-      "type": "java.lang.String",
+      "type": "java.lang.Integer",
       "description": "Sets the maximum number of orders to display in a list."
     }
   ]
@@ -230,8 +230,10 @@ tooling sugar and has no effect on whether the property actually binds.
   hand-writing getters/setters for what is conceptually an immutable value:
   ```java
   @ConfigurationProperties(prefix = "taco.orders")
-  public record OrderProps(int pageSize) { }
+  public record OrderProps(@DefaultValue("20") int pageSize) { }
   ```
+  Do not forget `@DefaultValue`. A record has no `= 20` in the field, so without the
+  annotation and without the property the value was `0`, with no error at startup.
   Constructor-bound classes (including records) must be registered via
   `@ConfigurationPropertiesScan` or `@EnableConfigurationProperties` — they
   cannot be `@Component`-discovered, confirmed via the current reference.

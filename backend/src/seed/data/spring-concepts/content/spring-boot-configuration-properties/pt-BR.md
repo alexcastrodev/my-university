@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-03
+version: 1.1
+updatedAt: 2026-12-24
 title: Ajustando a Autoconfiguração com Configuration Properties do Spring Boot
 summary: Como a abstração de environment do Spring reúne propriedades de system properties da JVM, variáveis de ambiente do SO, argumentos de linha de comando e application.yml/properties em uma única fonte, e como algumas centenas de configuration properties nativas (server.port, spring.datasource.*, logging.level.*) permitem ajustar os beans autoconfigurados do Spring Boot sem escrever um único método @Bean.
 ---
@@ -85,6 +85,8 @@ $ java -jar tacocloud-0.0.5-SNAPSHOT.jar --server.port=9090
 $ export SERVER_PORT=9090
 ```
 
+Quando a mesma propriedade está em vários lugares, vence a mais próxima do comando: argumento, depois propriedade da JVM (`-D`), depois variável de ambiente, depois o arquivo `application.yml`. Com `9` no argumento e `7` na variável de ambiente, a aplicação usou `9`.
+
 ### Configurando o data source autoconfigurado
 
 Em vez de escrever um `@Bean` de `DataSource`, apontar para um banco de
@@ -95,7 +97,7 @@ spring:
   datasource:
     url: jdbc:mysql://localhost/tacocloud
     username: tacodb
-    password: tacopassword
+    password: ${DB_PASSWORD}      # never write the real password in the file
 ```
 
 O Spring Boot infere a classe do driver JDBC a partir da URL na maioria dos
@@ -166,13 +168,7 @@ greeting:
   fácil esquecer que não é um número de porta real** — ler `port: 0` num
   arquivo de configuração sem esse contexto parece uma configuração errada
   em vez de uma instrução deliberada de "me atribua qualquer porta livre."
-- **Definir propriedades como variáveis de ambiente usa uma convenção de
-  nomenclatura diferente da de arquivos YAML/properties** (`SERVER_PORT` em
-  vez de `server.port`) — o Spring resolve isso automaticamente via um
-  algoritmo de binding relaxado, mas a diferença visual entre as duas formas
-  é uma fonte comum de confusão do tipo "por que minha variável de ambiente
-  não está sendo lida" quando a convenção de nomenclatura não é seguida à
-  risca (tudo maiúsculo, underscores em vez de pontos/hífens).
+- **Uma variável de ambiente se escreve de outro jeito:** letras maiúsculas, `_` no lugar do ponto, e sem o hífen. `taco.orders.page-size` vira `TACO_ORDERS_PAGESIZE`.
 - **Book vs. today: `spring.datasource.schema`/`spring.datasource.data`
   foram depreciados no Spring Boot 2.5 e removidos na 3.0**, em favor de
   `spring.sql.init.schema-locations`/`spring.sql.init.data-locations` —
@@ -186,28 +182,10 @@ greeting:
       init:
         schema-locations: order-schema.sql,ingredient-schema.sql
         data-locations: ingredients.sql
+        mode: always        # o padrão só roda os scripts em bancos embarcados
   ```
-- **Book vs. today: `logging.file`/`logging.path` desapareceram, não foram
-  só renomeados por baixo dos panos** — foram removidos a partir do Spring
-  Boot 2.3 (o mesmo ano em que essa 5ª edição foi publicada), substituídos
-  por `logging.file.name` e `logging.file.path` respectivamente. Confirmado
-  pela referência de logging atual do Spring Boot; o próprio exemplo do
-  livro com `logging.path`/`logging.file` já era anterior a essa remoção
-  segundo a própria linha do tempo do Spring Boot, então é um caso da
-  orientação do livro envelhecer logo depois da publicação, não uma
-  depreciação distante no futuro.
-- **Book vs. today (já impreciso na própria versão do livro, não algo que
-  mudou depois): a ordem de preferência de connection pool.** O livro afirma
-  que o pool JDBC do Tomcat é tentado primeiro, caindo para HikariCP ou
-  Commons DBCP 2. Na realidade, o Spring Boot 2.0 — a própria versão que
-  este livro de 2019 tem como alvo — já tinha mudado a preferência *padrão*
-  para HikariCP primeiro, depois Tomcat, depois Commons DBCP2 (o Oracle UCP
-  foi adicionado como um quarto fallback depois). Confirmado pelas próprias
-  notas de lançamento do Spring Boot 2.0.0 M2 e pelo guia de data-access
-  atual — esse detalhe já estava desatualizado na época da publicação do
-  livro, a mesma categoria de imprecisão de livro encontrada em outros
-  pontos deste workflow (ex.: a afirmação do SQL Cookbook sobre o PostgreSQL
-  precisar de um workaround `NULLS FIRST`/`LAST`).
+- **Livro vs. hoje: `logging.file` e `logging.path` não existem mais.** Use `logging.file.name` e `logging.file.path`. Os nomes antigos não dão erro: são só ignorados, e nenhum arquivo é escrito.
+- **Livro vs. hoje: o pool de conexões.** O livro diz que o Spring Boot tenta primeiro o pool do Tomcat. Desde a versão 2.0 o primeiro é o HikariCP, depois Tomcat, Commons DBCP2 e Oracle UCP.
 
 ## Lab
 

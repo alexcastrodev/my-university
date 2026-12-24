@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-04
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -146,6 +146,9 @@ except in production.
   (since `prod` isn't active) — worth double-checking against the actual set of
   active profiles in a given environment rather than assuming from the
   annotation alone.
+- **A profile name with a typo gives no error.** With `--spring.profiles.active=prdo`,
+  the application started with the default settings. Check the line `The following 1
+  profile is active` in the log.
 - **Book vs. today: the book's multi-document YAML syntax for declaring which
   section belongs to which profile no longer parses.** The book shows
   `spring.profiles: prod` under a `---`-separated document as the way to keep
@@ -175,9 +178,13 @@ except in production.
     config:
       activate:
         on-profile: "prod"
-  datasource:
-    url: jdbc:mysql://localhost/tacocloud
+    datasource:
+      url: jdbc:mysql://localhost/tacocloud
   ```
+  Keep `datasource` inside `spring:`. When it was outside, the application started
+  without any error and `spring.datasource.url` was empty: a property that nobody
+  knows is ignored.
+
   Separate `application-{profile}.yml` files (the book's other technique,
   described above) are unaffected — that mechanism is unchanged.
 - **Book vs. today (new capability, not a correction): profile groups.** Since

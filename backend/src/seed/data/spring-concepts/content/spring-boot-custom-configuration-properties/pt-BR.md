@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-04
+version: 1.1
+updatedAt: 2026-12-24
 title: Criando Suas Próprias Configuration Properties com @ConfigurationProperties
 summary: Como @ConfigurationProperties transforma os setters de qualquer bean em valores vindos da configuração, por que extraí-los para um bean holder dedicado mantém controllers e services limpos, e como gerar metadados de IDE para propriedades customizadas, além de por que records com constructor binding são agora a alternativa preferida a uma classe holder mutável baseada em Lombok.
 ---
@@ -185,7 +185,7 @@ preenche essa lacuna:
   "properties": [
     {
       "name": "taco.orders.page-size",
-      "type": "java.lang.String",
+      "type": "java.lang.Integer",
       "description": "Sets the maximum number of orders to display in a list."
     }
   ]
@@ -248,8 +248,10 @@ têm efeito nenhum sobre se a propriedade de fato faz bind.
   valor imutável:
   ```java
   @ConfigurationProperties(prefix = "taco.orders")
-  public record OrderProps(int pageSize) { }
+  public record OrderProps(@DefaultValue("20") int pageSize) { }
   ```
+  Não esqueça o `@DefaultValue`. Um record não tem o `= 20` no campo, então sem a
+  anotação e sem a propriedade o valor foi `0`, sem nenhum erro na inicialização.
   Classes com binding via construtor (incluindo records) precisam ser
   registradas via `@ConfigurationPropertiesScan` ou
   `@EnableConfigurationProperties` — elas não podem ser descobertas via

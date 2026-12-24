@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-27
+version: 1.1
+updatedAt: 2026-12-24
 title: Autoconfiguração do Spring Boot
 summary: Como @SpringBootApplication, as dependências starter e os beans condicionais permitem que o Spring Boot monte uma aplicação quase sem configuração explícita.
 ---
@@ -10,7 +10,7 @@ Entenda como o Spring Boot remove quase toda a fiação (wiring) explícita de u
 
 ## Use Cases
 
-- Bootstrapar uma nova aplicação web sem escrever um `DispatcherServlet`, um servidor embarcado ou configuração de `ObjectMapper` na mão — adicionar `spring-boot-starter-web` já é suficiente.
+- Bootstrapar uma nova aplicação web sem escrever um `DispatcherServlet`, um servidor embarcado ou configuração de `ObjectMapper` na mão: adicionar `spring-boot-starter-webmvc` já é suficiente.
 - Deixar que a presença de um JAR de driver (por exemplo, um driver JDBC) no classpath decida se um bean `DataSource` é criado, em vez de conectá-lo manualmente em cada projeto.
 - Sobrescrever uma peça autoconfigurada (um `PasswordEncoder` customizado, um `ObjectMapper` customizado) mantendo o resto no caminho padrão — a autoconfiguração recua quando você fornece seu próprio bean.
 - Raciocinar sobre uma dependência em termos da *capacidade* que ela adiciona (web, security, data JPA) em vez de decorar quais bibliotecas e versões individuais precisam ser declaradas juntas.
@@ -46,12 +46,12 @@ public class TacoCloudApplication {
 
 ### Dependências starter empacotam capacidades, não apenas bibliotecas
 
-Um starter (`spring-boot-starter-web`, `spring-boot-starter-data-jpa`, …) é um descritor de dependência sem código de biblioteca próprio — ele traz transitivamente tudo que é necessário para aquela capacidade, em versões que o POM pai `spring-boot-starter-parent` já validou em conjunto:
+Um starter (`spring-boot-starter-webmvc`, `spring-boot-starter-data-jpa`, …) é um descritor de dependência sem código de biblioteca próprio: ele traz transitivamente tudo que é necessário para aquela capacidade, em versões que o POM pai `spring-boot-starter-parent` já validou em conjunto:
 
 ```xml
 <dependency>
   <groupId>org.springframework.boot</groupId>
-  <artifactId>spring-boot-starter-web</artifactId>
+  <artifactId>spring-boot-starter-webmvc</artifactId>
 </dependency>
 ```
 
@@ -59,10 +59,10 @@ Adicionar essa única dependência traz o Spring MVC, um contêiner servlet emba
 
 ### A autoconfiguração só age quando mais nada já fez o trabalho
 
-Classes de autoconfiguração são classes `@Configuration` comuns, mas cada método `@Bean` dentro delas é protegido por anotações condicionais — mais comumente `@ConditionalOnClass` (uma classe precisa estar no classpath) e `@ConditionalOnMissingBean` (nenhum bean daquele tipo já foi definido):
+Classes de autoconfiguração são classes `@Configuration` listadas em um arquivo dentro do JAR: `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`. O Spring Boot lê a lista e aplica condições a cada uma. As mais comuns são `@ConditionalOnClass` (uma classe precisa estar no classpath) e `@ConditionalOnMissingBean` (você não definiu um bean daquele tipo):
 
 ```java
-@Configuration
+@AutoConfiguration
 @ConditionalOnClass(DataSource.class)
 class DataSourceAutoConfiguration {
 
@@ -100,11 +100,16 @@ Como `HomeController` fica no mesmo pacote da classe `@SpringBootApplication` (o
 
 ### O livro vs. hoje
 
-O livro (5ª edição, 2019) mira o Spring Boot 2.0.4 e o Java 8 — os screenshots do Initializr mostram um dropdown de versão Java `1.8` e imports `javax.*`. O Spring Boot atual (3.x) exige Java 17+ como base, migrou para o namespace `jakarta.*` (Jakarta EE 9+), e a lista de dependências do Initializr cresceu de acordo (suporte a native image/GraalVM, `spring-boot-docker-compose`, e assim por diante). O *mecanismo* descrito aqui — `@SpringBootApplication`, starters, `@ConditionalOnClass`/`@ConditionalOnMissingBean` — permanece inalterado; só os nomes concretos de pacote e a versão mínima do Java avançaram.
+O livro (2019) usa o Spring Boot 2 e o Java 8. O que mudou desde então:
+
+- **Spring Boot 3:** exige o Java 17, e os pacotes passaram de `javax.*` para `jakarta.*`.
+- **Spring Boot 4:** `spring-boot-starter-web` virou `spring-boot-starter-webmvc`. O nome antigo ainda funciona, mas está deprecated. A autoconfiguração também foi dividida em um módulo por tecnologia, então o `import` de uma classe de autoconfiguração costuma mudar: `DataSourceAutoConfiguration` agora fica em `org.springframework.boot.jdbc.autoconfigure`.
+
+O funcionamento, com starters e condições, é o mesmo.
 
 ## Trade-offs
 
-- **Convenção em troca de visibilidade** — a autoconfiguração elimina boilerplate, mas "por que esse bean está aqui?" é genuinamente mais difícil de responder do que com métodos `@Bean` explícitos; você precisa conhecer as regras condicionais para prever o resultado para um determinado classpath.
+- **É mais difícil saber por que um bean existe.** Inicie a aplicação com `--debug` e o Spring Boot imprime um relatório com cada autoconfiguração, se foi aplicada, e a condição que decidiu.
 - **`@ConditionalOnMissingBean` é a válvula de escape** — definir seu próprio bean do mesmo tipo já basta para sobrescrever um bean autoconfigurado, então o framework é totalmente sobrescrevível, um bean de cada vez:
 
 ```java

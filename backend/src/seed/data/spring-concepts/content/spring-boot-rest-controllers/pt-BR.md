@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-04
+version: 1.1
+updatedAt: 2026-12-24
 title: Escrevendo Controllers RESTful com Spring MVC
 summary: Como @RestController e as anotações de mapeamento por método HTTP (@GetMapping/@PostMapping/@PutMapping/@PatchMapping/@DeleteMapping) mapeiam operações CRUD em endpoints REST, por que PUT e PATCH têm semânticas realmente diferentes (substituir vs. mesclar) que as anotações sozinhas não garantem, e como o ProblemDetail do Spring Framework 6 (RFC 7807) agora dá a 404s e outras respostas de erro um corpo estruturado em vez de vazio.
 ---
@@ -68,10 +68,14 @@ restringe todo handler deste controller a requests cujo header `Accept`
 realmente peça JSON — o que também significa que um controller *diferente*
 pode tratar o mesmo caminho para requests não-JSON (por exemplo, um controller
 que renderiza HTML em outro lugar da aplicação) sem conflitar. `@CrossOrigin`
-inscreve o controller em CORS, permitindo que um frontend hospedado numa
-origin diferente (uma porta diferente durante o desenvolvimento, um domínio
-diferente em produção) realmente o chame — sem isso, a política de mesma
-origem do browser bloqueia o request antes mesmo dele chegar ao servidor.
+permite que uma página de outra origem (outro domínio ou porta) leia as respostas.
+
+**O CORS não protege o servidor.** Sem `@CrossOrigin`, um `GET` simples de outra
+origem chegou ao meu controller e rodou normalmente: é o navegador que esconde a
+resposta da página. Para `PUT`, `DELETE` ou JSON, o navegador pergunta antes com um
+`OPTIONS`, e desiste se a resposta não permitir. Um cliente como o `curl` ignora tudo
+isso. Para proteger os dados, use autenticação. E troque `origins="*"` pelos endereços
+que você conhece.
 
 ### Lendo um único recurso, e retornando um 404 de verdade
 
@@ -113,6 +117,7 @@ vazia enganosamente bem sucedida.
 @PostMapping(consumes="application/json")
 @ResponseStatus(HttpStatus.CREATED)
 public Taco postTaco(@RequestBody Taco taco) {
+    taco.setId(null);                // without this, an id in the body overwrites a taco
     return tacoRepo.save(taco);
 }
 ```
@@ -135,7 +140,11 @@ handler precisa realmente honrar a distinção:
 ```java
 // PUT: semantically a wholesale replacement — omitted fields become null
 @PutMapping("/{orderId}")
-public Order putOrder(@RequestBody Order order) {
+public Order putOrder(@PathVariable("orderId") Long orderId, @RequestBody Order order) {
+    if (!repo.existsById(orderId)) {
+        throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    }
+    order.setId(orderId);            // the id comes from the URL, never from the body
     return repo.save(order);
 }
 ```
@@ -146,7 +155,8 @@ public Order putOrder(@RequestBody Order order) {
 public Order patchOrder(@PathVariable("orderId") Long orderId,
                         @RequestBody Order patch) {
 
-    Order order = repo.findById(orderId).get();
+    Order order = repo.findById(orderId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     if (patch.getDeliveryName() != null) {
         order.setDeliveryName(patch.getDeliveryName());
     }
@@ -168,25 +178,27 @@ responde — elas não dizem nada sobre *como* a atualização deve se comportar
 então a semântica de atualização parcial do PATCH tem que ser escrita à mão no
 corpo do método toda vez.
 
+**Cuidado com o `id` no corpo.** Testei as versões mais curtas destes métodos, que só chamam `save()`:
+
+| Requisição | O que aconteceu |
+|---|---|
+| `POST` com `{"id":1, ...}` | sobrescreveu o item 1, que já existia |
+| `PUT /1` sem `id` no corpo | criou um item novo, e o item 1 não mudou |
+| `PATCH /999`, com `findById(...).get()` | 500, e não 404 |
+
+Há outro limite neste `PATCH`: enviar `null` não muda nada, porque o código não distingue "enviou null" de "não enviou". Se o cliente precisa poder limpar um campo, receba um `JsonNode` ou use JSON Merge Patch.
+
 ### Excluindo um recurso
 
 ```java
 @DeleteMapping("/{orderId}")
 @ResponseStatus(code=HttpStatus.NO_CONTENT)
 public void deleteOrder(@PathVariable("orderId") Long orderId) {
-    try {
-        repo.deleteById(orderId);
-    } catch (EmptyResultDataAccessException e) {}
+    repo.deleteById(orderId);
 }
 ```
 
-`@DeleteMapping` trata requests `DELETE` da mesma forma que as outras
-annotations tratam seus respectivos métodos. `@ResponseStatus(NO_CONTENT)`
-define a resposta como `204 No Content` — apropriado aqui porque não sobra
-nenhum recurso para descrever no corpo depois que ele é excluído. Capturar (e
-ignorar) `EmptyResultDataAccessException` trata "excluir algo que já sumiu" da
-mesma forma que "excluir algo que existia" — o estado final (o recurso não
-existe) é idêntico nos dois casos, então o método não distingue os dois.
+`@DeleteMapping` atende `DELETE`, e `204 No Content` diz que deu certo e que não há corpo. Excluir algo que não existe mais também dá 204, porque o resultado final é o mesmo. Desde o Spring Data 3.0, `deleteById` ignora sozinho um `id` desconhecido. Códigos antigos ainda têm um `catch (EmptyResultDataAccessException e) {}` aqui, que pode ser removido.
 
 ## Trade-offs
 
@@ -213,7 +225,7 @@ existe) é idêntico nos dois casos, então o método não distingue os dois.
   aqui, vs. um formato dedicado de instruções de patch) — é uma decisão de
   design por API, não algo que HTTP ou Spring MVC ditem.
 - **Livro vs. hoje: o Spring Framework 6 (Spring Boot 3+) adicionou
-  `ProblemDetail`, uma representação nativa RFC 7807 "Problem Details for HTTP
+  `ProblemDetail`, uma representação nativa da RFC 9457 (que substituiu a RFC 7807) "Problem Details for HTTP
   APIs"** — dando a uma resposta de erro um corpo JSON estruturado e
   autodescritivo, em vez do `new ResponseEntity<>(null, HttpStatus.NOT_FOUND)`
   de corpo vazio do livro:

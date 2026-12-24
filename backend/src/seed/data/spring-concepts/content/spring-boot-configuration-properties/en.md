@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-03
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -80,6 +80,8 @@ $ java -jar tacocloud-0.0.5-SNAPSHOT.jar --server.port=9090
 $ export SERVER_PORT=9090
 ```
 
+When the same property is set in several places, the closest to the command wins: argument, then JVM property (`-D`), then environment variable, then the `application.yml` file. With `9` in the argument and `7` in the environment variable, the application used `9`.
+
 ### Configuring the autoconfigured data source
 
 Instead of writing a `DataSource` `@Bean`, pointing at a real database is a
@@ -90,7 +92,7 @@ spring:
   datasource:
     url: jdbc:mysql://localhost/tacocloud
     username: tacodb
-    password: tacopassword
+    password: ${DB_PASSWORD}      # never write the real password in the file
 ```
 
 Spring Boot infers the JDBC driver class from the URL in most cases; if it
@@ -158,13 +160,7 @@ greeting:
   forget it's not a real port number** — reading `port: 0` in a config file
   without this context reads like a misconfiguration rather than a
   deliberate "assign me any free port" instruction.
-- **Setting properties as environment variables uses a different naming
-  convention than YAML/properties files** (`SERVER_PORT` instead of
-  `server.port`) — Spring resolves this automatically via a relaxed binding
-  algorithm, but the visual mismatch between the two forms is a common
-  source of "why isn't my env var being picked up" confusion when the
-  naming convention isn't followed exactly (all-uppercase, underscores
-  instead of dots/hyphens).
+- **An environment variable has another spelling:** capital letters, `_` in place of the dot, and without the hyphen. `taco.orders.page-size` becomes `TACO_ORDERS_PAGESIZE`.
 - **Book vs. today: `spring.datasource.schema`/`spring.datasource.data`
   were deprecated in Spring Boot 2.5 and removed by 3.0**, in favor of
   `spring.sql.init.schema-locations`/`spring.sql.init.data-locations` —
@@ -177,27 +173,10 @@ greeting:
       init:
         schema-locations: order-schema.sql,ingredient-schema.sql
         data-locations: ingredients.sql
+        mode: always        # the default only runs the scripts on embedded databases
   ```
-- **Book vs. today: `logging.file`/`logging.path` are gone, not just
-  renamed under the hood** — they were removed starting with Spring Boot
-  2.3 (the same year this book's 5th edition published), replaced by
-  `logging.file.name` and `logging.file.path` respectively. Confirmed via
-  the current Spring Boot logging reference; the book's own
-  `logging.path`/`logging.file` example already predates this removal by
-  Spring Boot's own timeline, so it's a case of the book's guidance aging
-  out shortly after publication, not a distant-future deprecation.
-- **Book vs. today (already inaccurate for the book's own version, not
-  something that changed later): the connection-pool preference order.**
-  The book states Tomcat's JDBC pool is tried first, falling back to
-  HikariCP or Commons DBCP 2. In reality, Spring Boot 2.0 — the very
-  version this 2019 book targets — had already switched the *default*
-  preference to HikariCP first, then Tomcat, then Commons DBCP2 (Oracle UCP
-  was added as a fourth fallback later). Confirmed via Spring Boot's own
-  2.0.0 M2 release notes and the current data-access how-to guide — this
-  detail was already out of date at the time of the book's publication,
-  the same category of book inaccuracy found elsewhere in this workflow
-  (e.g. the SQL Cookbook's claim about PostgreSQL needing a `NULLS
-  FIRST`/`LAST` workaround).
+- **Book vs. today: `logging.file` and `logging.path` no longer exist.** Use `logging.file.name` and `logging.file.path`. The old names give no error: they are just ignored, and no file is written.
+- **Book vs. today: the connection pool.** The book says that Spring Boot tries the Tomcat pool first. Since version 2.0 the first is HikariCP, then Tomcat, Commons DBCP2 and Oracle UCP.
 
 ## Lab
 

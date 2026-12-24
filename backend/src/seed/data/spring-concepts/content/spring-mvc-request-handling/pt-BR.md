@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-30
+version: 1.1
+updatedAt: 2026-12-24
 title: Tratamento de Requisições e Data Binding no Spring MVC
 summary: Como um controller Spring MVC combina handlers @GetMapping/@PostMapping com um Model para renderizar views e com o binding implícito de command objects para processar envios de formulário, e como os records do Java agora oferecem uma alternativa sem dependências ao Lombok para tipos de domínio imutáveis.
 ---
@@ -157,11 +157,14 @@ sequenceDiagram
       public enum Type { WRAP, PROTEIN, VEGGIES, CHEESE, SAUCE }
   }
   ```
-  Isso não cobre todo caso do livro — `Taco` e `Order` são mutáveis (o
-  data binding do Spring MVC define seus campos via setters após a
-  construção), então eles permanecem como classes `@Data`; só tipos de
-  domínio de campos `final`, construídos via construtor, como
-  `Ingredient`, são candidatos diretos a record.
+  Desde o Spring Framework 6.1, objetos de formulário também podem ser records: o
+  Spring chama o construtor com os campos enviados, inclusive aninhados
+  (`address.street`). Uma classe mutável só é necessária quando o mesmo objeto muda
+  ao longo de várias etapas.
+- **Todo campo que tem setter pode ser preenchido pelo cliente.** Coloquei um campo
+  `admin` no `Taco`, que não estava no formulário, e enviei `admin=true` no `POST`:
+  o objeto chegou com `admin` verdadeiro. Isso se chama *mass assignment*. Nunca
+  receba uma entidade do banco diretamente. Use uma classe só com os campos do formulário.
 - **O binding implícito de command object é conciso mas não é óbvio à
   primeira vista.** Um leitor precisa conhecer a regra de resolução de
   argumento do Spring (parâmetro de tipo não-simples, nenhum outro

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-30
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -145,10 +145,13 @@ sequenceDiagram
       public enum Type { WRAP, PROTEIN, VEGGIES, CHEESE, SAUCE }
   }
   ```
-  This doesn't cover every case in the book — `Taco` and `Order` are mutable
-  (Spring MVC data binding sets their fields via setters after construction), so
-  they stay as `@Data` classes; only `final`-field, constructor-built domain types
-  like `Ingredient` are drop-in record candidates.
+  Since Spring Framework 6.1, form objects can be records too: Spring calls the
+  constructor with the submitted fields, including nested ones (`address.street`).
+  A mutable class is only needed when the same object is changed over several steps.
+- **Every field that has a setter can be filled in by the client.** I added a field
+  `admin` to `Taco`, which was not in the form, and sent `admin=true` in the `POST`:
+  the object arrived with `admin` true. This is called *mass assignment*. Never
+  receive a database entity directly. Use a class with only the fields of the form.
 - **Implicit command-object binding is concise but non-obvious at a glance.** A
   reader has to know Spring's argument-resolution rule (non-simple-type parameter,
   no other resolver claims it → implicit `@ModelAttribute`) to see that
