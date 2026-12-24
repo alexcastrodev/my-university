@@ -3609,7 +3609,7 @@
     "category": "ASP.NET Core",
     "title": "OpenID Connect, Entra ID and the BFF Pattern",
     "topic": "Security",
-    "summary": "Signing in with OpenID Connect in ASP.NET Core (code flow with PKCE, PAR by default, the cookie as session, SaveTokens, claim mapping, RP-initiated and front-channel logout, Correlation failed and message.State errors behind proxies and replicas), protecting an API with Microsoft.Identity.Web (audience, issuer, scp versus roles, v1 and v2 tokens, downstream calls) and the BFF pattern for SPAs, all observed against a local OpenID provider.",
+    "summary": "The login worked on my machine, and in production the provider refused it: the application sent an internal address. How to enter with the company account, step by step, and where to keep the tokens.",
     "publishedAt": "2026-10-28",
     "requires": [
       "authentication-and-authorization-fundamentals"
@@ -3690,7 +3690,7 @@
     "category": "ASP.NET Core",
     "title": "Data Protection: Key Ring and Purposes",
     "topic": "Security",
-    "summary": "The ASP.NET Core Data Protection system behind auth cookies, antiforgery tokens and OIDC state: IDataProtector, the payload format, purposes and isolation, time-limited payloads, the key ring on disk with its dates and rolling, SetApplicationName, EF Core and certificate protection, and two real cookie-auth instances with separate rings, a shared ring and a simulated redeploy, with the measured result of each experiment.",
+    "summary": "Each deploy logged everybody out, and the log did not say anything. What the keys of Data Protection are, where they live, and how to keep them between versions and between servers.",
     "publishedAt": "2026-10-28",
     "requires": [
       "authentication-and-authorization-fundamentals"
@@ -3766,7 +3766,7 @@
     "category": "ASP.NET Core",
     "title": "Cryptography: Hashing, HMAC, AES-GCM and Password Hashing",
     "topic": "Security",
-    "summary": "Choosing the .NET primitive by the job, with measurements: SHA256.HashData, why a fast hash is wrong for passwords, PBKDF2 with a random salt, the real format of Identity's PasswordHasher, constant-time comparison, HMAC, signatures, AesGcm tamper detection and nonces, the SYSLIB diagnostics on legacy APIs, RandomNumberGenerator, the .NET 10 post-quantum types and the .NET 11 additions (X25519, AES Key Wrap, HPKE, composite ML-KEM).",
+    "summary": "Three million attempts per second, against ten. Why SHA-256 does not serve for passwords, and which tool of .NET to use to keep, sign, encrypt and draw.",
     "publishedAt": "2026-10-28",
     "requires": [
       "authentication-and-authorization-fundamentals"
@@ -3857,7 +3857,7 @@
     "category": "ASP.NET Core",
     "title": "CSRF Protection: Antiforgery Tokens and Fetch Metadata",
     "topic": "Security",
-    "summary": "The two CSRF defenses of ASP.NET Core, the antiforgery token and the .NET 11 automatic check by Sec-Fetch-Site and Origin, which one has the final verdict, how to open a webhook or a trusted partner site, what a JSON endpoint does not get and how DisableAntiforgery and DisableCsrfProtection behave, with the status code of each case from tests that send the headers.",
+    "summary": "You open a page, and it makes a transfer in your bank. How this attack uses your cookie, what .NET 11 already blocks alone, and what you need to turn on in .NET 10.",
     "publishedAt": "2026-11-12",
     "requires": [
       "authentication-and-authorization-fundamentals",
@@ -3940,7 +3940,7 @@
     "category": "ASP.NET Core",
     "title": "OAuth 2.0 Clients in .NET Code: PKCE, Client Credentials and Device Flow",
     "topic": "Identity & Access",
-    "summary": "A .NET app as the OAuth client, written in C# and measured against Keycloak: a client-credentials token handler with a single refresh under 50 concurrent callers (1 token request against 50), one renewal on 401 and where it sits relative to the retry handler, MSAL and Duende.AccessTokenManagement compared with the hand-written version (Duende license read from the vendor pages), private_key_jwt, authorization code with PKCE on a loopback listener, the device flow with slow_down and expiry, refresh rotation and reuse, and where tokens and secrets rest.",
+    "summary": "Fifty simultaneous calls made fifty logins, when one was enough. How your program obtains a token to call an API, keeps it, renews it, and what to do when it is refused.",
     "publishedAt": "2026-11-19",
     "requires": [
       "authentication-and-authorization-fundamentals"
