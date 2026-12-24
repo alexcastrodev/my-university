@@ -1,8 +1,10 @@
 ---
+version: 1.1
+updatedAt: 2026-12-24
 title: Batch Processing in Distributed Systems
-description: How distributed batch frameworks turn a cluster of machines into something like a distributed operating system — a resource manager, task executors, and a scheduler that run immutable-input, regenerated-output jobs at scale — and why per-task fault tolerance, not whole-job retry, is the entire point of the model.
+description: "I ran the same daily job twice and the total doubled. How to write a job that can be repeated, why repeating one task is better than repeating everything, and when a large cluster is not necessary."
 difficulty: Intermediate
-readingTime: 12
+readingTime: 5
 tags:
   - Distributed Systems
   - Data Processing
@@ -26,73 +28,99 @@ related:
 
 ## Overview
 
-Most of the systems this book of concepts has covered so far are *online*: a client sends a request, and the system races to answer it as fast as it can. Response time is the metric that matters, and availability under partial failure is the constant concern. **Batch processing** — sometimes called *offline* processing — is the other half of the picture: instead of answering one request at a time, a batch job reads a large, fixed body of input, runs a computation over all of it, and produces output, on a timescale of minutes to days rather than milliseconds. Training a model on a month of clickstream data, recomputing a recommendation index overnight, or turning a day's raw logs into an analytics table are all batch jobs.
+A job adds up the sales of the day and saves the total. It failed at the end, and somebody ran it again. The total of 1,000 became **2,000**.
 
-The definition that makes batch processing behave so differently from online systems is deceptively simple: **input is read-only, and output is regenerated from scratch every run.** A batch job doesn't mutate data the way a read/write transaction does — it derives new output from existing input, the same "derived data" idea that underlies materialized views, search indexes, and caches. That one constraint is what makes a cluster of machines running batch jobs look, structurally, like an operating system: a distributed filesystem standing in for local disk, a resource manager and scheduler standing in for the kernel's process scheduler, and programs whose input and output are wired together — across machines instead of through a Unix pipe.
+Batch processing is reading a lot of data that is already there, calculating, and saving a result. Reports, invoices and the training of models work this way. Nobody is waiting for the answer in seconds, but the job **will** fail some day, and needs to be able to run again.
 
-## Immutable Input, Regenerated Output, and "Time Travel"
+I ran the tests with PostgreSQL 18. The failure numbers are calculated.
 
-Treating input as immutable and output as fully regenerated buys you a property Kleppmann calls **human fault tolerance**: if a bug ships and corrupts the output, the fix isn't a delicate data-repair script — it's rolling back to the previous code (or the previous output directory) and rerunning the job. Most object stores and open table formats support this directly as *time travel*: old output isn't destroyed, just superseded, so recovering from a bad deploy is as cheap as pointing readers at yesterday's version. A read/write OLTP database has no equivalent — if buggy code already wrote bad rows, rolling back the *code* does nothing to the *data* that's already there. This is also why batch pipelines make software teams more willing to ship changes quickly: minimizing irreversibility, not avoiding mistakes altogether, is what actually enables fast iteration.
+## The Main Rule: Replace, and Not Add
 
-The same property has a cost, though: because output is always regenerated wholesale, a change to even a single input byte forces the whole dataset to be reprocessed — there's no cheap way to patch just the affected rows the way an incremental system could. That trade-off (simplicity and recoverability versus reprocessing cost) is the central reason batch and stream processing are two different tools rather than one system covering both — stream processing exists precisely to keep working incrementally on data as it arrives, instead of finishing and starting over.
+| The job writes with | After running twice |
+|---|---|
+| `INSERT` | 2,000 |
+| Delete the day and insert, in one transaction | **1,000** |
 
-## The Distributed Operating System Analogy
-
-A single-machine batch pipeline built from `awk`, `sort`, `uniq`, and a handful of Unix pipes relies on the operating system for three things: a filesystem, a scheduler that allocates CPU across processes, and pipes connecting one process's stdout to the next one's stdin. Distributed batch frameworks provide the exact same three things, just spread across a cluster:
-
-- A **distributed filesystem (DFS)** or object store replaces local disk — HDFS, GlusterFS, and CephFS historically; increasingly S3-compatible object storage (S3, GCS, Azure Blob, or self-hosted MinIO/Tigris) today. DFS blocks are much larger than local filesystem blocks (HDFS defaults to 128 MB versus ext4's 4 KB) because petabyte-scale metadata gets expensive fast, and larger blocks amortize the cost of seeking to one.
-- A **resource manager** replaces the kernel's process table — it tracks every node's available CPU, memory, disk, and GPUs, and gives the cluster a global view of what's free. YARN and Kubernetes both delegate this bookkeeping to a coordination service rather than holding it only in local memory — YARN uses ZooKeeper, Kubernetes uses etcd — because a resource manager that loses its state on restart would take the whole cluster's scheduling down with it.
-- A **scheduler** replaces the kernel's CPU scheduler — given a request like "run 10 tasks on nodes with this Docker image and a specific GPU type," it decides which node runs which task, using the resource manager's current view of the cluster.
-- **Task executors** — YARN's NodeManager, Kubernetes' kubelet — run on every node and are the ones that actually start a task, monitor it until it exits or crashes, and report status back. Most also lean on OS-level isolation (Linux cgroups) so one task can't starve or read data belonging to another sharing the same node.
-
-```mermaid
-flowchart TB
-    U[Job submission:<br/>tasks, resources, code, credentials] --> S[Scheduler]
-    S -->|cluster state| RM[(Resource Manager<br/>backed by ZooKeeper / etcd)]
-    RM -->|available nodes| S
-    S -->|assign task| E1[Task Executor<br/>Node 1]
-    S -->|assign task| E2[Task Executor<br/>Node 2]
-    S -->|assign task| E3[Task Executor<br/>Node 3]
-    E1 & E2 & E3 <--> DFS[["Distributed Filesystem /<br/>Object Store"]]
+```sql
+BEGIN;
+DELETE FROM daily_total WHERE day = '2026-12-23';
+INSERT INTO daily_total
+SELECT sold_at::date, sum(amount) FROM sales
+WHERE sold_at >= '2026-12-23' AND sold_at < '2026-12-24'
+GROUP BY 1;
+COMMIT;
 ```
 
-A distributed filesystem also inherits the replication concerns from Chapter 6-style database replication: commodity hardware fails more than enterprise disks, so file blocks are replicated across machines (or protected with Reed–Solomon erasure coding for lower storage overhead than full copies). That replication is also what lets a scheduler place a task on *any* node holding a copy of its input — historically a real optimization for HDFS-backed frameworks, where running the task where the data already lives avoids shipping gigabytes over the network. Object stores mostly gave up on that optimization deliberately: they keep storage and compute separate, trading some network bandwidth for the ability to scale CPU and storage independently — a trade that's gotten easier to accept as datacenter networks have gotten faster.
+With files, the same idea: write to a new folder and, at the end, exchange it with the old one. Whoever reads never sees half of the result.
 
-## Resource Allocation Is Genuinely Hard
+Three habits help:
 
-Deciding which job gets which slice of a shared cluster is NP-hard in general, so real schedulers use heuristics (FIFO, dominant resource fairness, priority queues, bin-packing) rather than provably optimal solutions. Even a toy example shows why: two jobs each want 100 of a cluster's 160 cores. Split them 80/80 and both jobs limp along under-resourced. Run one to completion before starting the other (**gang scheduling**) and the other job's cores sit idle in the meantime, risking starvation if a third job's request arrives before there's room. Preempt part of a running job to make room for another and you throw away the killed tasks' progress, which is exactly the mechanism behind **spot instances / preemptible VMs** — a scheduler intentionally kills your low-priority task the moment a higher-priority one needs the capacity, and batch jobs are disproportionately good candidates for that discount because they're rarely latency-sensitive and can simply be retried.
+- **Do not change the input.** With it intact, an error in the code is solved by correcting and running again.
+- **Receive the day as a parameter.** With `now()` inside, running yesterday's job today gives another result.
+- **Keep the previous result** for some time, to be able to go back.
 
-## Scheduling Workflows: DAGs of Dependent Jobs
+## Dividing the Work
 
-Real pipelines are rarely a single job — one job's output routinely becomes several other jobs' input, mirroring the Unix pipe chain but at cluster scale and usually mediated by the DFS/object store rather than an in-memory buffer (decoupling producer and consumer so they don't need to run at the same time). This produces a **directed acyclic graph (DAG)** of jobs, and it's common for a data pipeline to have 50-100 jobs in it, sometimes owned by different teams. The per-job schedulers built into YARN or Spark don't manage these cross-job dependencies — that's the job of a separate **workflow scheduler**. Hadoop-era tools (Oozie, Azkaban) have largely given way to more general ones — Airflow, Dagster, Prefect — that work across whichever execution engines a pipeline actually uses, and wait for every upstream job to finish successfully before starting a job that depends on their output.
+```mermaid
+flowchart LR
+    I["Input, in parts"] --> T1["Task 1"]
+    I --> T2["Task 2: failed"]
+    I --> T3["Task 3"]
+    T2 -->|"only this one again"| T2B["Task 2, on another machine"]
+    T1 --> O["Result"]
+    T2B --> O
+    T3 --> O
+```
 
-## Fault Handling: Why Retrying a Task Beats Retrying the Job
+Large jobs are divided into tasks, on many machines. With many machines, some failure is almost certain. Suppose that each task fails 1 time in 1,000:
 
-A batch job that runs for hours across thousands of parallel tasks will, statistically, hit at least one hardware fault or network blip before it finishes — and that's before counting *intentional* preemption of low-priority tasks for spot-instance economics. This is the actual reason frameworks like MapReduce mattered when they were new: the alternative to task-level fault tolerance is restarting the *entire* job from scratch every time any one task fails, which becomes untenable once a job spans enough machines that some failure during the run is close to guaranteed. A framework that isolates each task, retries just the failed one, and merges results once every task succeeds turns "we might have to restart a six-hour job because one disk hiccuped" into a non-event.
+| Tasks | Whole job without any failure | If one failure repeats everything | If it repeats only the task |
+|---|---|---|---|
+| 1,000 | 36.8% | 2.7 times the work | 1.001 times |
+| 5,000 | 0.7% | **149 times** | 1.001 times |
 
-## Where This Shows Up Today
+So the tools repeat **one task**. This only works because the input does not change and the task has no effects outside. A task that sends e-mails will send them twice: put the sending in a queue, with a key that avoids repetition.
 
-The book leans on MapReduce as its running example because of its historical role — Google published it in 2004, and it was implemented by Hadoop, CouchDB, and MongoDB, kicking off the "big data" era on commodity hardware. But MapReduce itself is now largely obsolete, including inside Google. Most batch processing today runs on **Spark** or **Flink** (in batch mode), or directly on data-warehouse query engines like BigQuery or Snowflake, which blur the line between "warehouse" and "batch framework" entirely. These newer engines keep the same resource-manager/scheduler/executor shape but add far more sophisticated caching, query planning, and higher-level APIs (DataFrames, SQL, dataflow APIs) on top.
+## One Machine May Be Enough
 
-The resource-manager layer has shifted too. **YARN**, once synonymous with Hadoop-ecosystem batch processing, is losing ground to **Kubernetes** as the default place to run Spark and Flink jobs — Spark has supported a Kubernetes cluster manager natively for years, and companies already running Kubernetes for their online services increasingly see standing up a separate YARN cluster just for batch as unnecessary operational overhead. Pinterest is a concrete, recent example at real scale: their Big Data Platform team built **Moka**, a Spark-on-Kubernetes replacement for their decade-old Hadoop/YARN-based platform (**Monarch**), migrating roughly 70% of batch Spark workloads by their own account, and adopting **Apache YuniKorn** as a queue-aware, YARN-like scheduler running on top of Kubernetes rather than YARN itself. The underlying storage layer has moved in a matching direction — from HDFS-style distributed filesystems toward S3-compatible object storage — for much the same reason: decoupling compute from storage lets each scale independently, which matters more once workloads live in the cloud instead of a fixed on-prem cluster.
+Many "big data" jobs fit on a laptop. In order:
+
+1. SQL in your own database, at a time with few users, or in a replica.
+2. DuckDB on one machine, reading Parquet files: see [Column-Oriented Storage](column-oriented-storage-for-analytics).
+3. The warehouse of the cloud (BigQuery, Snowflake).
+4. Spark, when the data does not fit in the previous ones or the calculation is not SQL.
+
+## Scheduling
+
+`cron` is enough for one job. When one depends on another, use an orchestrator, such as Airflow or Dagster: it knows the order, repeats what failed and shows where it stopped.
+
+Two things that everybody forgets:
+
+- **Warn when it did not run.** A job that did not start does not generate an error. Watch the age of the last result.
+- **Do not let two run together.** Use a lock, or `concurrencyPolicy: Forbid` in the Kubernetes `CronJob`.
+
+## Batch or Stream
+
+| | Batch | [Stream](stream-processing-time-and-windows) |
+|---|---|---|
+| Result | hours later | seconds later |
+| Correct an error | run again | more difficult |
+| Data that arrives late | already arrived | needs a rule |
+
+Begin with batch. A job every 15 minutes solves many cases called "real time".
 
 ## Trade-offs
 
-- **Immutability and full regeneration are what make batch jobs safe to experiment with — and what make them expensive to run incrementally.** Rolling back a bad deploy is trivial; reprocessing a petabyte dataset because one input record changed is not. Stream processing exists specifically to avoid that reprocessing cost, at the price of giving up the simplicity of "just rerun everything."
-- **Per-task fault tolerance is a deliberate design choice, not a free side effect of running on many machines.** A framework that only knows how to retry the whole job doesn't scale past the point where some task failure during a run becomes statistically inevitable — this is arguably MapReduce's most durable contribution, independent of whether MapReduce itself is still used.
-- **Book vs. practice: MapReduce is the pedagogical example, not the production reality.** It's largely obsolete, including at Google where it originated; production batch workloads run on Spark, Flink, or warehouse query engines. Treat MapReduce the way this feature treats other historically foundational-but-superseded technologies — useful for building the mental model, not for describing what a new system should be built on today.
-- **YARN vs. Kubernetes is a real, ongoing migration, not a settled choice.** Kubernetes brings container-native isolation, a single control plane shared with online services, and easier cloud elasticity; YARN still has an edge in some data-locality-sensitive, on-prem, HDFS-backed deployments where it's already deeply entrenched. Pinterest's Moka migration shows the direction of travel without erasing the fact that plenty of existing Hadoop-ecosystem infrastructure still runs on YARN today.
-- **Gang scheduling and preemption trade cluster efficiency for different kinds of fairness, and neither is free.** Reserving resources until a full gang is available wastes idle capacity and risks deadlock; preempting running tasks to admit a new job discards the preempted work's progress. There's no scheduling policy that avoids both costs simultaneously — only ones that pick which cost a given workload can tolerate.
+- **Recalculating everything** is simple and safe, and costs more machine.
+- **Calculating only the new part** is cheap, and needs care with what arrives late.
+- **A cluster** processes much more, and adds network, machines and people to take care of it.
 
 ## Interview Questions
 
-- Why does treating batch job output as "fully regenerated, never mutated" give you a rollback story that a read/write OLTP database fundamentally can't offer?
-- What are the three components of a distributed batch framework that map onto a single machine's OS (filesystem, scheduler, kernel-managed processes), and what does each one actually do?
-- Why is cluster resource allocation NP-hard, and what do real schedulers do instead of finding an optimal solution?
-- What's the difference between a job-level scheduler (like Spark's or YARN's) and a workflow scheduler (like Airflow), and why do large pipelines need both?
-- Why is retrying a single failed task, rather than restarting the whole job, the specific design feature that made frameworks like MapReduce useful once jobs spanned enough machines?
-- MapReduce is described in this book as "largely obsolete." What replaced it in production, and what did those replacements keep versus change about the underlying execution model?
-- What's driving the shift from YARN to Kubernetes as the resource manager for Spark and Flink batch jobs, and is it a strictly better choice in every deployment?
+- How do you write a job that can run twice without error?
+- Why should the date be a parameter, and not `now()`?
+- Why do the tools repeat a task and not the whole job?
+- How do you discover that a job did not run?
 
 ## References
 
