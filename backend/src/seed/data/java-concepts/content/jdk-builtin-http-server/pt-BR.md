@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-24
 title: O Servidor HTTP Embutido do JDK
 summary: "O JDK distribui um servidor HTTP oficialmente suportado no módulo jdk.httpserver — HttpServer, HttpExchange, HttpsServer com um SSLContext para TLS, e SimpleFileServer/jwebserver — dando um endpoint HTTP sem dependências que a própria documentação escopa explicitamente para testes, desenvolvimento e depuração, não produção."
 ---
@@ -43,7 +43,7 @@ server.stop(0);          // stop accepting, wait up to N seconds for in-flight h
 
 Três peças móveis. `HttpServer.create(addr, backlog)` vincula o socket de escuta (backlog é a profundidade da fila de aceite TCP; `<= 0` significa "usar o padrão do sistema"). `createContext(path, handler)` mapeia um *prefixo* de caminho de URI para um `HttpHandler` — uma interface funcional, então uma lambda funciona. `start()` gera uma thread em background e retorna, o que significa que um `main` que inicia um servidor e chega ao fim continua rodando; `stop(delay)` é a contrapartida, e um servidor parado não pode ser reiniciado.
 
-O casamento de caminho é por prefixo mais longo, não exato — `/hello` também atende `/hello/world` a menos que um contexto mais específico o reivindique:
+Vence o prefixo mais longo. `/hello` também atende `/hello/world`. Até o Java 26, ele compara só o texto, então `/helloworld` cai ali também. No Java 27, o mesmo endereço deu 404: ali, o prefixo tem que terminar em uma `/`. Se seu código precisa rodar nos dois, confira `getRequestURI().getPath()` no handler.
 
 ```java
 server.createContext("/",       rootHandler);      // catch-all
@@ -276,7 +276,7 @@ System.out.println(resp.version());   // HTTP_1_1, even against HttpsServer with
 // setExecutor(newVirtualThreadPerTaskExecutor()) -> ~505 ms  (concurrent)
 ```
 - **Sem roteamento, sem serialização, sem validação, sem negociação de conteúdo.** Tudo que um framework te dá — path variables, `@PathParam`, JSON binding, tratamento de `Accept`, mapeamento de erro — é trabalho de string feito à mão aqui, o que é tranquilo para três endpoints e miserável para trinta. Jakarta EE/JAX-RS (RESTEasy, Jersey) e Spring Boot, Quarkus, Helidon, e Micronaut existem para o caso de trinta endpoints; vários deles distribuem seu próprio servidor HTTP embutido, então "sem processo de servidor externo" não é motivo para preferir o do JDK.
-- **O contrato do exchange é implacável sobre contagens de bytes e fechamento.** Prometa `n` bytes com `sendResponseHeaders(200, n)` e escreva menos, e o cliente fica bloqueado esperando pelo resto; retorne de um handler sem fechar o exchange e a conexão vaza. Frameworks disfarçam os dois.
+- **Erros no handler não viram um 500.** Uma exceção no handler fechou a conexão sem nenhuma resposta: o cliente recebeu um `IOException`. Retornar sem fechar o exchange deixou o cliente esperando até o limite de tempo dele. E prometer 10 bytes e escrever 5 fez o mesmo. Por isso, use `try (exchange)`, e capture as exceções para responder 500 você mesmo:
 ```java
 byte[] body = "12345".getBytes();
 exchange.sendResponseHeaders(200, 10);   // claims 10 bytes...

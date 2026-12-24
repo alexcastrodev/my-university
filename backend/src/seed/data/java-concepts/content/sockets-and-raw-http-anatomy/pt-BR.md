@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 title: Sockets e a Anatomia Bruta de uma Requisição HTTP
 summary: Como ServerSocket/Socket implementam a primitiva accept-connect-read-write por trás de todo web server, e o formato literal, em nível de byte, de uma requisição/resposta HTTP/1.1 (request line, headers, terminador de linha em branco, corpos com Content-Length/chunked, classes de status code).
 ---
@@ -30,7 +30,8 @@ while (true) {
 }
 
 // Client side
-Socket socket = new Socket("localhost", 8350);    // connects — the TCP three-way handshake happens here
+Socket socket = new Socket();                     // o handshake TCP acontece no connect()
+socket.connect(new InetSocketAddress("localhost", 8350), 2_000);   // desiste depois de 2 s
 OutputStream out = socket.getOutputStream();
 InputStream in = socket.getInputStream();
 ```
@@ -84,11 +85,12 @@ Um navegador renderizando `index.html` com uma imagem e uma stylesheet embutidas
 
 ## Trade-offs
 
-- **Um descompasso de contagem de bytes no `Content-Length` não é um erro HTTP limpo — é uma conexão travada.** Código de framework transforma isso em uma exceção legível; um leitor feito à mão que confia literalmente no header bloqueia em `InputStream.read()` esperando bytes que nunca foram enviados.
+- **Nunca confie no `Content-Length`.** Se ele promete mais bytes do que foram enviados, a leitura espera para sempre, porque um `Socket` não tem limite de tempo por padrão. Se ele diz 2 bilhões e você faz `new byte[contentLength]`, o servidor reserva 2 GB para uma única requisição. Defina um limite de tempo e um tamanho máximo:
 ```java
-// naive: trusts Content-Length completely, no timeout — will hang forever on a lying client
-byte[] body = new byte[contentLength];
-in.readNBytes(body, 0, contentLength);
+socket.setSoTimeout(5_000);                       // uma leitura espera no máximo 5 s
+if (contentLength > MAX_BODY) { /* 413 */ }       // confira antes de ler
+byte[] body = in.readNBytes(contentLength);
+if (body.length < contentLength) { /* 400 */ }    // a conexão acabou antes
 ```
 - **O formato de serialização é uma decisão de compatibilidade, não só de conveniência** — o marshaling `Serializable`/`ObjectInputStream`/`ObjectOutputStream` do Java é simples quando os dois lados são Java, mas trava o protocolo a clientes JVM apenas; um formato textual como JSON custa um pouco mais para codificar/decodificar, mas funciona com qualquer linguagem do outro lado do socket. É exatamente por isso que praticamente toda API HTTP real hoje usa JSON/Protobuf no fio em vez da serialização de objetos nativa do Java, independentemente das preocupações de segurança de deserialização que a serialização nativa também carrega (veja `io-streams-fundamentals`).
 - **Ler uma conexão = uma thread não escala além de alguns milhares de clientes** — o loop `accept()` ingênuo mostrado aqui bloqueia uma thread por conexão; servidores reais usam ou um thread pool (limitado, ainda uma thread por conexão ativa) ou um modelo de I/O não bloqueante/orientado a eventos (o `NioEventLoop` do Netty, o `Selector` do Java NIO) precisamente para evitar esse teto. Virtual threads (veja `thread-model-legacy-vs-virtual-threads`) tornam o modelo ingênuo "uma thread por conexão" viável de novo em uma escala muito maior, já que uma virtual thread bloqueada não prende uma thread do SO enquanto espera.

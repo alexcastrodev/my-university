@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -34,12 +34,14 @@ try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
      ServerSocket serverSocket = new ServerSocket(8983)) {
     while (true) {
         Socket client = serverSocket.accept();
-        pool.submit(() -> handle(client));   // returns immediately
+        pool.execute(() -> handle(client));  // returns immediately
     }
 }
 ```
 
 Same handler, same three clients: **~505 ms**. `Executors.newVirtualThreadPerTaskExecutor()` creates a fresh virtual thread per task, so "one thread per connection" — the model that used to cap out in the low thousands with platform threads — is viable at a far higher connection count, because a virtual thread blocked in `InputStream.read()` releases its carrier OS thread instead of parking it (see `thread-model-legacy-vs-virtual-threads`). `ExecutorService` is `AutoCloseable` since JDK 19, so try-with-resources handles the shutdown.
+
+**Use `execute`, and not `submit`, when nobody reads the `Future`.** With `submit`, an exception in the handler disappears: in my test nothing was printed. With `execute`, it appeared in the log.
 
 Note what does *not* change: each connection still gets a dedicated blocking read loop. Non-blocking `Selector`-based NIO is the alternative that avoids a thread per connection entirely, at a large cost in code complexity — with virtual threads the blocking version is usually the better trade.
 
@@ -131,6 +133,8 @@ while ((channel = serverChannel.accept()) != null) {
 
 Three API elements carry the whole feature: `StandardProtocolFamily.UNIX` selects the family, `UnixDomainSocketAddress.of(path)` names the endpoint, and the channel classes are the *same* `ServerSocketChannel`/`SocketChannel` used for TCP — `accept()`, `read()`, `write()`, and `Selector` multiplexing all behave as they do for IP sockets. There is no port and no host. `bind()` creates an actual file at that path (`ls -l` shows it as a socket), and that file *is* the address.
 
+This loop decodes each buffer separately, and that breaks text: a character of 2 to 4 bytes may be split between two reads. With a 4-byte buffer, "aaaé" came out as `aaa??`, with two replacement characters. For text, use `Channels.newReader(channel, StandardCharsets.UTF_8)`, which keeps the missing piece.
+
 The `open(ProtocolFamily)` overload itself dates to JDK 15; `StandardProtocolFamily.UNIX` and `UnixDomainSocketAddress` arrived with JEP 380 in **JDK 16**, and Windows 10 / Windows Server 2019 and later support them too, so this is not Unix-only code despite the name.
 
 ### Unix domain sockets: the client side
@@ -166,10 +170,9 @@ try (SocketChannel channel = SocketChannel.open(StandardProtocolFamily.UNIX)) {
     in.lines().forEach(System.out::println);
 }
 // HTTP/1.1 200 OK
-// Content-Type: application/json
-// Content-Length: 15
+// Content-Type: text/plain; charset=utf-8
 //
-// {"status":"OK"}
+// OK
 ```
 
 That is exactly how tools talk to the Docker daemon: plain HTTP/1.1, hand-written onto a Unix socket, because `java.net.http.HttpClient` has no way to accept a `UnixDomainSocketAddress` — its API is built around a `URI` with a host and port.
@@ -252,10 +255,10 @@ String describe(SocketAddress address) {
 ```java
 // 3 concurrent clients, handler sleeps 500ms:
 // handle(client) inline in the accept loop          -> ~1522 ms
-// pool.submit(() -> handle(client)), virtual threads -> ~505 ms
+// pool.execute(() -> handle(client)), virtual threads -> ~505 ms
 ```
 - **Non-blocking `Selector` NIO scales further and costs far more to write.** It removes the per-connection thread entirely, but every handler becomes a state machine over partial reads and writes, with no straight-line control flow — a real trade, not a free upgrade, and rarely worth making by hand now that blocking virtual threads exist.
-- **Backlog tuning is a guess in both directions.** Too small and bursts of clients get connection refusals during a slow handler; too large and the kernel queues connections whose clients have already timed out, so the server does work nobody is waiting for. The docs frame it exactly as a compromise between resource usage and throughput, with no recommended number.
+- **When the backlog is full, the client waits, and is not refused.** On Linux, with a backlog of 1, two clients connected and the others were left hanging until their own time limit. So clients need a connection timeout, and the server has to call `accept()` quickly.
 - **Unix domain sockets are faster and more secure than TCP loopback, and strictly local — which is the feature and the limit.** JEP 380 cites faster setup, higher throughput, and OS-enforced filesystem access control. The same properties mean the moment one side moves to another host or another network namespace, the transport has to change; there is no "same code, different address" migration to TCP because the address type itself differs.
 - **The socket file outliving the process is a real operational footgun, unlike a TCP port.** A crashed server leaves the file behind and the restart fails with `BindException` even though nothing is listening.
 ```java

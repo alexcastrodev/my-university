@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-24
 title: "Foreign Function and Memory API"
 summary: A API java.lang.foreign, padrão desde o JDK 22, permite que Java puro chame funções de bibliotecas nativas e gerencie memória off-heap com ciclos de vida vinculados a arenas, substituindo o código C escrito à mão do JNI.
 ---
@@ -193,7 +193,12 @@ try (Arena arena = Arena.ofConfined()) {
 `reinterpret` é onde você assume a responsabilidade de volta do runtime: você está afirmando um tamanho que a JVM não consegue verificar. Uma forma de três argumentos também registra uma ação de limpeza, que é como você conecta um `free()` nativo ao fechamento da arena:
 
 ```java
-MemorySegment owned = result.reinterpret(1024, arena, seg -> freeHandle.invokeExact(seg));
+static void free(MemorySegment seg) {
+    try { freeHandle.invokeExact(seg); }                    // invokeExact declara Throwable
+    catch (Throwable e) { throw new AssertionError(e); }
+}
+
+MemorySegment owned = result.reinterpret(1024, arena, Main::free);
 ```
 
 ### Upcalls: deixando o C chamar Java
@@ -213,9 +218,12 @@ MethodHandle target = MethodHandles.lookup().findStatic(
 try (Arena arena = Arena.ofConfined()) {
     MemorySegment comparator = linker.upcallStub(
         target,
-        FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS),
+        FunctionDescriptor.of(ValueLayout.JAVA_INT,
+                ValueLayout.ADDRESS.withTargetLayout(ValueLayout.JAVA_INT),
+                ValueLayout.ADDRESS.withTargetLayout(ValueLayout.JAVA_INT)),
         arena);
     // comparator is now a C function pointer, passable to qsort
+    // qsort(array, 3, 4, comparator) transformou {3, 1, 2} em {1, 2, 3}
 }
 ```
 
@@ -230,7 +238,7 @@ java --enable-native-access=my.module -m my.module/App  # a named module
 
 Um JAR executável pode carregar a declaração no lugar, como um atributo `Enable-Native-Access: ALL-UNNAMED` no seu manifesto.
 
-Sem isso, `--illegal-native-access` decide o que acontece. A partir do JDK 26 o padrão ainda é `warn` — a chamada prossegue e o módulo recebe um aviso:
+Sem isso, `--illegal-native-access` decide o que acontece. No Java 27 o padrão ainda é `warn`: a chamada prossegue e o módulo recebe um aviso:
 
 ```
 WARNING: A restricted method in java.lang.foreign.Linker has been called
@@ -273,7 +281,8 @@ java --illegal-native-access=deny App.java   # IllegalCallerException today, def
 
 - **Suposições de plataforma vazam para o código Java** — `int`, `long`, `size_t`, padding de struct e endianness do C diferem entre ABIs, então descritores e layouts escritos contra uma plataforma não são automaticamente portáveis, mesmo que o código Java compile em toda parte.
 - **Verboso para qualquer coisa não trivial** — uma biblioteca real significa dezenas de descritores, layouts de struct e var handles. `jextract` os gera a partir de headers, mas é uma ferramenta separada distribuída fora do JDK, então adotar FFM em escala geralmente significa adotar também um gerador de código.
-- **Ainda é uma fronteira** — FFM torna a chamada barata e segura, não gratuita. Dados que atravessam a fronteira precisam ser copiados para, ou dispostos em, memória off-heap, e o código nativo permanece fora do controle da JVM: ainda pode bloquear uma carrier thread, ignorar interrupções, e abortar o processo.
+- **Uma exceção dentro de um upcall encerra a JVM inteira.** Sem o `withTargetLayout` acima, `a` e `b` chegam com tamanho 0, `a.get(...)` lança exceção, e o programa foi encerrado no meio do `qsort`. Capture tudo dentro da função Java que o C chama.
+- **Continua sendo código nativo.** Ele pode bloquear a thread carrier de uma virtual thread, ignorar interrupções e derrubar o processo. E `strlen` conta bytes, não letras: "olá" dá 4.
 
 ## Documentation Links
 

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -28,7 +28,8 @@ while (true) {
 }
 
 // Client side
-Socket socket = new Socket("localhost", 8350);    // connects — the TCP three-way handshake happens here
+Socket socket = new Socket();                     // the TCP three-way handshake happens in connect()
+socket.connect(new InetSocketAddress("localhost", 8350), 2_000);   // gives up after 2 s
 OutputStream out = socket.getOutputStream();
 InputStream in = socket.getInputStream();
 ```
@@ -82,11 +83,12 @@ A browser rendering `index.html` with an embedded image and stylesheet doesn't g
 
 ## Trade-offs
 
-- **A byte-count mismatch on `Content-Length` isn't a clean HTTP error — it's a stuck connection.** Framework code turns this into a readable exception; a hand-rolled reader that trusts the header literally blocks on `InputStream.read()` waiting for bytes that were never sent.
+- **Never trust the `Content-Length`.** If it promises more bytes than were sent, the read waits forever, because a `Socket` has no time limit by default. If it says 2 billion and you do `new byte[contentLength]`, the server reserves 2 GB for a single request. Set a time limit and a maximum size:
 ```java
-// naive: trusts Content-Length completely, no timeout — will hang forever on a lying client
-byte[] body = new byte[contentLength];
-in.readNBytes(body, 0, contentLength);
+socket.setSoTimeout(5_000);                       // a read waits at most 5 s
+if (contentLength > MAX_BODY) { /* 413 */ }       // check before reading
+byte[] body = in.readNBytes(contentLength);
+if (body.length < contentLength) { /* 400 */ }    // the connection ended early
 ```
 - **Serialization format is a compatibility decision, not just a convenience one** — Java's `Serializable`/`ObjectInputStream`/`ObjectOutputStream` marshaling is simple when both ends are Java, but locks the protocol to JVM clients only; a text format like JSON costs a bit more to encode/decode but works with any language on the other end of the socket. This is exactly why virtually every real HTTP API today uses JSON/Protobuf over the wire instead of Java's native object serialization, independent of the deserialization security concerns native serialization also carries (see `io-streams-fundamentals`).
 - **Reading one connection = one thread doesn't scale past a few thousand clients** — the naive `accept()` loop shown here blocks a thread per connection; real servers use either a thread pool (bounded, still one thread per active connection) or a non-blocking/event-driven I/O model (Netty's `NioEventLoop`, Java NIO's `Selector`) precisely to avoid that ceiling. Virtual threads (see `thread-model-legacy-vs-virtual-threads`) make the naive "one thread per connection" model viable again at a much higher scale, since a blocked virtual thread doesn't tie up an OS thread while it waits.

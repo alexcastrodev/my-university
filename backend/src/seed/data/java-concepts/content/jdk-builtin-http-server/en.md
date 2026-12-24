@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -41,7 +41,7 @@ server.stop(0);          // stop accepting, wait up to N seconds for in-flight h
 
 Three moving parts. `HttpServer.create(addr, backlog)` binds the listening socket (backlog is the TCP accept queue depth; `<= 0` means "use the system default"). `createContext(path, handler)` maps a URI path *prefix* to an `HttpHandler` — a functional interface, so a lambda works. `start()` spawns a background thread and returns, which means a `main` that starts a server and falls off the end keeps running; `stop(delay)` is the counterpart, and a stopped server cannot be restarted.
 
-Path matching is longest-prefix, not exact — `/hello` also handles `/hello/world` unless a more specific context claims it:
+The longest prefix wins. `/hello` also handles `/hello/world`. Up to Java 26, it compares only the text, so `/helloworld` falls there too. On Java 27, the same address gave 404: there, the prefix has to end at a `/`. If your code must run on both, check `getRequestURI().getPath()` in the handler.
 
 ```java
 server.createContext("/",       rootHandler);      // catch-all
@@ -274,7 +274,7 @@ System.out.println(resp.version());   // HTTP_1_1, even against HttpsServer with
 // setExecutor(newVirtualThreadPerTaskExecutor()) -> ~505 ms  (concurrent)
 ```
 - **No routing, no serialization, no validation, no content negotiation.** Everything a framework gives you — path variables, `@PathParam`, JSON binding, `Accept` handling, error mapping — is hand-written string work here, which is fine for three endpoints and miserable for thirty. Jakarta EE/JAX-RS (RESTEasy, Jersey) and Spring Boot, Quarkus, Helidon, and Micronaut exist for the thirty-endpoint case; several of them ship their own embedded HTTP server, so "no external server process" is not a reason to prefer the JDK one.
-- **The exchange contract is unforgiving about byte counts and closing.** Promise `n` bytes with `sendResponseHeaders(200, n)` and write fewer, and the client blocks waiting for the rest; return from a handler without closing the exchange and the connection leaks. Frameworks paper over both.
+- **Mistakes in the handler do not become a 500.** An exception in the handler closed the connection without any answer: the client got an `IOException`. Returning without closing the exchange left the client waiting until its time limit. And promising 10 bytes and writing 5 did the same. So use `try (exchange)`, and catch the exceptions to answer 500 yourself:
 ```java
 byte[] body = "12345".getBytes();
 exchange.sendResponseHeaders(200, 10);   // claims 10 bytes...
