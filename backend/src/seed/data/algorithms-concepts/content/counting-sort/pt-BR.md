@@ -1,112 +1,104 @@
 ---
-version: 1.0
-updatedAt: 2026-08-14
+version: 1.1
+updatedAt: 2026-12-24
 title: "Counting Sort: Quebrando o Limite Inferior dos Comparison Sorts"
-description: "Counting sort assume que cada elemento de entrada é um inteiro não negativo em um intervalo limitado de 0 a k, e ordena em tempo Theta(n + k) — Theta(n) quando k = O(n) — contando e fazendo soma de prefixos em vez de comparar, que é exatamente como ele supera o limite Omega(n lg n) que só se aplica a comparison sorts."
+description: "Ordenar 10 milhões de notas de 0 a 100 levou 163 ms com o Arrays.sort e 19 ms contando. Como ordenar sem comparar, como fazer isso dígito por dígito para números grandes, e quando contar é 370 vezes mais lento."
 ---
 ## Objetivo
 
-Entenda o counting sort: um sort que assume que cada elemento de entrada é um inteiro no intervalo 0 a k, e roda em tempo Θ(n + k) — Θ(n) quando k = O(n) — contando quantos elementos são menores ou iguais a cada valor e usando essa contagem para posicionar cada elemento diretamente em sua posição final, sem nunca comparar dois elementos de entrada entre si.
+Dez milhões de notas, de 0 a 100, para pôr em ordem. Medido no Java 25:
+
+| Como | Tempo |
+|---|---|
+| `Arrays.sort` | 163 ms |
+| Counting sort | **19 ms** |
+
+São 10 milhões de itens, mas só 101 valores diferentes. Basta contar quantos há de cada valor. Nenhum item é comparado com outro.
+
+Esta lição mostra como contar, como ordenar números grandes com a mesma ideia, e quando isso dá muito errado.
 
 ## Casos de Uso
 
-- Ordenar n inteiros que se sabe de antemão estarem em um intervalo pequeno de 0 a k, onde k = O(n) — o caso em que o tempo de execução Θ(n) do counting sort realmente supera o limite Ω(n lg n) ao qual comparison sorts estão presos.
-- Como sub-rotina dentro do radix sort, onde cada "dígito" de um valor multi-chave é ele mesmo um inteiro pequeno e limitado, ordenado com counting sort — isso só funciona corretamente se o counting sort for estável.
-- Qualquer situação em que você precise saber, para cada elemento, quantos outros elementos são menores ou iguais a ele — a passada de contagem/soma de prefixos produz exatamente essa informação como subproduto.
+- Notas, idades, dias do ano, códigos de status: números inteiros em um intervalo pequeno.
+- Ordenar números grandes em partes, com o radix sort.
+- Agrupar itens por categoria, mantendo a ordem dentro de cada uma.
 
 ## Aprofundamento
 
-### As três passadas: contar, acumular, posicionar
-
-Counting sort primeiro determina, para cada elemento de entrada x, o número de elementos menores ou iguais a x, depois usa esse número para posicionar x diretamente em sua posição no array de saída. Se 17 elementos são menores ou iguais a x, x pertence à posição 17 da saída — com uma reviravolta para lidar com valores duplicados de forma que não colidam todos na mesma posição.
-
-O procedimento `COUNTING-SORT(A, n, k)` do livro recebe o array `A[1..n]`, o tamanho n, e o limite k dos valores inteiros não negativos em A. Ele retorna a saída ordenada no array `B[1..n]` e usa `C[0..k]` como armazenamento temporário de trabalho. Traduzido para um array Java 0-indexado (os arrays do livro são 1-indexados, então uma posição de saída `C[A[j]]` vira `C[A[j]] - 1` uma vez que B fica 0-indexado):
+### Três passadas
 
 ```java
-static int[] countingSort(int[] a, int k) {
-    int n = a.length;
-    int[] b = new int[n];
-    int[] c = new int[k + 1];
-
-    for (int i = 0; i <= k; i++) {
-        c[i] = 0;                          // linhas 2-3: inicializa C com tudo zero
-    }
-    for (int j = 0; j < n; j++) {
-        c[a[j]] = c[a[j]] + 1;             // linhas 4-5: C[i] = # elementos iguais a i
-    }
-    for (int i = 1; i <= k; i++) {
-        c[i] = c[i] + c[i - 1];            // linhas 7-8: C[i] = # elementos <= i
-    }
-    for (int j = n - 1; j >= 0; j--) {     // linhas 11-13: copia A para B, do fim de A
-        b[c[a[j]] - 1] = a[j];
-        c[a[j]] = c[a[j]] - 1;             // decrementa, pra lidar com valores duplicados
-    }
-    return b;
+static int[] countingSort(int[] a, int max) {
+    int[] end = new int[max + 1];
+    for (int x : a) end[x]++;                              // how many of each value
+    for (int v = 1; v <= max; v++) end[v] += end[v - 1];   // where each value ends
+    int[] out = new int[a.length];
+    for (int i = a.length - 1; i >= 0; i--) out[--end[a[i]]] = a[i];
+    return out;
 }
 ```
 
-Depois que o primeiro loop zera `C`, o segundo loop passa por `A` e incrementa `C[i]` cada vez que encontra um elemento igual a `i`; depois dessa passada, `C[i]` guarda o número de elementos de entrada iguais a `i` para cada `i = 0, 1, ..., k`. O terceiro loop transforma isso em uma soma corrente, então `C[i]` agora guarda o número de elementos de entrada menores ou iguais a `i`. O loop final passa por `A` de novo, ao contrário, posicionando cada elemento em sua posição correta ordenada em `B` e decrementando `C` para que a próxima ocorrência do mesmo valor caia uma posição antes.
+Com `[2, 5, 3, 0, 2, 3, 0, 3]`:
 
-### Exemplo trabalhado, traçado passo a passo
+| Valor | 0 | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|---|
+| Quantos há | 2 | 0 | 2 | 3 | 0 | 1 |
+| Onde cada um termina | 2 | 2 | 4 | 7 | 7 | 8 |
 
-O livro traça `COUNTING-SORT` em `A[1..8] = <2, 5, 3, 0, 2, 3, 0, 3>` com `k = 5` (todo valor é um inteiro não negativo no máximo 5). Seguindo o mesmo array (1-indexado, batendo com o livro):
+A segunda linha, somada da esquerda para a direita, dá a terceira. Os 3 terminam em 7, então ficam nas posições 4, 5 e 6. A última passada põe cada item no lugar: `[0, 0, 2, 2, 3, 3, 3, 5]`.
 
-```
-Entrada A (posições 1..8):        2  5  3  0  2  3  0  3
+Se o item é só um número, bastaria escrever 2 zeros, 2 dois, e assim por diante. A terceira passada importa quando cada número traz algo junto, como o nome do aluno.
 
-Depois da passada de contagem (linha 5), C[i] = # elementos iguais a i:
-  i:  0  1  2  3  4  5
-  C:  2  0  2  3  0  1
+### Por que ele vence o limite
 
-Depois da passada de soma de prefixos (linha 8), C[i] = # elementos <= i:
-  i:  0  1  2  3  4  5
-  C:  2  2  4  7  7  8
-```
+Ordenar **comparando** precisa, no pior caso, de cerca de n × log n comparações. Nenhuma ideia esperta escapa disso. O counting sort não compara: ele usa o valor como um endereço no array. O limite não vale para ele.
 
-O último loop então percorre `A` de `j = 8` até `j = 1`, posicionando cada `A[j]` na posição `C[A[j]]` de `B` e decrementando `C[A[j]]` depois:
+O custo é **n + k**, onde k é o tamanho do intervalo. Se k for perto de n ou menor, ele é linear.
 
-```
-j=8  A[8]=3  C[3]=7 -> B[7]=3   C[3] vira 6
-j=7  A[7]=0  C[0]=2 -> B[2]=0   C[0] vira 1
-j=6  A[6]=3  C[3]=6 -> B[6]=3   C[3] vira 5
-j=5  A[5]=2  C[2]=4 -> B[4]=2   C[2] vira 3
-j=4  A[4]=0  C[0]=1 -> B[1]=0   C[0] vira 0
-j=3  A[3]=3  C[3]=5 -> B[5]=3   C[3] vira 4
-j=2  A[2]=5  C[5]=8 -> B[8]=5   C[5] vira 7
-j=1  A[1]=2  C[2]=3 -> B[3]=2   C[2] vira 2
+### Quando dá errado
 
-Saída B (posições 1..8):       0  0  2  2  3  3  3  5
-```
+Agora 10 mil números, de 0 a 100 milhões:
 
-Se todos os n elementos fossem distintos, `C[A[j]]` já seria a posição final correta de `A[j]` na primeira vez que a linha 11 é executada, já que `C[A[j]]` conta exatamente os elementos menores ou iguais a `A[j]`. Como elementos podem se repetir, decrementar `C[A[j]]` depois de cada posicionamento faz com que o elemento *anterior* em `A` com o mesmo valor — se existir — pouse imediatamente antes dele em `B`.
+| Como | Tempo | Memória extra |
+|---|---|---|
+| `Arrays.sort` | **0,21 ms** | quase nenhuma |
+| Counting sort | 79 ms | **400 MB** |
 
-### Por que Θ(n + k) não viola o limite inferior Ω(n lg n) de ordenação
+É cerca de 370 vezes mais lento. O código percorre 100 milhões de contadores para ordenar 10 mil itens. Antes de usar, olhe o intervalo, e não só quantos itens há.
 
-Counting sort consegue superar o limite inferior Ω(n lg n) dos comparison sorts porque não é um comparison sort — nenhuma comparação entre elementos de entrada acontece em nenhum lugar do código. Em vez disso, ele usa os valores reais dos elementos para indexar diretamente em um array (`C[A[j]]`). O limite inferior Ω(n lg n) só se aplica a algoritmos que determinam a ordem comparando elementos; ele não se aplica assim que você sai do modelo de comparison sort, que é exatamente o que indexar por valor faz.
+### Números grandes: uma parte por vez
 
-Em termos de tempo: o loop de inicialização (linhas 2-3) leva Θ(k), o loop de contagem (linhas 4-5) leva Θ(n), o loop de soma de prefixos (linhas 7-8) leva Θ(k), e o loop de posicionamento (linhas 11-13) leva Θ(n). O tempo de execução total é Θ(k + n). Na prática, counting sort é usado quando k = O(n), caso em que o tempo de execução é Θ(n).
-
-### Estabilidade, e por que o loop roda ao contrário
-
-Counting sort é estável: elementos com o mesmo valor aparecem no array de saída na mesma ordem em que aparecem no array de entrada — empates são desfeitos por quem aparece primeiro na entrada. Normalmente estabilidade só importa quando dados satélite viajam junto com a chave ordenada, mas aqui ela importa por outra razão: counting sort é frequentemente usado como sub-rotina no radix sort, e o radix sort só funciona corretamente se o counting sort for estável.
-
-Essa estabilidade não é automática — ela depende de varrer `A` ao contrário (`j = n downto 1`) e decrementar `C[A[j]]` depois de cada posicionamento. O livro coloca isso diretamente como um exercício: reescreva o cabeçalho do loop na linha 11 para rodar para frente em vez disso —
+Um `int` tem 4 bytes. Cada byte vai de 0 a 255, um intervalo pequeno. Então ordene pelo último byte, depois pelo terceiro, pelo segundo, e pelo primeiro. Isso é o **radix sort**:
 
 ```java
-for (int j = 0; j < n; j++) {   // em vez de j = n - 1 downto 0
-    b[c[a[j]] - 1] = a[j];
-    c[a[j]] = c[a[j]] - 1;
+static int[] radixSort(int[] a) {   // keys must be zero or more
+    int[] from = a.clone(), to = new int[a.length];
+    for (int shift = 0; shift < 32; shift += 8) {
+        int[] end = new int[256];
+        for (int x : from) end[(x >>> shift) & 255]++;
+        for (int v = 1; v < 256; v++) end[v] += end[v - 1];
+        for (int i = from.length - 1; i >= 0; i--)
+            to[--end[(from[i] >>> shift) & 255]] = from[i];
+        int[] t = from; from = to; to = t;
+    }
+    return from;
 }
 ```
 
-— e o algoritmo ainda ordena corretamente, mas deixa de ser estável. Varrer a partir do fim é o que garante que, entre elementos de valor igual, o que aparece primeiro em `A` seja escrito na posição mais cedo em `B`.
+Com 10 milhões de números aleatórios de 0 a 2 bilhões, ele levou **89 ms**, contra 537 ms com o `Arrays.sort`.
+
+### Itens iguais precisam manter a ordem
+
+Depois de ordenar pelo último byte, a segunda passada não pode destruir essa ordem. Dois itens com o mesmo byte precisam sair na mesma ordem em que entraram. Uma ordenação que faz isso é **estável**.
+
+Por isso o último laço vai **do fim para o começo**. Cada valor preenche seus lugares do último para o primeiro, então o último item precisa ser o primeiro a ser colocado. Mudei o laço para ir do começo para o fim: cada passada continuou ordenando pelo seu byte, mas o radix sort deu uma lista **errada**.
 
 ## Trade-offs
 
-- **Só ordena chaves inteiras limitadas e não negativas, não valores `Comparable` arbitrários** — o algoritmo assume que todo elemento é um inteiro em um intervalo conhecido de 0 a k; ele não tem noção de comparação, então não pode receber objetos `Comparable` arbitrários do jeito que um comparison sort pode.
-- **Θ(n + k) é linear só quando k = O(n)** — as passadas de contagem e soma de prefixos custam Θ(k) cada, independente de quantos elementos existam de fato, então se k é muito maior que n, essas passadas dominam e o sort deixa de se comportar como Θ(n).
-- **Estabilidade vem de uma escolha específica de implementação, não de graça** — a varredura reversa (`j = n downto 1`) combinada com decrementar `C[A[j]]` depois de cada posicionamento é o que torna o counting sort estável; reescrever o loop final para varrer para frente ainda produz um array ordenado, mas quebra a estabilidade, o que importa se o counting sort está sendo usado como sub-rotina do radix sort.
-- **Custa espaço auxiliar Θ(n + k)** para o array de saída `B` e o array de contagem `C`, além do array de entrada `A` — diferente de um comparison sort in-place, counting sort sempre precisa desse armazenamento extra.
+- **Só para números inteiros em um intervalo conhecido**: um valor fora do intervalo causa uma exceção. Um negativo também. Subtraia o mínimo antes, e some de volta depois.
+- **Radix sort e negativos**: com `[3, -1, 2]`, o código acima dá `[2, 3, -1]`. O sinal fica no primeiro bit, e faz o número parecer grande. Inverta esse bit antes e depois.
+- **Ele precisa de outro array do mesmo tamanho**: o `Arrays.sort` usa bem menos.
+- **Comece pelo `Arrays.sort`**: ele funciona com qualquer intervalo. Mude só quando a ordenação for mesmo o que toma o tempo.
 
 ## Documentation Links
 

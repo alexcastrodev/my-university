@@ -1,47 +1,88 @@
 ---
-version: 1.0
-updatedAt: 2026-09-01
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand the two-pointer technique: walking a structure with two indices instead of one — either converging from opposite ends or moving in the same direction at different speeds — to replace an O(n²) nested scan with a single O(n) pass. The trick only works because of a specific structural guarantee (usually sortedness, or a "next" link); it is not a free O(n) button for any nested loop.
+A list in order, with 200 thousand numbers. Are there two that add up to a certain value? When there are none, the code has to look at everything. Measured in Java 25:
+
+| How | 50 thousand | 200 thousand |
+|---|---|---|
+| Two loops, testing all pairs | 249 ms | **4,000 ms** |
+| Binary search for each number | 1.8 ms | 7.1 ms |
+| `HashMap` | 2.0 ms | 12.7 ms |
+| Two pointers | 0.04 ms | **0.16 ms** |
+
+Two pointers are two positions that walk through the list. Each step discards a number for good, so there are at most n steps.
+
+This lesson shows why discarding is safe, and three ways to use the idea.
 
 ## Use Cases
 
-- **Two Sum on a sorted array** — find the pair that sums to a target without checking every pair.
-- **Container With Most Water / trapping rain water** — the shorter of two boundary walls is always the one to move.
-- **3Sum** — fix one element, two-pointer the rest of the (now sorted) remainder.
-- **Merging two sorted arrays** — this is not a separate trick; it's the exact mechanism [Mergesort](mergesort)'s `merge()` step already uses.
-- **Fast and slow pointers** — cycle detection and finding a linked list's midpoint in one pass, no extra memory.
+- Finding pairs in a list in order.
+- Joining two lists in order, as [mergesort](mergesort) does.
+- Removing repeated items without creating another list.
+- Discovering if a linked list goes around in a circle.
 
 ## Deep Dive
 
-### Opposite-end pointers: the exchange argument
-
-`Two Sum II` (sorted input): `lo` starts at index 0, `hi` at the last index. If `a[lo] + a[hi]` is too small, `lo` must move right — `a[lo]` paired with *any* index it could reach is now provably too small, because every other candidate for `hi` is ≤ the current `hi`. Symmetrically, if the sum is too big, `hi` must move left. Each comparison eliminates one index from further consideration entirely, so the pointers can move at most n steps combined before they meet — O(n) total, not O(n) per step.
+### One at each end
 
 ```java
-public static int[] twoSumSorted(int[] a, int target) {
+static int[] pairWithSum(int[] a, int target) {   // a is in ascending order
     int lo = 0, hi = a.length - 1;
     while (lo < hi) {
-        int sum = a[lo] + a[hi];
-        if (sum == target) return new int[] { lo, hi };
-        if (sum < target) lo++;
-        else hi--;
+        long sum = (long) a[lo] + a[hi];
+        if (sum == target) return new int[] {lo, hi};
+        if (sum < target) lo++;   // a[lo] is too small even with the largest one
+        else hi--;                // a[hi] is too large even with the smallest one
     }
-    return new int[] { -1, -1 };
+    return null;
 }
 ```
 
-`Container With Most Water` uses the same shape with a sharper exchange argument: the area between `lo` and `hi` is bounded by `min(a[lo], a[hi]) * (hi - lo)`. Moving the *taller* wall can only shrink the width while the height stays capped by the same shorter wall or gets worse — every configuration it could reach is dominated by one already checked. Moving the *shorter* wall is the only move that can possibly find something taller. That's why the pointer to move is never a choice — it's forced.
+Look for 18 in `[2, 7, 11, 15]`:
 
-### Same-direction pointers: fast and slow
+| `lo` | `hi` | Sum | What to do |
+|---|---|---|---|
+| 2 | 15 | 17 | Too small: move `lo` |
+| 7 | 15 | 22 | Too large: move `hi` |
+| 7 | 11 | 18 | Found |
 
-A different shape entirely: both pointers start at the same place and move forward, one at double the speed of the other. On a linked list, if a cycle exists, the fast pointer eventually laps the slow one inside the loop — they collide. If no cycle exists, the fast pointer reaches `null` first. This is Floyd's cycle-detection algorithm, and the same fast/slow relationship finds a list's midpoint in one pass: when `fast` reaches the end, `slow` is sitting at the middle.
+### Why it is safe to discard
+
+In the first step, 2 + 15 is too small. The 15 is the **largest** one available. So the 2 does not work with anyone, and can go without more tests. In the second, the 7 is the smallest one available, and even so 7 + 15 is too large. So the 15 can go.
+
+This reasoning is what makes the algorithm correct. In a new problem, ask: **what does this step prove about the item I am discarding?** If there is no answer, two pointers do not work there.
+
+### If the list is not in order
+
+With `[5, 1, 4]` and target 5, the answer is 1 + 4. The code answers that there is none. There is no exception and no warning: it is just wrong.
+
+To sort first costs n × log n, and it is still far better than two loops. But, if you need the original positions, the `HashMap` is simpler.
+
+### One reads, the other writes
+
+Both can start on the same side. Here one pointer reads everything, and the other marks where to write the next good item:
 
 ```java
-public static boolean hasCycle(ListNode head) {
-    ListNode slow = head, fast = head;
+static int removeRepeated(int[] a) {   // a is in ascending order
+    int write = 0;
+    for (int read = 0; read < a.length; read++)
+        if (write == 0 || a[read] != a[write - 1]) a[write++] = a[read];
+    return write;   // the answer is in a[0] .. a[write - 1]
+}
+```
+
+`[1, 1, 2, 2, 2, 3]` becomes `[1, 2, 3]` at the start of the same array, and the method returns 3. No other list was created. It works to filter anything: only the condition changes.
+
+### One slow, the other fast
+
+Does a linked list end, or does it go back to a previous item? One pointer walks 1 step, the other 2. If there is an end, the fast one gets there. If there is a circle, the fast one catches the slow one, because the distance between them falls by 1 in each step.
+
+```java
+static boolean hasCycle(Node head) {
+    Node slow = head, fast = head;
     while (fast != null && fast.next != null) {
         slow = slow.next;
         fast = fast.next.next;
@@ -51,23 +92,19 @@ public static boolean hasCycle(ListNode head) {
 }
 ```
 
-### Watch it happen: converging on Two Sum II
+With 5 million items, compared with storing the ones already visited:
 
-Searching `[2, 7, 11, 15]` for a pair summing to `18`:
-
-| Step | lo | hi | a[lo] + a[hi] | Move |
-|---|---|---|---|---|
-| 1 | 0 (2) | 3 (15) | 17 | too small — lo++ |
-| 2 | 1 (7) | 3 (15) | 22 | too big — hi-- |
-| 3 | 1 (7) | 2 (11) | 18 | found |
-
-Three comparisons for a 4-element array; the brute-force nested loop would have checked up to six pairs, and the gap only widens as `n` grows.
+| How | Time | Extra memory |
+|---|---|---|
+| Set of visited items | 995 ms | 69 MB |
+| Slow and fast | **14 ms** | none |
 
 ## Trade-offs
 
-- **The opposite-ends variant needs sorted input** — if the data isn't already sorted, you pay O(n log n) to sort it first, which only pays off if the two-pointer scan that follows is cheap by comparison (it is, at O(n), but the sort dominates the asymptotic cost either way).
-- **Correctness is proved per-problem, not once for the technique** — "moving the shorter wall is safe" and "the sum-too-small pointer must advance" are two different exchange arguments; the *shape* of the code transfers between problems, but the proof that a given pointer move never loses the answer does not.
-- **Fast/slow pointers need O(1)-hop "next" access** — the technique's whole value on a linked list is doing cycle detection without an O(n) auxiliary hash set; on a random-access array, a visited-set is usually simpler and doesn't need the trick at all.
+- **It needs an order**: or some other property that lets you discard. Without it, use a `HashMap`.
+- **Overflow**: with `int`, 2 billion + 2 billion gives -294,967,296, and the pointer moves to the wrong side. That is why the code adds with `long`.
+- **All pairs, not only one**: when you find one, move the two pointers and continue. With repeated values, decide if you want to skip them.
+- **Three numbers**: fix one, and use two pointers in the rest. It is n², which is still far better than n³.
 
 ## Documentation Links
 
