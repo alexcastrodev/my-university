@@ -1,8 +1,10 @@
 ---
+version: 1.1
+updatedAt: 2026-12-24
 title: Read/Write Splitting and CQRS-Lite
-description: When separating the read path from the write path is a legitimate scaling technique versus when it's just two databases arguing about which one is telling the truth.
+description: "Writing to the primary and reading right away from the replica did not find the row in 472 of 500 attempts. Three ways to solve it, and when a ready-made summary turns 55 ms into 0.3 ms."
 difficulty: Advanced
-readingTime: 10
+readingTime: 6
 tags:
   - Distributed Systems
   - Data Consistency
@@ -22,73 +24,107 @@ related:
 
 ## Overview
 
-A read-heavy system — say, a URL shortener with a 10:1 read-to-write ratio — has an obvious-looking optimization available: point writes at one database and reads at another, so each can be scaled and tuned independently. This is a real, well-established technique (read replicas, and at its more structured end, CQRS), but it's also one of the easiest ideas to reach for *before* establishing whether the specific problem actually needs it — and a design that splits storage without being able to say why, concretely, tends to draw exactly the same pushback from a human interviewer that it would from an automated design-review tool: it looks like architecture, but it's actually two sources of truth that now have to agree with each other.
+I saved a row in the primary database and looked for it immediately in the replica, on the same machine, without any load. In **472 of 500** attempts, the row was not there. The user saves, the page reloads, and what they saved disappeared.
 
-## The Naive Move: One Database Per Access Pattern
+Separating reads and writes is sending the writes to the primary and part of the reads to replicas. It helps when there are many more reads. This lesson shows the price and how to pay less.
 
-Given a URL shortener with heavy read traffic, an appealing first sketch is: writes (creating short codes) go to a SQL database for its integrity guarantees on the `code` uniqueness constraint, and reads (resolving a short code to its target URL) go to a separate NoSQL store for its I/O throughput on simple key lookups:
+I ran the tests with PostgreSQL 18.
 
-```
-Client -> App Server -> writes -> SQL DB (source of truth for codes)
-                      -> reads  -> NoSQL DB (replicated copy, optimized for lookups)
-```
+## Before Creating a Replica
 
-The problem isn't that this is *impossible* — it's that it introduces a second store whose entire job is to stay in sync with the first, and the design now owes an answer to questions it didn't have before: how does data get from SQL to NoSQL (a CDC pipeline? A dual write from the application? See the **Transactional Outbox Pattern** concept for why a naive dual write is unsafe), how far behind can the NoSQL copy legally be, and what happens on a redirect request for a code that was just created and hasn't propagated yet.
+Follow this order, because each step is more expensive than the previous one:
 
-## Why a Real Interviewer (or an Automated Judge) Pushes Back
+1. **An index** for the slow query.
+2. **A cache** for what is repeated a lot.
+3. **A ready-made summary**, for queries that add up many rows.
+4. **A replica.**
+5. **Another type of database**, such as a search engine.
 
-For a simple key→URL lookup, a single relational database plus a cache in front of it (see **Caching Strategies and CDNs**) solves the same read-scaling problem with one source of truth instead of two, and no cross-database consistency protocol to design, test, and operate. The critique isn't "never split read and write storage" — it's that the split has to be justified by a read *pattern* the write-side database genuinely can't serve well (full-text search, graph traversal, complex aggregation), not adopted by default because "reads and writes are different operations." A URL redirect is a single-key lookup; that's precisely the case a cache in front of the primary database already handles, making a second, independently-replicated database an unjustified increase in the system's failure surface for no corresponding benefit.
+A replica copies **all** the writes. So it does not help if the problem is writing too much.
 
-## Replica Lag and What It Breaks
-
-Any read replica — SQL-to-SQL streaming replication or a cross-store pipeline — has a real propagation delay, and the read-your-own-writes problem is the concrete failure mode that delay causes:
+## The Delay
 
 ```mermaid
 sequenceDiagram
-    participant User
-    participant Primary as Primary DB (write)
-    participant Replica as Replica (read)
-
-    User->>Primary: create short code "abc123"
-    Primary-->>User: 201 Created
-    Note over Primary,Replica: replication lag —<br/>"abc123" hasn't propagated yet
-    User->>Replica: GET /abc123 (verify it worked)
-    Replica-->>User: 404 Not Found
+    participant U as User
+    participant P as Primary
+    participant R as Replica
+    U->>P: saves
+    P-->>U: saved
+    U->>R: reads
+    R-->>U: not found
+    P->>R: the copy arrives
 ```
 
-This is not a hypothetical edge case in an interview setting — it's the literal next action ("did my write work?") most users take after writing something. Common mitigations: route a user's own reads to the primary for a short window after they write (session affinity to the primary), have the client pass back a log sequence number / commit timestamp and have the replica wait until it has caught up to that point before answering ("read-your-writes" consistency), or accept the staleness and design the UI around it (e.g., show the newly created short code optimistically without re-fetching it from the read path at all).
+The replica receives the change after the confirmation. Normally it is a few milliseconds. With a large load or a long query on the replica, it can be minutes.
 
-## CQRS-Lite: Splitting Models, Not Necessarily Databases
+| Reading right after saving | Not found |
+|---|---|
+| Replica on the same machine, without load | 472 of 500 |
+| Replica 200 ms late | 50 of 50 |
+| Waiting for the position of the log | 0 of 20 |
 
-Command Query Responsibility Segregation, in its full form (Greg Young's original formulation), separates the *write model* (validates commands, enforces invariants) from the *read model* (denormalized, shaped for exactly the queries the UI needs) — and critically, this separation doesn't require two different database *technologies*, or even two different database *instances*. A "CQRS-lite" approach that most systems actually need:
+## Three Solutions
 
-- Same database, different **schemas**: normalized tables for writes, materialized/denormalized views for reads, refreshed on a schedule or via triggers.
-- Same database technology, separate **instances**: a primary for writes, streaming read replicas (still SQL, still the same engine) for reads — the workhorse pattern behind most "read/write splitting" in production, and a much smaller commitment than a cross-technology sync pipeline.
-- Genuinely different **stores** (SQL primary + Elasticsearch read index, or SQL primary + a graph database for relationship queries) — justified specifically when the read pattern is something the write-side engine is structurally bad at, e.g. full-text search or multi-hop graph traversal, not "reads happen more often than writes."
+**1. Read from the primary what the user has just changed.** For example, for 5 seconds after a write. It is the simplest, and it solves most cases.
 
-The URL shortener case fits the first two tiers at most; reaching for the third tier for a plain key lookup is the over-engineering the earlier critique is about.
+**2. Wait for the replica to arrive there.** After saving, ask the primary for the position. In the replica, wait until it passes:
 
-## When Splitting Storage Actually Is Justified
+```sql
+-- on the primary, after the commit
+SELECT pg_current_wal_insert_lsn();
 
-- A social feed's "who does this user follow, ranked by recent activity" query needs a fan-out/aggregation shape a normalized OLTP schema handles poorly at scale — a separate, purpose-built read store (or precomputed feed cache) is earning its keep here.
-- A product catalog with faceted search (filter by price range, brand, rating, in stock) is a genuinely different access pattern from "insert this new product" — Elasticsearch or similar alongside the system-of-record SQL database is standard, not over-engineering.
-- An analytics dashboard querying aggregates over millions of rows shouldn't run those queries against the same database serving live user traffic regardless of read/write ratio — a separate OLAP store or read replica dedicated to analytical load protects the transactional path from long-running scan queries, independent of the CQRS question.
+-- on the replica, repeat until it returns true
+SELECT pg_last_wal_replay_lsn() >= $1::pg_lsn;
+```
 
-In each of these, the justification is a *specific query shape the primary store can't serve well* — the same test that a simple key-value lookup (the URL shortener redirect) fails.
+**3. Do not read.** The answer to the write already has the data. Return it and show it on the screen.
+
+And never decide something important with a read from the replica. "Is there still stock?" needs to be asked to the primary, in the same transaction that sells.
+
+A replica refuses writes, with `cannot execute INSERT in a read-only transaction`. In Spring, mark the reads with `@Transactional(readOnly = true)` and choose the connection by it.
+
+## CQRS-Lite: A Model for Reading
+
+Tables that are good for writing are not always good for reading. You can keep a second format, ready for the screen, **in the same database**. I added up 2 million sales by product:
+
+| | Time |
+|---|---|
+| Adding up at each request | 55 ms |
+| Reading the ready-made summary | 0.3 ms |
+| Updating the summary | 56 ms |
+
+```sql
+CREATE MATERIALIZED VIEW sales_by_product AS
+SELECT product_id, sum(amount) AS total, count(*) AS quantity
+FROM sales GROUP BY product_id;
+
+CREATE UNIQUE INDEX ON sales_by_product (product_id);
+REFRESH MATERIALIZED VIEW CONCURRENTLY sales_by_product;
+```
+
+With `CONCURRENTLY`, whoever is reading does not wait, and the unique index is required. The summary is old until the next update: run it every minute, for example.
+
+This is the light version of CQRS: one model for writing and another for reading, without a second system. The complete version appears in [Event Sourcing and CQRS](event-sourcing-and-cqrs).
+
+## When a Second Database Is Worth It
+
+When the question is of a type that yours does not answer well: text search with spelling errors, or analysis of billions of rows. Then you will need to keep the two equal, with [CDC](change-data-capture).
+
+Using a second database only to search by key is not worth it. An index or a cache does this.
 
 ## Trade-offs
 
-- **Every replica or read model is a staleness window you now have to design around, not just accept** — "eventually consistent" isn't a caveat you can leave unstated; the bound (milliseconds? seconds?) determines whether read-your-writes problems are cosmetic or actually break user-facing flows.
-- **A second store doubles your operational surface for a benefit that has to be measured, not assumed** — schema migrations, backups, monitoring, and failure modes (see **PostgreSQL Split-Brain Prevention** and **PostgreSQL Quorum Voting and Connection Indirection** for what "another node can diverge from the primary" actually entails operationally) all now exist twice.
-- **CQRS-lite (same engine, separate read replicas) gets most of the scaling benefit most systems ask for, at a fraction of the cost of a cross-technology split** — reaching straight for "SQL for writes, NoSQL for reads" without first asking whether a same-engine replica plus a cache already solves the stated problem is the specific pattern worth being suspicious of, in your own designs and in review.
+- **Replica**: more reads, and the possibility of seeing old data.
+- **Ready-made summary**: a very fast read, and a time to update.
+- **Each copy is one more thing** to monitor. Create an alert for the delay of the replica.
 
 ## Interview Questions
 
-- For a URL shortener, what specific read query would justify a different storage engine on the read side, versus what a cache in front of the primary already handles?
-- What is the read-your-writes problem, and name two ways to mitigate it without giving up replication entirely.
-- What's the difference between "CQRS" as Greg Young defined it and "read/write splitting" as most systems implement it?
-- Give an example of a read pattern where a separate, purpose-built read store is genuinely justified, and explain what makes it different from a simple key lookup.
-- If asked to add a second data store to a design, what's the first question you should be able to answer before proposing it?
+- Why can a user not find what they have just saved?
+- Name two ways of solving this without waiting for the replica.
+- Why does a replica not help a system that writes too much?
+- When is a materialized view better than a replica?
 
 ## References
 

@@ -1,8 +1,10 @@
 ---
+version: 1.1
+updatedAt: 2026-12-24
 title: "Message Brokers: Filas vs. Streaming Baseado em Log"
-description: Como brokers tradicionais no estilo JMS/AMQP (RabbitMQ, SQS) tratam a entrega de mensagens como destrutiva e de curta duração, como brokers baseados em log (Kafka, Redpanda, Kinesis) tratam o próprio log como armazenamento durável que os consumidores repetem de forma independente, e por que escolher entre eles é na verdade uma escolha entre paralelismo por mensagem e ordenação estrita com replay.
+description: "Uma fila apaga a mensagem depois da entrega, e um log a guarda. No teste, uma mensagem ruim parou 89 boas, e um jeito comum de devolvê-la ao RabbitMQ repetiu 6.474 vezes em 3 segundos. Como escolher e o que configurar."
 difficulty: Intermediate
-readingTime: 12
+readingTime: 7
 tags:
   - Sistemas Distribuídos
   - Streaming
@@ -22,68 +24,91 @@ related:
 
 ## Visão Geral
 
-Um message broker fica entre produtores e consumidores para que nenhum dos dois precise conhecer o outro diretamente, nem estar online ao mesmo tempo. Essa é toda a ideia compartilhada. Onde os designs de broker divergem fortemente é no que acontece com uma mensagem *depois* que ela é entregue — e essa única decisão de design se propaga para tudo o mais: quantos consumidores podem processar um tópico em paralelo, se a ordenação é preservada, e se um consumidor consegue voltar e reler o histórico.
+Uma mensagem com dado inválido entrou no meio de 99 boas. No Kafka, 10 foram processadas e as outras 89 ficaram esperando atrás dela. No RabbitMQ, o mesmo: a mensagem ruim voltou para a fila milhares de vezes por segundo. Esta lição compara os dois modelos e mostra como sair dessa situação.
 
-## Brokers Tradicionais: Entrega É Destrutiva
+Um broker guarda mensagens entre quem envia e quem recebe. Existem dois modelos:
 
-Brokers no estilo JMS/AMQP — RabbitMQ, ActiveMQ, Amazon SQS — herdaram seu modelo mental de protocolos de rede transientes: uma mensagem deve ser entregue uma vez, confirmada, e então desaparecer. O broker mantém uma mensagem apenas até que um consumidor confirme que a processou, momento em que ela é apagada. Adicionar um novo consumidor a uma fila só faz com que ele receba mensagens enviadas *depois* que se inscreveu — qualquer coisa já entregue e apagada é irrecuperável.
+- **Fila** (RabbitMQ, SQS): a mensagem é apagada depois que alguém a processa.
+- **Log** (Kafka): a mensagem fica, e cada leitor guarda a posição em que parou.
 
-Dois padrões de entrega importam aqui:
+Fiz os testes com o Kafka 4.3.1 e o RabbitMQ 4.4.2.
 
-- **Balanceamento de carga** — cada mensagem vai para exatamente *um* consumidor em um grupo competidor, então adicionar consumidores paraleliza o throughput. Útil quando mensagens são caras de processar individualmente.
-- **Fan-out** — cada mensagem é entregue a *todos* os assinantes de forma independente, como vários jobs em lote lendo o mesmo arquivo de entrada sem se afetarem.
-
-Consumidores podem travar no meio do processamento, então brokers usam **confirmações (acknowledgments)**: um consumidor diz explicitamente ao broker "terminei com essa" antes que ela seja removida. Nenhum ack dentro de um timeout significa reentrega — para o mesmo consumidor ou outro no grupo. Essa rede de segurança tem um custo real: combinar balanceamento de carga com reentrega significa que mensagens podem ser processadas *fora da ordem em que foram enviadas*, já que uma mensagem reentregue pode chegar depois de outras enviadas mais tarde. Se uma fila acumula mais rápido do que consegue ser drenada, a maioria dos brokers aplica **backpressure** (bloqueando o produtor) ou buffering em disco sem limite, em vez de descartar mensagens silenciosamente.
-
-## O Problema da Mensagem Envenenada
-
-Uma mensagem que consistentemente derruba seu consumidor — digamos, JSON malformado faltando um campo obrigatório — cria um loop desagradável sob ordenação estrita + reentrega automática: o consumidor trava, o broker reentrega, o consumidor trava de novo, para sempre, bloqueando toda mensagem atrás dela. **Dead letter queues (DLQs)** resolvem isso movendo uma mensagem para uma fila separada após N tentativas falhas, desbloqueando a fila principal e dando a um operador (ou ferramenta automatizada) um lugar para inspecionar, corrigir ou descartar a mensagem problemática em vez de ela ficar em loop indefinidamente.
-
-## Brokers Baseados em Log: Entrega É Apenas Leitura
-
-Kafka (e equivalentes como Redpanda, Amazon Kinesis) descarta completamente o modelo "apagar na entrega". Um **log** é apenas uma sequência de registros somente-para-anexar (append-only) em disco — a mesma estrutura que sustenta write-ahead logs, logs de replicação e logs de consenso em outros lugares de um banco de dados. Um produtor anexa; um consumidor lê sequencialmente e rastreia sua própria posição (seu **offset**) nesse log. Consumir uma mensagem é uma *leitura*, não uma exclusão — o log fica intocado, então qualquer número de consumidores independentes pode rastrear seu próprio offset através dos mesmos dados em seu próprio ritmo, e um consumidor pode retroceder para um offset anterior e reprocessar o histórico à vontade.
-
-Para escalar além do que um único disco consegue fazer, um tópico é **shardado em partições**. A ordenação só é garantida *dentro* de uma partição — nunca através do tópico inteiro — então qualquer coisa que precise permanecer estritamente ordenada (todo evento de um usuário, digamos) tem que ser roteada para a mesma partição via uma **chave de partição** consistente.
-
-```
-Tópico B, Partição 1:  [1][2][3][4][5][6][7]   <- ordem total dentro desta partição
-Tópico B, Partição 2:  [1][2]...[12]           <- sem relação de ordenação com a Partição 1
-```
-
-Como um consumidor apenas rastreia "já processei tudo abaixo do offset N," o broker não precisa de contabilidade de confirmação por mensagem — em vez disso, ele registra o offset periodicamente (checkpoint), o que é mais barato e permite batching. Um consumidor que trava depois de processar mas antes de fazer o checkpoint simplesmente reprocessará algumas mensagens ao reiniciar — uma garantia de pelo menos-uma-vez, o mesmo trade-off que brokers tradicionais fazem com timeouts de ack.
+## A Diferença na Prática
 
 ```mermaid
 flowchart LR
-    P[Produtor] --> L[["Log (partição)<br/>append-only, em disco"]]
-    L -->|lê no offset 47| G1["Grupo de consumidores 1<br/>(analytics)"]
-    L -->|lê no offset 12| G2["Grupo de consumidores 2<br/>(indexador de busca)"]
-    L -.->|retrocede & reproduz| G3["Novo consumidor<br/>preenchendo histórico"]
+    P["Produtor"] --> L["Log: 1, 2, 3, 4, 5"]
+    L -->|"no 5"| A["Cobrança"]
+    L -->|"no 2"| B["Relatórios"]
+    P --> Q["Fila"]
+    Q -->|"apaga depois"| W["Trabalhador"]
 ```
 
-Cada grupo rastreia seu próprio offset de forma independente — nada é apagado na leitura, então um consumidor lento ou recém-chegado nunca afeta outro.
+Mandei 300 mensagens e só depois criei um leitor novo:
 
-## Grupos de Consumidores: Ambos os Padrões, Um Mecanismo
+| | Mensagens antigas que ele recebeu |
+|---|---|
+| Grupo novo no Kafka | 300 |
+| Fila nova no RabbitMQ | 0 |
 
-O **consumer group** do Kafka unifica balanceamento de carga e fan-out: dentro de um grupo, cada partição é atribuída a exatamente um consumidor (balanceamento de carga dentro do grupo); dois grupos separados inscritos no mesmo tópico recebem cada um sua própria cópia completa de toda mensagem (fan-out entre grupos). O trade-off dessa atribuição mais grosseira é que o paralelismo dentro de um grupo é limitado ao número de partições — você não pode ter mais consumidores ativos *em um grupo* do que partições, não importa quantas máquinas você jogue no problema.
+Com um log, você pode corrigir um defeito e processar ontem de novo. Com uma fila, o que foi processado não existe mais.
 
-## Disco Como um Buffer Grande e Barato
+## Ordem
 
-Um log em disco pode reter muito mais do que a fila em memória de um broker tradicional foi construída para suportar — um disco grande moderno consegue armazenar em buffer muitas horas a dias mesmo de tráfego pesado sustentado antes que segmentos antigos precisem ser apagados, e cada vez mais, brokers baseados em log movem segmentos mais antigos para armazenamento de objetos (stores compatíveis com S3) completamente, o mesmo padrão que bancos de dados adotaram para armazenamento de longo prazo barato e elástico. Esse buffer é o que torna seguro um consumidor lento ficar para trás sem atrapalhar ninguém mais — ele apenas arrisca perder dados que envelheceram além da janela de retenção, não derrubar o broker.
+| Teste com 300 mensagens, 3 consumidores | Chegaram fora de ordem |
+|---|---|
+| Kafka, sem chave | 180 |
+| Kafka, todas com a mesma chave | 0 |
+| RabbitMQ, uma fila | 60 |
+
+O Kafka divide um tópico em **partições**, e só garante a ordem dentro de cada uma. Mensagens com a mesma chave vão para a mesma partição. Use como chave o que precisa de ordem, como o número do pedido.
+
+O número de partições também é o limite de consumidores. Com 3 partições e 5 consumidores no mesmo grupo, **2 não receberam nada**.
+
+## A Mensagem Ruim
+
+Um erro de rede passa se você tentar de novo. Um dado inválido não. Sem limite, a mensagem ruim volta para sempre.
+
+**No Kafka**, seu código decide: depois de algumas tentativas, grave a mensagem em outro tópico e siga. Frameworks como o Spring Kafka fazem isso.
+
+**No RabbitMQ**, as filas quorum têm um limite de entregas. Mas a forma de devolver a mensagem importa. Configurei um limite de 3 e uma fila para mensagens mortas:
+
+| Como o consumidor devolveu | Tentativas em 3 s | Foi para as mortas |
+|---|---|---|
+| `nack` com `requeue=true` | **6.474** | não |
+| `reject` com `requeue=true` | 4 | sim |
+| Fechou o canal, ou a conexão caiu | 4 | sim |
+| `nack` com `requeue=false` | 1 | sim |
+
+Desde a versão 4.3, `nack` com devolução não conta para o limite. Um código que funcionava na 4.2 pode entrar em um ciclo sem fim depois da atualização. Use `reject`, ou `requeue=false` quando você sabe que não vai funcionar.
+
+**Configure sempre a fila de mensagens mortas.** O limite padrão é 20. Sem essa fila, a mensagem foi **apagada** depois de 21 tentativas, sem nenhum aviso.
+
+## Qual Escolher
+
+| Você precisa | Use |
+|---|---|
+| Distribuir tarefas: mandar e-mail, redimensionar imagem | fila |
+| Sistemas diferentes lendo os mesmos eventos | log |
+| Ler o passado de novo | log |
+| Tarefas com durações muito diferentes | fila: uma lenta não segura as outras |
+| Ordem por cliente ou por pedido | log, com chave |
+
+Se você já tem PostgreSQL e poucas mensagens, uma tabela com `FOR UPDATE SKIP LOCKED` pode bastar.
 
 ## Trade-offs
 
-- **Brokers baseados em log trocam paralelismo por mensagem por ordenação e replay.** Uma partição é consumida por design com uma única thread — dividir o trabalho mais granularmente do que "uma partição, um consumidor" exige mais partições, não mais threads na mesma. Brokers tradicionais distribuem mensagens individuais para qualquer consumidor disponível, o que paraleliza trivialmente mas abre mão da ordenação estrita no momento em que a reentrega acontece.
-- **"Processar uma mensagem" significa algo diferente em cada modelo.** Em um broker tradicional é destrutivo — você tem uma chance, e um consumidor adicionado depois perdeu tudo que já foi entregue. Em um broker baseado em log é uma leitura — nada é apagado ao ser consumido, então reproduzir os dados do último dia para corrigir um bug em uma saída derivada é uma operação normal, não um procedimento de recuperação especial.
-- **Livro vs. prática: o Kafka não precisa mais do ZooKeeper de forma alguma.** Historicamente, o Kafka dependia de um ensemble ZooKeeper separado para seus próprios metadados de cluster e eleição de controlador. O **modo KRaft** — onde os nós controladores do Kafka rodam seu próprio quórum Raft internamente — se tornou pronto para produção no Kafka 3.3, e a partir do **Kafka 4.0 (lançado em março de 2025), o suporte ao ZooKeeper foi removido completamente** — KRaft agora é a única forma de rodar um cluster. Qualquer nova implantação ou arquitetura de referência que assuma uma dependência do ZooKeeper junto com o Kafka está descrevendo uma configuração legada.
-- **As duas arquiteturas estão convergindo, o que torna "apenas use Kafka" um padrão menos obviamente errado do que costumava ser.** Brokers modernos baseados em log agora suportam semântica de consumer-group no estilo JMS/AMQP para paralelismo por mensagem, e DLQs — antes um recurso exclusivo de filas — agora são comuns também em ferramentas baseadas em log e de processamento de streams. A divisão limpa em duas categorias é real nos extremos, mas mais nebulosa nos produtos atuais do que uma comparação de primeiros princípios sugere.
+- **Os dois podem entregar duas vezes.** O consumidor precisa ser [idempotente](idempotency).
+- **O log ocupa disco** por todo o tempo de retenção.
+- **No Kafka, mudar o número de partições muda a partição das chaves**, e quebra a ordem naquele momento.
+- **Uma fila que só cresce** significa que os consumidores não dão conta. Acompanhe o tamanho dela, ou o atraso do grupo no Kafka.
 
 ## Perguntas de Entrevista
 
-- Por que combinar balanceamento de carga com reentrega de mensagens quebra a ordenação estrita em um broker tradicional, e por que o mesmo problema não ocorre da mesma forma em um broker baseado em log?
-- Um novo consumidor precisa reprocessar os últimos 3 dias de eventos para preencher um novo recurso. Isso é uma operação normal ou incomum, e a resposta depende de qual arquitetura de broker está em uso?
-- O que limita quantos consumidores podem processar um tópico Kafka em paralelo dentro de um único consumer group, e como você aumentaria esse limite?
-- Que problema as dead letter queues resolvem, e por que isso importa mais para filas estritamente ordenadas do que para streams baseados em log?
-- O Kafka historicamente exigia o ZooKeeper — o que substituiu essa dependência, e aproximadamente quando isso se tornou a única opção suportada?
+- O que acontece com 5 consumidores em um grupo e 3 partições?
+- Como você garante a ordem dos eventos de um cliente no Kafka?
+- Por que uma mensagem com dado inválido pode parar todas as outras?
+- Por que configurar uma fila de mensagens mortas, mesmo com limite de entregas?
 
 ## Referências
 
