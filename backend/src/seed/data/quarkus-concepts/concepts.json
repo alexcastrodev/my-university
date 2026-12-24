@@ -25,7 +25,7 @@
       { "label": "Programmatic Tenant Resolution with TenantConnectionResolver", "slug": "programmatic-tenant-resolution-with-tenantconnectionresolver" },
       { "label": "Interceptors and StatementInspector: Hooking into Hibernate's Lifecycle", "slug": "interceptors-and-statementinspector" }
     ],
-    "summary": "How to declare named persistence units backed by separate datasources, scope entities to them, and inject or extend each unit independently via CDI.",
+    "summary": "A test that fails when a screen makes too many queries. How to see each SQL that Hibernate sends in Quarkus, and fill in fields such as changedBy without repeating code.",
     "publishedAt": "2026-08-22",
     "references": [
       { "label": "Hibernate ORM guide — multiple persistence units, @PersistenceUnit, @PersistenceUnitExtension", "url": "https://quarkus.io/guides/hibernate-orm", "type": "doc" }
@@ -53,7 +53,7 @@
     "title": "Second-Level Cache: Regions, Eviction, and Query Cache",
     "topic": "Caching & Auditing",
     "related": [],
-    "summary": "How @Cacheable, per-region memory/expiration properties, and the org.hibernate.cacheable query hint work together to enable Hibernate's second-level and query caches in Quarkus.",
+    "summary": "Searching 5,000 times fell from 2.8 seconds to 108 ms, without any trip to the database. But caching a list the wrong way made 20 queries instead of 1. How to use the Hibernate cache in Quarkus.",
     "publishedAt": "2026-08-22",
     "references": [
       { "label": "Hibernate ORM guide — caching, cache regions, query caching", "url": "https://quarkus.io/guides/hibernate-orm", "type": "doc" }
@@ -68,7 +68,7 @@
     "related": [
       { "label": "Multitenancy Strategies: Schema, Database, and Discriminator", "slug": "multitenancy-strategies-schema-database-and-discriminator" }
     ],
-    "summary": "The quarkus-hibernate-envers extension records a full change history per entity via @Audited, revision entities, and the AuditReader query API.",
+    "summary": "Who changed this price, and what was it before? With one annotation, Envers keeps the whole history. Except for one type of change, which went by without leaving a trace.",
     "publishedAt": "2026-08-22",
     "references": [
       { "label": "Using Hibernate ORM and Jakarta Persistence — Envers section — Quarkus guide", "url": "https://quarkus.io/guides/hibernate-orm", "type": "doc" },

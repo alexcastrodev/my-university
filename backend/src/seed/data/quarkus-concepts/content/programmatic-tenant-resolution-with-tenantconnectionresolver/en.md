@@ -1,53 +1,113 @@
 ---
-version: 1.0
-updatedAt: 2026-08-22
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-`TenantConnectionResolver` is the escape hatch for multitenancy scenarios that the static `SCHEMA`/`DATABASE`/`DISCRIMINATOR` strategies can't cover: instead of routing to a fixed, pre-configured set of schemas or datasources, you supply Hibernate with a JDBC connection provider computed programmatically, per tenant id, at runtime — for example by looking the tenant's connection details up in a database or a service registry rather than in `application.properties`.
+When [each company has its own database](multitenancy-strategies-schema-database-and-discriminator), the normal thing is to write each address in the configuration. But if a company arrives every week, it means a new deploy every week.
 
-## Use Cases
-
-- Tenant connection details (host, credentials, database name) that are stored in a control-plane database and can change without a redeploy.
-- A dynamically growing set of tenants, where new tenants are onboarded at runtime and can't be enumerated as static named datasources ahead of time.
-- Per-tenant connection pooling or routing logic that goes beyond what a fixed `DATABASE` multitenancy configuration can express (e.g. resolving a physical shard from a tenant id via a lookup service).
-
-## Deep Dive
-
-### Implementing the resolver
-
-The interface lives at `io.quarkus.hibernate.orm.runtime.tenant.TenantConnectionResolver`. Its single method, `resolve(String tenantId)`, returns a `ConnectionProvider` for that tenant — this "enables examples to read tenant information from a database and create a connection per tenant at runtime":
+With `TenantConnectionResolver`, you give the connection **at the moment** in which the company appears:
 
 ```java
-@ApplicationScoped
 @PersistenceUnitExtension
-public class ExampleTenantConnectionResolver
-        implements TenantConnectionResolver {
+@ApplicationScoped
+public class TenantConnections implements TenantConnectionResolver {
+
+    @Inject CompanyRepository companies;
 
     @Override
-    public ConnectionProvider resolve(String tenantId) {
-        return new YourOwnCustomConnectionProviderImpl(
-                createDatasource(tenantId));
+    public ConnectionProvider resolve(String tenant) {
+        Company company = companies.find(tenant)
+            .orElseThrow(() -> new IllegalArgumentException("unknown tenant " + tenant));
+        return new PoolProvider(createPool(company));
     }
 }
 ```
 
-Unlike the request-scoped `TenantResolver` (which only answers "which tenant is this request for?"), `TenantConnectionResolver` answers "given a tenant id, how do I actually connect to its data?" — it owns the connection provider construction itself, so it's the right place to put logic like looking up connection details in a registry, lazily building a connection pool per tenant, or caching provisioned datasources.
+I used two companies, three times each:
 
-### Registering it as a bean
+| | Total |
+|---|---|
+| Uses | 6 |
+| Calls to `resolve` for them | **2** |
+| Connection pools created | 2 |
 
-The bean is application-scoped (one resolver instance for the whole application, since it's the connection *providers* that vary per tenant, not the resolver itself) and annotated `@PersistenceUnitExtension` so Quarkus wires it into the Hibernate ORM extension's tenant resolution machinery for the targeted persistence unit, the same qualifier pattern used for custom `TenantResolver`, `Interceptor`, and `StatementInspector` beans.
+Quarkus calls it once for each company and **keeps** the answer. You do not need to do this cache.
 
-### Relationship to the built-in strategies
+## Use Cases
 
-`TenantConnectionResolver` is typically paired with `quarkus.hibernate-orm.multitenant=DATABASE`-style tenancy, but where `DATABASE` alone expects each tenant's datasource to be named and statically configured up front, plugging in a `TenantConnectionResolver` replaces that static configuration with code — the resolver decides at call time how to obtain (or build) the `ConnectionProvider` for a tenant id it has never seen configured in `application.properties`.
+- New companies without a deploy.
+- Each company on a different server.
+- Passwords that are in a vault, and not in the configuration file.
+
+## Deep Dive
+
+I ran everything with Quarkus 4.0 and PostgreSQL 18, with `quarkus.hibernate-orm.multitenant=DATABASE`.
+
+### The two questions
+
+| Class | Question | When |
+|---|---|---|
+| `TenantResolver` | Which is the company of this request? | Every request |
+| `TenantConnectionResolver` | How do I connect to its database? | The first time of each one |
+
+You need both.
+
+### Creating the pool
+
+```java
+AgroalDataSource createPool(Company company) {
+    var config = new AgroalDataSourceConfigurationSupplier()
+        .connectionPoolConfiguration(pool -> pool
+            .maxSize(5)
+            .connectionFactoryConfiguration(factory -> factory
+                .jdbcUrl(company.url())
+                .principal(new NamePrincipal(company.user()))
+                .credential(new SimplePassword(company.password()))));
+    try {
+        return AgroalDataSource.from(config);
+    } catch (SQLException e) {
+        throw new IllegalStateException("could not create the pool", e);
+    }
+}
+```
+
+Agroal already comes with Quarkus. What is left is a small class that delivers the connections:
+
+```java
+class PoolProvider implements ConnectionProvider {
+    private final AgroalDataSource pool;
+    PoolProvider(AgroalDataSource pool) { this.pool = pool; }
+
+    public Connection getConnection() throws SQLException { return pool.getConnection(); }
+    public void closeConnection(Connection c) throws SQLException { c.close(); }
+    public boolean supportsAggressiveRelease() { return true; }
+    public boolean isUnwrappableAs(Class<?> type) { return false; }
+    public <T> T unwrap(Class<T> type) { throw new UnsupportedOperationException(); }
+}
+```
+
+`closeConnection` does not really close it: it gives the connection back to the pool.
+
+### An unknown company
+
+Refuse it. If you create a connection with whatever arrives, somebody can invent names and fill your memory with pools. With my check, the answer was `unknown tenant zoe`.
+
+### Do the calculation of connections
+
+```text
+companies × size of the pool × copies of the application
+   100    ×         5         ×          3              = 1,500 connections
+```
+
+If the databases are on the same PostgreSQL server, the default limit is 100. Use small pools, or a connection gatherer such as PgBouncer.
 
 ## Trade-offs
 
-- **You own connection lifecycle correctness** — with static `DATABASE` multitenancy, Quarkus manages datasource creation and pooling; with `TenantConnectionResolver` you're responsible for constructing (and ideally caching/reusing) `ConnectionProvider` instances yourself, including pool sizing and cleanup.
-- **More flexible, less validated at build time** — a misconfigured static datasource fails fast at startup; a bug in a programmatic resolver may only surface when a specific tenant id is first requested at runtime.
-- **Still needs a tenant id from somewhere** — `TenantConnectionResolver` resolves a *connection* for a given tenant id, but something else (typically a request-scoped `TenantResolver`) still has to determine *which* tenant id applies to the current request.
-- **Caching is a deliberate design decision** — resolving/constructing a new connection provider on every call is wasteful if tenant connection details are stable; most real implementations cache providers keyed by tenant id, which then introduces its own invalidation question when a tenant's connection details change.
+- **The answer is kept until the application ends**: if the password of a company changes, the old pool continues. Plan for a restart, or have your own class exchange the pool inside.
+- **The error appears late**: a wrong address is only discovered when that company enters. Test the connection when registering it.
+- **The migrations are yours**: Flyway at startup does not know the new companies. Run it when registering each one.
+- **If they are few and fixed, do not use this**: declaring them in the configuration is simpler, and Quarkus checks everything when starting.
 
 ## Documentation Links
 

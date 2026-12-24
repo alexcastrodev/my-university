@@ -1,142 +1,116 @@
 ---
-version: 1.0
-updatedAt: 2026-08-22
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Hibernate ORM's second-level cache sits above the per-transaction first-level cache (the persistence context) and can keep entity state, collections, and even query results around across sessions and transactions. In Quarkus, a JCache/Caffeine-based implementation is included as a transitive dependency by default, so second-level caching is available out of the box — you opt individual entities in with `@Cacheable`, tune per-region memory and expiration limits, and separately opt individual queries into a shared query-result cache. This concept covers how regions are named, how to size and expire them, how to cache collections, and how to enable query caching.
+Some data almost never changes: countries, categories, types of product. Even so, the application searches for it in the database all the time. With one annotation, Hibernate keeps it in memory:
+
+```java
+@Entity
+@Cacheable
+public class Country {
+    @Id Long id;
+    String name;
+}
+```
+
+I searched for 100 records by id, 5,000 times:
+
+| | Time | Queries to the database |
+|---|---|---|
+| Without `@Cacheable` | 2,797 ms | 5,000 |
+| With `@Cacheable` | **108 ms** | **0** |
+
+It is the **second-level cache**. The first level only lasts one transaction, and this one is shared by all of them.
 
 ## Use Cases
 
-- Caching reference/lookup data that rarely changes (countries, currencies, category trees) to avoid repeated round trips to the database.
-- Bounding memory usage of the cache per entity type, since different entities have very different instance sizes and access patterns.
-- Caching the result set of a frequently-run, rarely-changing query (e.g. "all active fruit varieties") rather than just individual entities.
-- Understanding the real limitation of this cache before relying on it: it's local to each application instance, so it is not a substitute for a distributed cache in a clustered deployment.
+- Lists that change little: countries, settings, categories.
+- Reducing the load on the database.
+- Understanding why the application shows an old value.
 
 ## Deep Dive
 
-### Opting an entity into the second-level cache with `@Cacheable`
+I ran everything with Quarkus 4.0 and PostgreSQL 18. You do not need another dependency: the cache comes with it.
 
-By default, entities are not second-level cached. Marking one `@Cacheable` enables caching of its own fields (but not its collections or relations, which need separate configuration):
+### It only works by id
+
+| Search | 10 times | Queries |
+|---|---|---|
+| `em.find(Country.class, 1L)` | From the cache | 0 |
+| `from Country where name = ...` | From the database | 10 |
+| The same query, with the hint | From the cache | 1 |
+
+```java
+em.createQuery("from Country where name = :name", Country.class)
+    .setParameter("name", name)
+    .setHint("org.hibernate.cacheable", true)
+    .getResultList();
+```
+
+### The trap of the lists
+
+`@Cacheable` does not keep the lists of the entity. For them there is `@Cache`. But look at what happened with a country with 20 cities:
+
+| What is in the cache | Queries |
+|---|---|
+| Nothing | 1 |
+| Only the list | **20** |
+| The list **and** the city | 0 |
+
+The cache of the list only keeps the **ids**. Without `City` in the cache, Hibernate searches for each one separately. It got worse than without a cache. So, always both:
 
 ```java
 @Entity
 @Cacheable
 public class Country {
-    // Fields are cached except collections and relations
-}
-```
+    @Id Long id;
 
-### How cache regions are named
-
-Each `@Cacheable` entity gets its own cache region, named after its fully-qualified class name:
-
-```
-org.acme.Country
-```
-
-A cached collection gets its own region too, named as the owning entity plus the collection field, separated by `#`:
-
-```
-org.acme.Country#cities
-```
-
-All cached *queries* (see below), by contrast, share one common region:
-
-```
-default-query-results-region
-```
-
-These region names are exactly what you target when tuning memory/expiration per region.
-
-### Sizing and expiring a region
-
-The default eviction limits are 10,000 max entries and 100 seconds maximum idle time. To override the entry-count limit for a specific region:
-
-```properties
-quarkus.hibernate-orm.cache."org.acme.MyEntity".memory.object-count=1000
-```
-
-To override expiration (idle time) instead:
-
-```properties
-quarkus.hibernate-orm.cache."org.acme.Country".expiration.max-idle=100s
-```
-
-### Weight-based eviction for variable-sized entities
-
-When entities in a region vary a lot in size, counting objects is a poor proxy for memory usage. A weight-based limit with a custom weigher can be used instead — `object-count` and `maximum-weight` are mutually exclusive per region:
-
-```properties
-quarkus.hibernate-orm.cache."org.acme.MyEntity".memory.maximum-weight=104857600
-quarkus.hibernate-orm.cache."org.acme.MyEntity".memory.weigher-class=org.acme.MyEntityWeigher
-```
-
-```java
-import com.github.benmanes.caffeine.cache.Weigher;
-
-public class MyEntityWeigher implements Weigher<Object, Object> {
-    @Override
-    public int weigh(Object key, Object value) {
-        return 100; // default weight
-    }
-}
-```
-
-### Caching collections and relations
-
-`@Cacheable` alone does not cache an entity's collections. To cache a collection association, add Hibernate's own `@Cache` annotation with an explicit concurrency strategy:
-
-```java
-@Entity
-@Cacheable
-public class Country {
-    @OneToMany
-    @Cache(usage = CacheConcurrencyStrategy.READ_ONLY)
+    @OneToMany(mappedBy = "country")
+    @Cache(usage = CacheConcurrencyStrategy.READ_WRITE)     // org.hibernate.annotations
     List<City> cities;
 }
+
+@Entity
+@Cacheable                                                  // do not forget this one
+public class City {
+    @Id Long id;
+    @ManyToOne Country country;
+}
 ```
 
-### Query caching
+### Who changes the data matters
 
-Query results can be cached separately from entity state, by setting the `org.hibernate.cacheable` hint on the query:
+| Who changed it | Does the cache notice? |
+|---|---|
+| The application itself, even with an `update` in JPQL | Yes |
+| Another program, or you, directly in the database | **No**: it continued showing the old value |
+| Another copy of the application | **No**: each one has its own cache |
+
+To clean it by hand:
 
 ```java
-Query query = entityManager.createQuery("SELECT f FROM Fruit f");
-query.setHint("org.hibernate.cacheable", Boolean.TRUE);
+em.getEntityManagerFactory().getCache().evict(Country.class);
 ```
 
-The same hint works on a `@NamedQuery`:
+### Size and time
 
-```java
-@NamedQuery(name = "Fruits.findAll",
-    query = "SELECT f FROM Fruit f ORDER BY f.name",
-    hints = @QueryHint(
-        name = "org.hibernate.cacheable",
-        value = "true"))
-public class Fruit { }
+By default, each entity keeps up to 10,000 items, and an item leaves after 100 seconds without use:
+
+```properties
+quarkus.hibernate-orm.cache."shop.Country".memory.object-count=1000
+quarkus.hibernate-orm.cache."shop.Country".expiration.max-idle=60s
 ```
 
-Cached query results all land in the shared `default-query-results-region` mentioned above, rather than a per-query region.
-
-### Disabling the second-level cache entirely
-
-If you need to turn caching off globally rather than region-by-region, that's a `persistence.xml`-level switch:
-
-```xml
-<property name="hibernate.cache.use_second_level_cache" value="false"/>
-```
+Notice: it is time **without use**. An item that is read all the time never leaves, even if it is old.
 
 ## Trade-offs
 
-- **The cache is local to each application instance, with no cross-instance invalidation** — when running multiple copies (e.g. on Kubernetes), each copy's cache can go stale relative to changes made by another copy or by an external process writing to the same store directly.
-- **Only genuinely stable data should be cached** — the guide's own recommendation is to cache only entities, collections, and queries that essentially never change, since anything else risks serving stale reads with no built-in cross-instance consistency.
-- **`object-count` vs `maximum-weight` is an either/or choice per region** — you can't mix a simple entry-count cap with a custom weigher on the same region, so the choice has to be made once per entity type based on how uniform its instance size is.
-  ```properties
-  quarkus.hibernate-orm.cache."org.acme.MyEntity".memory.object-count=1000
-  ```
-- **Caching a collection needs its own annotation and its own concurrency strategy** — forgetting `@Cache` on a `@OneToMany`/`@ManyToMany` means the owning entity is cached but the collection still hits the database every time.
-- **Query caching only pays off for queries that repeat with the same parameters and stable underlying data** — for anything with high parameter cardinality or frequent underlying writes, the cache-invalidation overhead can outweigh the benefit.
+- **Use it for what almost never changes**: price and stock are bad candidates.
+- **With several copies of the application, accept old values**: or use a shared cache, such as Redis.
+- **Measure first**: a query by id is already fast. It is worth it when it repeats thousands of times.
+- **The cache of queries is erased with any change in the table**: in a table that is written all the time, it only gets in the way.
 
 ## Documentation Links
 

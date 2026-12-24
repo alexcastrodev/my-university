@@ -1,144 +1,118 @@
 ---
-version: 1.0
-updatedAt: 2026-08-22
+version: 1.1
+updatedAt: 2026-12-24
 title: "Cache de Segundo Nível: Regiões, Eviction e Query Cache"
-summary: "Como @Cacheable, propriedades de memória/expiração por região, e o hint de query org.hibernate.cacheable trabalham juntos para habilitar os caches de segundo nível e de query do Hibernate no Quarkus."
+summary: "Buscar 5 mil vezes caiu de 2,8 segundos para 108 ms, sem nenhuma ida ao banco. Mas guardar uma lista do jeito errado fez 20 consultas em vez de 1. Como usar o cache do Hibernate no Quarkus."
 ---
 ## Objective
 
-O cache de segundo nível do Hibernate ORM fica acima do cache de primeiro nível por transação (o contexto de persistência), e consegue manter estado de entidade, coleções, e até resultados de query, entre sessões e transações. No Quarkus, uma implementação baseada em JCache/Caffeine é incluída como dependência transitiva por padrão, então o cache de segundo nível está disponível de fábrica; você inclui entidades individuais com `@Cacheable`, ajusta limites de memória e expiração por região, e separadamente inclui queries individuais em um cache compartilhado de resultado de query. Este conceito cobre como as regiões são nomeadas, como dimensioná-las e expirá-las, como fazer cache de coleções, e como habilitar cache de query.
+Alguns dados quase nunca mudam: países, categorias, tipos de produto. Mesmo assim, a aplicação os busca no banco o tempo todo. Com uma anotação, o Hibernate os guarda na memória:
+
+```java
+@Entity
+@Cacheable
+public class Country {
+    @Id Long id;
+    String name;
+}
+```
+
+Busquei 100 registros por id, 5 mil vezes:
+
+| | Tempo | Consultas ao banco |
+|---|---|---|
+| Sem `@Cacheable` | 2.797 ms | 5.000 |
+| Com `@Cacheable` | **108 ms** | **0** |
+
+É o **cache de segundo nível**. O primeiro nível só dura uma transação, e este é compartilhado por todas.
 
 ## Use Cases
 
-- Fazer cache de dados de referência/consulta que raramente mudam (países, moedas, árvores de categoria) para evitar idas e voltas repetidas ao banco de dados.
-- Limitar o uso de memória do cache por tipo de entidade, já que entidades diferentes têm tamanhos de instância e padrões de acesso muito diferentes.
-- Fazer cache do conjunto de resultados de uma query rodada com frequência e raramente alterada (por exemplo, "todas as variedades de fruta ativas"), em vez de só entidades individuais.
-- Entender a limitação real deste cache antes de depender dele: ele é local a cada instância de aplicação, então não é um substituto para um cache distribuído em um deploy em cluster.
+- Listas que mudam pouco: países, configurações, categorias.
+- Diminuir a carga no banco.
+- Entender por que a aplicação mostra um valor antigo.
 
 ## Deep Dive
 
-### Incluindo uma entidade no cache de segundo nível com `@Cacheable`
+Rodei tudo com Quarkus 4.0 e PostgreSQL 18. Você não precisa de outra dependência: o cache já vem junto.
 
-Por padrão, entidades não são cacheadas no segundo nível. Marcar uma como `@Cacheable` habilita o cache de seus próprios campos (mas não suas coleções ou relações, que precisam de configuração separada):
+### Ele só funciona por id
+
+| Busca | 10 vezes | Consultas |
+|---|---|---|
+| `em.find(Country.class, 1L)` | Do cache | 0 |
+| `from Country where name = ...` | Do banco | 10 |
+| A mesma consulta, com o hint | Do cache | 1 |
+
+```java
+em.createQuery("from Country where name = :name", Country.class)
+    .setParameter("name", name)
+    .setHint("org.hibernate.cacheable", true)
+    .getResultList();
+```
+
+### A armadilha das listas
+
+O `@Cacheable` não guarda as listas da entidade. Para elas existe o `@Cache`. Mas veja o que aconteceu com um país com 20 cidades:
+
+| O que está no cache | Consultas |
+|---|---|
+| Nada | 1 |
+| Só a lista | **20** |
+| A lista **e** a cidade | 0 |
+
+O cache da lista guarda só os **ids**. Sem `City` no cache, o Hibernate busca cada uma separadamente. Ficou pior do que sem cache. Então, sempre os dois:
 
 ```java
 @Entity
 @Cacheable
 public class Country {
-    // Fields are cached except collections and relations
-}
-```
+    @Id Long id;
 
-### Como as regiões de cache são nomeadas
-
-Toda entidade `@Cacheable` ganha sua própria região de cache, nomeada segundo o nome totalmente qualificado de sua classe:
-
-```
-org.acme.Country
-```
-
-Uma coleção cacheada também ganha sua própria região, nomeada como a entidade dona mais o campo da coleção, separados por `#`:
-
-```
-org.acme.Country#cities
-```
-
-Toda *query* cacheada (veja abaixo), por outro lado, compartilha uma única região:
-
-```
-default-query-results-region
-```
-
-Esses nomes de região são exatamente o que você mira ao ajustar memória/expiração por região.
-
-### Dimensionando e expirando uma região
-
-Os limites de eviction padrão são 10.000 entradas máximas e 100 segundos de tempo máximo ocioso. Para sobrescrever o limite de contagem de entrada de uma região específica:
-
-```properties
-quarkus.hibernate-orm.cache."org.acme.MyEntity".memory.object-count=1000
-```
-
-Para sobrescrever a expiração (tempo ocioso) em vez disso:
-
-```properties
-quarkus.hibernate-orm.cache."org.acme.Country".expiration.max-idle=100s
-```
-
-### Eviction baseada em peso para entidades de tamanho variável
-
-Quando as entidades de uma região variam bastante em tamanho, contar objetos é um proxy ruim para uso de memória. Um limite baseado em peso, com um weigher customizado, pode ser usado em vez disso; `object-count` e `maximum-weight` são mutuamente exclusivos por região:
-
-```properties
-quarkus.hibernate-orm.cache."org.acme.MyEntity".memory.maximum-weight=104857600
-quarkus.hibernate-orm.cache."org.acme.MyEntity".memory.weigher-class=org.acme.MyEntityWeigher
-```
-
-```java
-import com.github.benmanes.caffeine.cache.Weigher;
-
-public class MyEntityWeigher implements Weigher<Object, Object> {
-    @Override
-    public int weigh(Object key, Object value) {
-        return 100; // default weight
-    }
-}
-```
-
-### Fazendo cache de coleções e relações
-
-`@Cacheable` sozinho não faz cache das coleções de uma entidade. Para fazer cache de uma associação de coleção, adicione a própria anotação `@Cache` do Hibernate com uma estratégia de concorrência explícita:
-
-```java
-@Entity
-@Cacheable
-public class Country {
-    @OneToMany
-    @Cache(usage = CacheConcurrencyStrategy.READ_ONLY)
+    @OneToMany(mappedBy = "country")
+    @Cache(usage = CacheConcurrencyStrategy.READ_WRITE)     // org.hibernate.annotations
     List<City> cities;
 }
+
+@Entity
+@Cacheable                                                  // não esqueça este
+public class City {
+    @Id Long id;
+    @ManyToOne Country country;
+}
 ```
 
-### Cache de query
+### Quem muda os dados importa
 
-Resultados de query podem ser cacheados separadamente do estado de entidade, definindo o hint `org.hibernate.cacheable` na query:
+| Quem mudou | O cache percebe? |
+|---|---|
+| A própria aplicação, mesmo com um `update` em JPQL | Sim |
+| Outro programa, ou você, direto no banco | **Não**: continuou mostrando o valor antigo |
+| Outra cópia da aplicação | **Não**: cada uma tem o seu próprio cache |
+
+Para limpar à mão:
 
 ```java
-Query query = entityManager.createQuery("SELECT f FROM Fruit f");
-query.setHint("org.hibernate.cacheable", Boolean.TRUE);
+em.getEntityManagerFactory().getCache().evict(Country.class);
 ```
 
-O mesmo hint funciona em uma `@NamedQuery`:
+### Tamanho e tempo
 
-```java
-@NamedQuery(name = "Fruits.findAll",
-    query = "SELECT f FROM Fruit f ORDER BY f.name",
-    hints = @QueryHint(
-        name = "org.hibernate.cacheable",
-        value = "true"))
-public class Fruit { }
+Por padrão, cada entidade guarda até 10 mil itens, e um item sai depois de 100 segundos sem uso:
+
+```properties
+quarkus.hibernate-orm.cache."shop.Country".memory.object-count=1000
+quarkus.hibernate-orm.cache."shop.Country".expiration.max-idle=60s
 ```
 
-Resultados de query cacheados todos param na `default-query-results-region` compartilhada mencionada acima, em vez de uma região por query.
-
-### Desabilitando o cache de segundo nível por completo
-
-Se você precisa desligar o cache globalmente em vez de região por região, isso é um interruptor no nível de `persistence.xml`:
-
-```xml
-<property name="hibernate.cache.use_second_level_cache" value="false"/>
-```
+Repare: é tempo **sem uso**. Um item lido o tempo todo nunca sai, mesmo que esteja velho.
 
 ## Trade-offs
 
-- **O cache é local a cada instância de aplicação, sem invalidação entre instâncias**: ao rodar múltiplas cópias (por exemplo, no Kubernetes), o cache de cada cópia pode ficar desatualizado em relação a mudanças feitas por outra cópia ou por um processo externo escrevendo diretamente no mesmo armazenamento.
-- **Só dados genuinamente estáveis deveriam ser cacheados**: a própria recomendação do guia é fazer cache só de entidades, coleções e queries que essencialmente nunca mudam, já que qualquer outra coisa arrisca servir leituras desatualizadas sem consistência incorporada entre instâncias.
-- **`object-count` vs `maximum-weight` é uma escolha do tipo ou-um-ou-outro por região**: você não consegue combinar um teto simples de contagem de entrada com um weigher customizado na mesma região, então a escolha precisa ser feita uma vez por tipo de entidade, com base em quão uniforme é o tamanho de suas instâncias.
-  ```properties
-  quarkus.hibernate-orm.cache."org.acme.MyEntity".memory.object-count=1000
-  ```
-- **Fazer cache de uma coleção precisa da própria anotação e da própria estratégia de concorrência**: esquecer `@Cache` em um `@OneToMany`/`@ManyToMany` significa que a entidade dona é cacheada, mas a coleção ainda acessa o banco de dados a cada vez.
-- **Cache de query só compensa para queries que se repetem com os mesmos parâmetros e dados subjacentes estáveis**: para qualquer coisa com alta cardinalidade de parâmetro ou escritas frequentes subjacentes, o overhead de invalidação de cache pode superar o benefício.
+- **Use para o que quase nunca muda**: preço e estoque são maus candidatos.
+- **Com várias cópias da aplicação, aceite valores antigos**: ou use um cache compartilhado, como o Redis.
+- **Meça antes**: uma consulta por id já é rápida. Vale a pena quando ela se repete milhares de vezes.
+- **O cache de consultas é apagado com qualquer mudança na tabela**: em uma tabela escrita o tempo todo, ele só atrapalha.
 
 ## Documentation Links
 

@@ -1,55 +1,115 @@
 ---
-version: 1.0
-updatedAt: 2026-08-22
+version: 1.1
+updatedAt: 2026-12-24
 title: "Resolução Programática de Tenant com TenantConnectionResolver"
-summary: "TenantConnectionResolver permite que uma aplicação construa provedores de conexão JDBC por id de tenant em tempo de execução, em vez de depender de schemas ou datasources configurados estaticamente."
+summary: "Um cliente novo, com o próprio banco, sem reiniciar a aplicação. Como criar a conexão com tudo rodando, e a conta de conexões que se deve fazer antes."
 ---
 ## Objective
 
-`TenantConnectionResolver` é a válvula de escape para cenários de multitenancy que as estratégias estáticas `SCHEMA`/`DATABASE`/`DISCRIMINATOR` não conseguem cobrir: em vez de rotear para um conjunto fixo e pré-configurado de schemas ou datasources, você fornece ao Hibernate um provedor de conexão JDBC calculado programaticamente, por id de tenant, em tempo de execução, por exemplo, buscando os detalhes de conexão do tenant em um banco de dados ou um registro de serviço, em vez de em `application.properties`.
+Quando [cada empresa tem o seu próprio banco](multitenancy-strategies-schema-database-and-discriminator), o normal é escrever cada endereço na configuração. Mas, se chega uma empresa por semana, é um deploy novo por semana.
 
-## Use Cases
-
-- Detalhes de conexão de tenant (host, credenciais, nome do banco de dados) armazenados em um banco de dados de control plane, que podem mudar sem um redeploy.
-- Um conjunto de tenants em crescimento dinâmico, onde novos tenants são integrados em tempo de execução e não podem ser enumerados como datasources nomeados estáticos com antecedência.
-- Lógica de pooling ou roteamento de conexão por tenant que vai além do que uma configuração fixa de multitenancy `DATABASE` consegue expressar (por exemplo, resolver um shard físico a partir de um id de tenant via um serviço de lookup).
-
-## Deep Dive
-
-### Implementando o resolver
-
-A interface vive em `io.quarkus.hibernate.orm.runtime.tenant.TenantConnectionResolver`. Seu único método, `resolve(String tenantId)`, retorna um `ConnectionProvider` para aquele tenant; isso "permite exemplos que leem informação de tenant a partir de um banco de dados e criam uma conexão por tenant em tempo de execução":
+Com o `TenantConnectionResolver`, você dá a conexão **na hora** em que a empresa aparece:
 
 ```java
-@ApplicationScoped
 @PersistenceUnitExtension
-public class ExampleTenantConnectionResolver
-        implements TenantConnectionResolver {
+@ApplicationScoped
+public class TenantConnections implements TenantConnectionResolver {
+
+    @Inject CompanyRepository companies;
 
     @Override
-    public ConnectionProvider resolve(String tenantId) {
-        return new YourOwnCustomConnectionProviderImpl(
-                createDatasource(tenantId));
+    public ConnectionProvider resolve(String tenant) {
+        Company company = companies.find(tenant)
+            .orElseThrow(() -> new IllegalArgumentException("unknown tenant " + tenant));
+        return new PoolProvider(createPool(company));
     }
 }
 ```
 
-Diferente do `TenantResolver`, que tem escopo de requisição (e só responde "para qual tenant é esta requisição?"), o `TenantConnectionResolver` responde "dado um id de tenant, como eu de fato me conecto aos seus dados?"; ele mesmo é dono da construção do provedor de conexão, então é o lugar certo para colocar lógica como buscar detalhes de conexão em um registro, construir preguiçosamente um pool de conexão por tenant, ou fazer cache de datasources provisionados.
+Usei duas empresas, três vezes cada uma:
 
-### Registrando-o como um bean
+| | Total |
+|---|---|
+| Usos | 6 |
+| Chamadas ao `resolve` para elas | **2** |
+| Pools de conexão criados | 2 |
 
-O bean é application-scoped (uma instância de resolver para a aplicação inteira, já que são os provedores de conexão que variam por tenant, não o resolver em si) e anotado `@PersistenceUnitExtension` para que o Quarkus o conecte ao maquinário de resolução de tenant da extensão Hibernate ORM, para a unidade de persistência alvo; o mesmo padrão de qualificador usado para beans customizados de `TenantResolver`, `Interceptor` e `StatementInspector`.
+O Quarkus chama uma vez para cada empresa e **guarda** a resposta. Você não precisa fazer esse cache.
 
-### Relação com as estratégias embutidas
+## Use Cases
 
-`TenantConnectionResolver` costuma ser combinado com tenancy no estilo `quarkus.hibernate-orm.multitenant=DATABASE`, mas onde `DATABASE` sozinho espera que o datasource de cada tenant seja nomeado e estaticamente configurado com antecedência, conectar um `TenantConnectionResolver` substitui essa configuração estática por código: o resolver decide, no momento da chamada, como obter (ou construir) o `ConnectionProvider` para um id de tenant que ele nunca viu configurado em `application.properties`.
+- Empresas novas sem um deploy.
+- Cada empresa em um servidor diferente.
+- Senhas que estão em um cofre, e não no arquivo de configuração.
+
+## Deep Dive
+
+Rodei tudo com Quarkus 4.0 e PostgreSQL 18, com `quarkus.hibernate-orm.multitenant=DATABASE`.
+
+### As duas perguntas
+
+| Classe | Pergunta | Quando |
+|---|---|---|
+| `TenantResolver` | Qual é a empresa desta requisição? | Toda requisição |
+| `TenantConnectionResolver` | Como me conecto ao banco dela? | Na primeira vez de cada uma |
+
+Você precisa das duas.
+
+### Criando o pool
+
+```java
+AgroalDataSource createPool(Company company) {
+    var config = new AgroalDataSourceConfigurationSupplier()
+        .connectionPoolConfiguration(pool -> pool
+            .maxSize(5)
+            .connectionFactoryConfiguration(factory -> factory
+                .jdbcUrl(company.url())
+                .principal(new NamePrincipal(company.user()))
+                .credential(new SimplePassword(company.password()))));
+    try {
+        return AgroalDataSource.from(config);
+    } catch (SQLException e) {
+        throw new IllegalStateException("could not create the pool", e);
+    }
+}
+```
+
+O Agroal já vem com o Quarkus. O que falta é uma classe pequena que entrega as conexões:
+
+```java
+class PoolProvider implements ConnectionProvider {
+    private final AgroalDataSource pool;
+    PoolProvider(AgroalDataSource pool) { this.pool = pool; }
+
+    public Connection getConnection() throws SQLException { return pool.getConnection(); }
+    public void closeConnection(Connection c) throws SQLException { c.close(); }
+    public boolean supportsAggressiveRelease() { return true; }
+    public boolean isUnwrappableAs(Class<?> type) { return false; }
+    public <T> T unwrap(Class<T> type) { throw new UnsupportedOperationException(); }
+}
+```
+
+O `closeConnection` não fecha de verdade: ele devolve a conexão ao pool.
+
+### Uma empresa desconhecida
+
+Recuse. Se você cria uma conexão com qualquer coisa que chega, alguém pode inventar nomes e encher a sua memória de pools. Com a minha verificação, a resposta foi `unknown tenant zoe`.
+
+### Faça a conta das conexões
+
+```text
+empresas × tamanho do pool × cópias da aplicação
+  100    ×        5        ×         3            = 1.500 conexões
+```
+
+Se os bancos estão no mesmo servidor PostgreSQL, o limite padrão é 100. Use pools pequenos, ou um agrupador de conexões como o PgBouncer.
 
 ## Trade-offs
 
-- **Você é dono da correção do ciclo de vida da conexão**: com multitenancy `DATABASE` estática, o Quarkus gerencia a criação e o pooling de datasource; com `TenantConnectionResolver`, você é responsável por construir (e idealmente fazer cache/reutilizar) instâncias de `ConnectionProvider` você mesmo, incluindo dimensionamento de pool e limpeza.
-- **Mais flexível, menos validado em tempo de build**: um datasource estático mal configurado falha rapidamente na inicialização; um bug em um resolver programático pode só surgir quando um id de tenant específico é solicitado pela primeira vez em tempo de execução.
-- **Ainda precisa de um id de tenant vindo de algum lugar**: `TenantConnectionResolver` resolve uma *conexão* para um dado id de tenant, mas outra coisa (tipicamente um `TenantResolver` com escopo de requisição) ainda precisa determinar *qual* id de tenant se aplica à requisição atual.
-- **Cache é uma decisão de design deliberada**: resolver/construir um novo provedor de conexão a cada chamada é desperdício se os detalhes de conexão do tenant são estáveis; a maioria das implementações reais faz cache de provedores indexados por id de tenant, o que então introduz sua própria questão de invalidação quando os detalhes de conexão de um tenant mudam.
+- **A resposta fica guardada até a aplicação acabar**: se a senha de uma empresa muda, o pool antigo continua. Planeje um reinício, ou faça a sua própria classe trocar o pool por dentro.
+- **O erro aparece tarde**: um endereço errado só é descoberto quando aquela empresa entra. Teste a conexão ao cadastrá-la.
+- **As migrações são por sua conta**: o Flyway ao subir não conhece as empresas novas. Rode-o ao cadastrar cada uma.
+- **Se são poucas e fixas, não use isto**: declará-las na configuração é mais simples, e o Quarkus confere tudo ao subir.
 
 ## Documentation Links
 
