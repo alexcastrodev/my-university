@@ -5939,7 +5939,7 @@
     "category": "ASP.NET Core",
     "title": "SignalR, WebSockets and Server-Sent Events",
     "topic": "Real-Time",
-    "summary": "Real-time push in ASP.NET Core 10 measured end to end: raw WebSockets with AllowedOrigins and close handling, SSE with TypedResults.ServerSentEvents and SseParser, strongly typed SignalR hubs with groups, users and streaming, negotiation and transports, keep-alive, client timeout and the 32 KB limit, automatic reconnect delays, query-string tokens in logs, and two instances without a backplane.",
+    "summary": "The connection dropped for a moment, came back alone, and the person never received another message. How the server can speak first, with SignalR and Server-Sent Events, and what to do again after a drop.",
     "publishedAt": "2026-10-28",
     "requires": [
       "middleware-pipeline-and-program-cs"
@@ -6020,7 +6020,7 @@
     "category": "ASP.NET Core",
     "title": "gRPC Services and JSON Transcoding",
     "topic": "Remote APIs",
-    "summary": "gRPC in ASP.NET Core 10 with measured results: .proto contracts and generated code, the HTTP/2 requirement (h2c, HTTP_1_1_REQUIRED, 426 on HTTP/1.1), channel reuse, the four call types, deadlines and cancellation, status codes and rich errors, metadata, interceptors, contract evolution, protobuf vs JSON sizes, JSON transcoding and its streaming limits, and when to choose gRPC, REST or transcoding.",
+    "summary": "I exchanged one field for another using the same number, and the telephone of the customer appeared in the place of the e-mail, without any error. What gRPC is, when it is worth it, and the rules to change a contract.",
     "publishedAt": "2026-10-28",
     "requires": [
       "middleware-pipeline-and-program-cs"
@@ -6101,7 +6101,7 @@
     "category": "ASP.NET Core",
     "title": "Reverse Proxy and API Gateway with YARP",
     "topic": "Remote APIs",
-    "summary": "A YARP gateway in front of two real Kestrel backends, measured end to end: routes and clusters, transforms, six load balancing policies, passive and active health checks, rate limiting and authentication at the edge, timeouts and status codes, hot reload, gateway versus BFF, and YARP against managed gateways, Ocelot and Envoy, all run on .NET 10.",
+    "summary": "One of the two servers was off, and half of the customers received an error. With a check, none. How to put a single door in front of several services with YARP, the .NET library for this.",
     "publishedAt": "2026-11-12",
     "requires": [
       "kestrel-iis-and-hosting-models"
@@ -6203,7 +6203,7 @@
     "category": "ASP.NET Core",
     "title": "GraphQL with Hot Chocolate",
     "topic": "Remote APIs",
-    "summary": "A Hot Chocolate 16.7.6 server on net10.0 measured end to end: code-first schema with source generators, the N+1 problem counted in SQL statements with 1, 10 and 100 parents (7, 61 and 601 against a flat 3 with DataLoader), filtering, sorting and projection as SQL, cursor connections against offset on 200,000 rows, subscriptions over WebSocket and SSE, depth and cost limits (and how an unannotated list hides a 51,010 cost behind a 30), introspection, persisted operations, partial errors against HTTP status, authorization, GraphQL against Minimal APIs in bytes and requests, and the project's maintenance state and licensing.",
+    "summary": "One request to the API became 101 queries in the database. With a small class, it became 2. What GraphQL is, how to make a server with Hot Chocolate, and how to protect it from exaggerated questions.",
     "publishedAt": "2026-11-19",
     "requires": [
       "minimal-apis-routing-and-route-groups"
