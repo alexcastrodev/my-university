@@ -84,18 +84,24 @@ function currentTheme(): MermaidTheme {
 function ensureMermaidInitialized(mermaid: Mermaid): void {
   const theme = currentTheme();
   if (initializedTheme === theme) return;
+  /* Mermaid measures the text with this font to size the boxes, so it has to be the real one:
+     with 'inherit' the lines of a label overlap and the text leaves its box. */
+  const fontFamily = getComputedStyle(document.body).fontFamily;
   mermaid.initialize({
     startOnLoad: false,
     theme: 'base',
+    fontFamily,
+    fontSize: 15,
     themeVariables: {
-      fontFamily: 'inherit',
+      fontFamily,
       fontSize: '15px',
       ...THEME_VARIABLES[theme],
     },
     flowchart: {
       curve: 'basis',
       padding: 16,
-      htmlLabels: true,
+      wrappingWidth: 200,
+      minNodeWidth: 0,
     },
     sequence: {
       actorMargin: 60,

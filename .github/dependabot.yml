@@ -11,7 +11,7 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
-        # Each one alone: the PDF engine has a manual checklist (docs/pdf-reader.md), and katex has to match mermaid's.
+        # Each one alone: the PDF engine has a manual checklist (docs/pdf-reader.md), and the newest katex 0.18 is a broken release (see pnpm-workspace.yaml).
         exclude-patterns: [pdfjs-dist, katex]
       # Vitest and its coverage provider only work in the same version, so a major one comes as a single pull request.
       vitest:
