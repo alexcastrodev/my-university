@@ -1,183 +1,119 @@
 ---
-version: 1.0
-updatedAt: 2026-10-15
+version: 1.1
+updatedAt: 2026-12-24
 title: "Valores Gerados, Defaults e Colunas Computadas"
-summary: HasDefaultValue, HasDefaultValueSql, colunas computadas e ValueGeneratedOn* com os INSERT e UPDATE reais do EF Core 10 no SQLite, a armadilha do valor sentinela, triggers versus RETURNING e o DDL do SQL Server com sequência e default nomeado.
+summary: "Criei uma conta com 0 créditos, e ela nasceu com 10. Como deixar o banco preencher datas e valores padrão, e a armadilha do número zero."
 ---
 ## Objective
 
-Algumas colunas recebem valor do banco e não do seu código: uma chave
-autoincremento, um `DEFAULT`, uma coluna computada, uma trigger. O EF Core
-precisa saber duas coisas sobre cada uma: quando não mandar valor e quando ler um
-valor de volta. Este conceito mostra como `HasDefaultValue`,
-`HasDefaultValueSql`, `HasComputedColumnSql`, `ValueGeneratedOnAdd` e
-`ValueGeneratedOnAddOrUpdate` respondem a essas perguntas, com os `INSERT` e
-`UPDATE` reais do EF Core 10 no SQLite e o DDL de SQL Server gerado para o mesmo
-modelo. Row version para concorrência está no conceito de transações e não se
-repete aqui.
+A regra padrão é: toda conta nova ganha 10 créditos.
+
+```csharp
+account.Property(a => a.Credits).HasDefaultValue(10);
+```
+
+Uma pessoa vai começar sem créditos, então escrevi:
+
+```csharp
+db.Accounts.Add(new Account { FirstName = "Ana", Credits = 0 });
+await db.SaveChangesAsync();
+```
+
+No banco: **10**.
+
+É como um formulário com um campo vazio. Se você não preenche, o atendente põe o valor padrão. O problema é que, para o EF Core, `0` parece "não preenchido". Ele não tem como saber que você **queria** zero.
 
 ## Use Cases
 
-- Um `CreatedAt` preenchido pelo banco, para que todo mundo que escreve (app,
-  script, job de importação) concorde sobre o relógio.
-- Um `Status` com default que a migration também aplica às linhas existentes
-  quando a coluna é adicionada.
-- Um nome de exibição ou total calculado no banco e sempre consistente.
-- Um `UpdatedAt` mantido por trigger.
-- Números de pedido tirados de uma sequência compartilhada por várias tabelas.
+- A data de criação, sem lembrar de preencher.
+- Um nome completo montado pelo banco.
+- Entender por que um zero ou um `false` "mudou sozinho".
 
 ## Deep Dive
 
-### O modelo
+Rodei tudo no .NET 10.0.16 e no 11.0.1, com PostgreSQL 18.
+
+### Três tipos de valor do banco
 
 ```csharp
-var e = modelBuilder.Entity<Account>();
-e.Property(x => x.Status).HasDefaultValue("Active");
-e.Property(x => x.Credits).HasDefaultValue(10);
-e.Property(x => x.Bonus).HasDefaultValue(5).HasSentinel(-1);      // public int Bonus { get; set; } = -1;
-e.Property(x => x.IsActive).HasDefaultValue(true);
-e.Property(x => x.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
-e.Property(x => x.UpdatedAt).ValueGeneratedOnAddOrUpdate();      // preenchido por trigger
-e.Property(x => x.FullName).HasComputedColumnSql("FirstName || ' ' || LastName", stored: true);
+modelBuilder.Entity<Account>(account =>
+{
+    account.Property(a => a.Credits).HasDefaultValue(10);
+    account.Property(a => a.CreatedAt).HasDefaultValueSql("now()");
+    account.Property(a => a.FullName)
+        .HasComputedColumnSql("(\"FirstName\" || ' ' || \"LastName\")", stored: true);
+});
 ```
 
-Salvar `new Account { FirstName = "Ana", LastName = "Silva" }` manda só as
-colunas que o EF Core acha que você preencheu e pede o resto de volta no mesmo
-comando:
+| Tipo | Quando é calculado |
+|---|---|
+| `HasDefaultValue` | Ao criar, se você não disse nada. Um valor fixo |
+| `HasDefaultValueSql` | Ao criar. Uma expressão, como a hora atual |
+| `HasComputedColumnSql` | **Sempre**. O banco cuida dela, e você não pode escrever nela |
 
-```sql
-INSERT INTO "Accounts" ("FirstName", "IsActive", "LastName", "OrderNo")
-VALUES (@p0, @p1, @p2, @p3)
-RETURNING "Id", "Bonus", "CreatedAt", "Credits", "FullName", "Status", "UpdatedAt";
--- after save: Id=1 Status=Active Credits=10 IsActive=False Full=Ana Silva Created=2026-10-15
-```
+Depois do `SaveChangesAsync`, os valores já estão no seu objeto. O EF Core os pede na mesma viagem.
 
-A cláusula `RETURNING` (no SQL Server é `OUTPUT`) é o caminho pelo qual os
-valores gerados chegam ao seu objeto sem uma segunda consulta.
+### Resolver o zero
 
-### O default do CLR é o sinal de "não preenchido"
+Três saídas:
 
-O EF Core não distingue "não preenchi `Credits`" de "preenchi `Credits` com 0":
-os dois são `0`. Por padrão ele usa o default do CLR como sentinela e deixa a
-coluna fora do `INSERT` quando a propriedade tem esse valor. Inserindo
-`Credits = 0, Bonus = 0, IsActive = false`:
+| Jeito | Mandei 0 | Não mandei |
+|---|---|---|
+| Só `HasDefaultValue(10)` | **10** (errado) | 10 |
+| Propriedade `int?` | 0 | 10 |
+| Valor padrão na classe | 0 | 10 |
 
-```sql
-INSERT INTO "Accounts" ("Bonus", "FirstName", "IsActive", "LastName", "OrderNo") ...
--- after save: Credits=10 IsActive=False Bonus=0
-```
-
-`Credits` ficou de fora, então o banco gravou 10 por cima de um zero
-intencional. `Bonus` tem `HasSentinel(-1)` (EF Core 8 em diante) e um
-inicializador `-1`, então zero vira um valor comum e só `-1` significa "use o
-default". As notas do EF Core 8 também descrevem o caso do `bool`: com default
-`true`, o `false` do CLR seria sempre trocado, então o EF Core 8 passou a usar o
-default do banco como sentinela do bool. Por isso `IsActive` é sempre enviado: um
-`bool` não preenchido é gravado como `false`, e o `DEFAULT 1` só importa para
-outros escritores. Um backing field anulável é a saída geral quando não sobra
-valor livre para sentinela.
-
-### Quem gera, não como
-
-`ValueGeneratedOnAdd` diz ao EF Core que outra coisa produz o valor; ele não
-produz nenhum. Uma chave `Guid` ganha um gerador no cliente por convenção, mas um
-`Guid` que não é chave marcado com `ValueGeneratedOnAdd` não ganha:
+A mais simples é a terceira, e recomendo começar por ela:
 
 ```csharp
-db.Add(new Ticket());   // after Add: Id=85bd2ff5-... Ref=00000000-0000-0000-0000-000000000000
-db.SaveChanges();
-// INSERT INTO "Ticket" ("Id") VALUES (@p0) RETURNING "Ref";
-// DbUpdateException: SQLite Error 19: 'NOT NULL constraint failed: Ticket.Ref'.
+public int Credits { get; set; } = 10;
 ```
 
-O EF Core esperava que o banco preenchesse `Ref`, e nada no schema faz isso. Ou
-você dá um default à coluna, ou liga um gerador no cliente, como a página do SQL
-Server mostra para GUIDs que não são chave:
+O valor está à vista, e o EF Core sempre o manda. Sem armadilha.
+
+Use `HasDefaultValue` quando **outros programas** também escrevem na tabela, e precisam do mesmo padrão. Nesse caso, faça a propriedade `int?`. Existe também o `HasSentinel(-1)`, que escolhe outro número para significar "não preenchido".
+
+### O `bool` tem a surpresa contrária
+
+Com `HasDefaultValue(true)`, criei uma conta sem dizer nada sobre `Active`. Ela foi salva como **`false`**, tanto quando eu disse `false` quanto quando não disse nada.
+
+Para o `bool`, o EF Core sempre manda o valor do seu objeto. Então o padrão também vai na classe: `public bool Active { get; set; } = true;`.
+
+### A data da última mudança
+
+O `HasDefaultValueSql("now()")` só roda ao **criar**. Para o "mudado em", há dois jeitos:
+
+- no código, com um [interceptor](ef-core-interceptors-events-and-auditing);
+- no banco, com um gatilho (*trigger*), que também vê o que vem de fora do programa.
 
 ```csharp
-b.Entity<Ticket>().Property(t => t.Ref).HasValueGenerator<SequentialGuidValueGenerator>();
-// INSERT INTO "Ticket" ("Id", "Ref") VALUES (@p0, @p1);
+migrationBuilder.Sql("""
+    CREATE FUNCTION set_updated_at() RETURNS trigger AS $$
+    BEGIN
+        NEW."UpdatedAt" = now();
+        RETURN NEW;
+    END $$ LANGUAGE plpgsql;
+
+    CREATE TRIGGER accounts_updated_at BEFORE UPDATE ON "Accounts"
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+    """);
 ```
-
-Com datas é igual. Os providers não configuram geração para `DateTime` sozinhos;
-você escolhe `HasDefaultValueSql` para a criação e algo de verdade, normalmente
-uma trigger, para "última alteração".
-
-### Colunas computadas e triggers
-
-Mudar `LastName` faz o EF Core ler a coluna computada de volta:
-
-```sql
-UPDATE "Accounts" SET "LastName" = @p0 WHERE "Id" = @p1
-RETURNING "FullName", "UpdatedAt";
--- Full=Ana Souza Updated=null
-```
-
-`FullName` está certo, mas `UpdatedAt` voltou nulo, embora uma consulta em
-seguida mostrasse que a trigger tinha preenchido a coluna (`in the database:
-2026`). O SQLite documenta que o `RETURNING` devolve os valores calculados antes
-das triggers rodarem. A página do provider SQLite do EF Core cita triggers entre
-as limitações do `RETURNING` e oferece um desligamento por tabela:
 
 ```csharp
-b.Entity<Account>().ToTable(tb => tb.UseSqlReturningClause(false));
-// UPDATE "Accounts" SET "LastName" = @p0 WHERE "Id" = @p1;
-// SELECT "FullName", "UpdatedAt" FROM "Accounts" WHERE changes() = 1 AND "Id" = @p1;
-// Full=Ana Costa Updated=2026
+account.Property(a => a.UpdatedAt).ValueGeneratedOnAddOrUpdate();
 ```
 
-O SQL Server tem a chave equivalente, `UseSqlOutputClause(false)`, para tabelas
-com trigger. Atribuir uma propriedade computada na mão é ignorado em silêncio:
-`FullName = "Fake"` ficou fora do `INSERT` e o objeto voltou com
-`Full=Caio Reis`.
+Essa última linha diz ao EF Core: "o banco cuida disso, leia de volta". No meu teste, a data nova estava no objeto logo depois de salvar. (No SQLite isso não acontece, e no SQL Server uma tabela com gatilho precisa de `UseSqlOutputClause(false)`.)
 
-### O que outros providers geram
+### Gerado não é o mesmo que mágico
 
-O SQLite não tem sequências (está na lista de limitações do provider). Gerar o
-script de SQL Server para o mesmo modelo não precisa de servidor, só de
-`UseSqlServer(...)` e `Database.GenerateCreateScript()`:
-
-```sql
-CREATE SEQUENCE [OrderNumbers] START WITH 1000 INCREMENT BY 1 NO CYCLE;
-CREATE TABLE [Accounts] (
-    [Id] int NOT NULL IDENTITY,
-    [FullName] AS [FirstName] + N' ' + [LastName] PERSISTED,
-    [Status] nvarchar(max) NULL CONSTRAINT [DF_Accounts_Status] DEFAULT N'Active',
-    [IsActive] bit NOT NULL DEFAULT CAST(1 AS bit),
-    [CreatedAt] datetime2 NOT NULL DEFAULT (GETUTCDATE()),
-    [OrderNo] bigint NOT NULL DEFAULT (NEXT VALUE FOR OrderNumbers), ...
-```
-
-A sequência veio de `HasSequence<long>("OrderNumbers").StartsAt(1000)` mais
-`HasDefaultValueSql("NEXT VALUE FOR OrderNumbers")`. A constraint de default
-nomeada veio de `HasDefaultValue("Active", "DF_Accounts_Status")`, opção do EF
-Core 10 para SQL Server; o mapa do EF Core 10 lista as outras mudanças da versão.
-Os trechos de SQL dependem do provider: `CURRENT_TIMESTAMP` e `||` no SQLite,
-`GETUTCDATE()` e `+` no SQL Server.
+O `ValueGeneratedOnAdd()` **não** cria um valor. Ele só diz: "outra pessoa vai preencher". Se ninguém preenche, a inserção falha, ou um valor vazio é salvo.
 
 ## Trade-offs
 
-- **Default no banco versus inicializador em C#.** O default no banco vale para
-  todo escritor e é aplicado às linhas existentes quando uma migration adiciona a
-  coluna; o inicializador em C# só vale para o seu app, mas não tem a armadilha
-  do sentinela.
-  ```csharp
-  public string Status { get; set; } = "Active"; // sempre enviado, sem surpresa no insert
-  ```
-- **Zero, false e vazio podem sumir.** Todo default em tipo de valor não anulável
-  precisa de um sentinela livre ou de um backing field anulável, senão um `0`
-  intencional vira o default.
-- **Gerado significa que o EF Core espera um valor.** Marque uma propriedade como
-  gerada sem um mecanismo no banco e o insert falha, ou pior, grava um default em
-  silêncio.
-- **Triggers e `RETURNING` não combinam.** Valores alterados por trigger ficam
-  velhos em memória, a menos que você desligue `RETURNING`/`OUTPUT` naquela
-  tabela, ao custo de um `SELECT` extra por linha.
-- **SQL computado não é portável.** A expressão é SQL cru. Teste no SQLite não
-  valida a expressão do SQL Server; gere o script para o provider real e revise.
-- **Identity versus sequência versus chave no cliente.** Identity é o mais
-  simples; sequência alimenta várias tabelas; GUID gerado no cliente evita ida ao
-  banco ao inserir um grafo. Trocar depois é uma migração de dados.
+- **Na classe ou no banco?** Na classe é visível e fácil de testar. No banco vale para todos os que escrevem ali.
+- **Uma coluna calculada te prende ao banco.** O `||` acima não funciona no SQL Server.
+- **Mudar um padrão não muda as linhas antigas.** Ele é só para as próximas.
 
 ## Lab
 
