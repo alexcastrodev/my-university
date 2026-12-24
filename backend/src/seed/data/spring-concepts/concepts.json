@@ -6138,7 +6138,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "How Spring Batch's chunk-oriented ItemWriter contract and the FlatFileItemWriter, StaxEventItemWriter, and MultiResourceItemWriter turn domain objects into delimited, fixed-width, XML, and rolling file-set output, plus the modern builder equivalents and 6.0 package relocation of the book's XML configuration.",
+    "summary": "How to write CSV, JSON and split files with Spring Batch, why quoteCharacter generates an invalid CSV, and how to prevent a job that failed from leaving a file that looks ready.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -6182,7 +6182,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How Spring Batch writes a chunk to a relational database — JdbcBatchItemWriter collapsing N inserts into a single JDBC batch per chunk, the named- versus positional-parameter binding strategies, and the JpaItemWriter/HibernateItemWriter ORM writers, plus the Spring Batch 6.0 builder APIs and the infrastructure.item package relocation.",
+    "summary": "How to write many rows to the database with JdbcBatchItemWriter and JpaItemWriter, with measured times, why the default JPA writer is about 50 times slower, and how to fix it.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -6231,7 +6231,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How Spring Batch reuses an existing service as a writer with ItemWriterAdapter, implements a custom ItemWriter through the write(Chunk) contract, and fans out or routes a chunk with CompositeItemWriter versus ClassifierCompositeItemWriter — plus the niche JMS and email writers — and how those classes moved to the org.springframework.batch.infrastructure.item.* packages in Spring Batch 6.0.",
+    "summary": "How to send items to several destinations with CompositeItemWriter and ClassifierCompositeItemWriter, and why the order of the writers decides whether an e-mail is sent twice.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -6285,7 +6285,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How an ItemProcessor sits between the reader and writer in a chunk-oriented step to transform items in place, change the read type into a different write type, or hydrate a driving query — plus PassThroughItemProcessor and ItemProcessorAdapter.",
+    "summary": "How to transform items with an ItemProcessor, why changing the received object can corrupt data when the writer fails, and how to process slow calls in parallel.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -6334,7 +6334,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How a Spring Batch ItemProcessor filters items by returning null (a filter, not a skip), validates them with ValidatingItemProcessor and the built-in BeanValidatingItemProcessor, and chains rules with CompositeItemProcessor.",
+    "summary": "The difference between filtering an item and skipping it, how to validate with Bean Validation in Spring Batch, and three mistakes that let wrong data pass.",
     "publishedAt": "2026-08-06",
     "references": [
       {
