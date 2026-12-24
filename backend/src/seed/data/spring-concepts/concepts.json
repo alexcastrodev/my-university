@@ -1406,7 +1406,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "Why JPA gives you three distinct query APIs instead of one: JPQL is a string-based query language over your entity model (database-independent, but limited to the feature set Hibernate can translate to SQL), Criteria API exposes that same feature set as a type-safe Java API worth its verbosity mainly when a query has to be built dynamically from user input, and native SQL queries bypass the abstraction entirely for full access to database-specific features at the cost of portability; all three protect against SQL injection equally, but only if you use bind parameters instead of string concatenation.",
+    "summary": "JPQL, Criteria or native SQL, why bringing only the columns was more than 20 times faster, and injection in JPQL.",
     "publishedAt": "2026-09-11",
     "references": [
       {
@@ -1449,7 +1449,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How @NamedStoredProcedureQuery maps a database stored procedure into JPA using @StoredProcedureParameter entries for IN, OUT, INOUT, and REF_CURSOR parameters, why a stored procedure query must be run with execute() instead of getResultList()/getSingleResult(), and how getOutputParameterValue() retrieves each output parameter afterward.",
+    "summary": "How to call functions and procedures of PostgreSQL from Spring, which ways fail, and the object that keeps the old value.",
     "publishedAt": "2026-09-11",
     "references": [
       {
@@ -1487,7 +1487,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "Why em.find() and traversing a to-one association can be served entirely from the first-level (and second-level) cache while a JPQL, Criteria, or native query always hits the database, with Hibernate discarding a row from the result set and substituting the already-managed instance whenever the first-level cache already holds that entity; caching an actual query result requires the separate Query Cache, not the entity caches.",
+    "summary": "The two caches of Hibernate, the old value that a query returns, and the mass update that was undone.",
     "publishedAt": "2026-09-11",
     "references": [
       {
@@ -3866,7 +3866,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How Spring Security decides, after authentication succeeds, whether a request is actually allowed — via the GrantedAuthority contract, the hasAuthority()/hasAnyAuthority() methods for fine-grained authorities, hasRole()/hasAnyRole() and the ROLE_ prefix convention for coarser-grained roles, and denyAll() for blanket restrictions — plus the access() method's escape hatch into raw SpEL for anything the named methods can't express.",
+    "summary": "Roles and permissions in Spring Security: the ROLE_ prefix that causes 403, the hierarchy, and when to use each one.",
     "publishedAt": "2026-08-04",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/spring-concepts/spring-security-authorization-authorities-and-roles",
     "references": [
@@ -3916,7 +3916,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "How Spring Security's matcher methods (anyRequest(), mvcMatchers()/requestMatchers()) select which requests an authorization rule applies to, why rule order must go from specific to general, how to combine a path with an HTTP method, and why the book's own security argument for preferring MVC matchers over Ant matchers is now built into requestMatchers() by default.",
+    "summary": "The order of the Spring Security rules, the HEAD request that goes around a rule for GET, and the 404 that becomes 401.",
     "publishedAt": "2026-08-04",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/spring-concepts/spring-security-authorization-matcher-methods",
     "references": [
@@ -3966,7 +3966,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How antMatchers() shares its wildcard syntax with mvcMatchers() but matches only the literal path expression, why that leaves a path like /hello/ unprotected when a rule is written for /hello, and why requestMatchers() and Spring's own trailing-slash matching default have both moved since the book's recommendation to prefer MVC matchers.",
+    "summary": "What replaced antMatchers in Spring Security, what * and ** really cover, and which address tricks no longer work.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -4020,7 +4020,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How regexMatchers() matches a request's full path against a regular expression when MVC and Ant matchers can't express the rule — such as a condition spanning two path variables at once — and why the book's own advice to prefer readable matchers still applies today via the still-current, explicit RegexRequestMatcher.",
+    "summary": "Why a regex rule leaves a route open when someone adds a parameter to the address, and what to use instead.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -4861,7 +4861,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "Method security moves authorization from the filter chain onto the method call itself via a Spring AOP interceptor, where @PreAuthorize evaluates a SpEL rule before invocation (using hasAuthority/hasRole plus method arguments via #paramName and the current authentication) and @PostAuthorize evaluates it after, against the special returnObject, with hasPermission() delegating object-level logic to a PermissionEvaluator bean; today the book's @EnableGlobalMethodSecurity(prePostEnabled = true) is deprecated in favor of @EnableMethodSecurity (since 5.6), which turns pre/post annotations on by default, replaces the voter stack with AuthorizationManager-based interceptors and a deferred Supplier<Authentication>, and notably no longer auto-detects a custom PermissionEvaluator — it must be wired through a static MethodSecurityExpressionHandler bean or every hasPermission() silently denies.",
+    "summary": "Where @PreAuthorize is not checked, why @PostAuthorize arrives after the write, and how to mask a value.",
     "publishedAt": "2026-08-06",
     "references": [
       {

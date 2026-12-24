@@ -1,67 +1,97 @@
 ---
-version: 1.1
-updatedAt: 2026-12-23
-summary: Por que em.find() e a navegação por uma associação to-one podem ser atendidos inteiramente pelo cache de primeiro nível (e de segundo nível), enquanto uma consulta JPQL, Criteria ou nativa sempre vai ao banco, com o Hibernate descartando uma linha do resultado e usando a instância já gerenciada sempre que o cache de primeiro nível já tem aquela entidade; cachear o resultado de uma consulta exige o Query Cache separado, e não os caches de entidade.
+version: 1.2
+updatedAt: 2026-12-24
+summary: Os dois caches do Hibernate, o valor antigo que uma consulta devolve e o update em massa que foi desfeito.
 title: Cache de Primeiro e de Segundo Nível do Hibernate
 ---
 ## Objective
 
-O first-level cache do Hibernate (o persistence context) e o second-level cache só são consultados em caminhos de acesso específicos, `em.find()` e ao percorrer uma associação to-one, não em toda forma de ler dados. Uma query JPQL, Criteria ou nativa sempre bate primeiro no banco de dados; os caches só entram em jogo depois, quando o Hibernate reconcilia as linhas que recebeu com entidades que talvez já gerencie.
+O Hibernate tem dois caches. O primeiro está sempre ligado e pode dar um valor antigo sem avisar. O segundo você liga, e ele evita ir ao banco, mas não percebe mudanças feitas por SQL. Esta lição provoca as duas situações e mostra como sair delas.
 
 ## Use Cases
 
-- Entender por que chamar repetidamente `em.find(Book.class, id)` para o mesmo id dentro de um mesmo persistence context retorna a mesma instância gerenciada sem uma segunda ida ao banco.
-- Explicar por que uma query que retorna entidades ainda executa SQL toda vez, mesmo quando todas essas entidades já estão em cache.
-- Decidir se o cache se aplica a um determinado padrão de acesso antes de recorrer ao second-level cache como correção de performance.
-- Distinguir "entidade está em cache" de "resultado da query está em cache", dois mecanismos relacionados mas separados.
+- Entender por que o objeto não mudou depois de um `update`.
+- Evitar buscar os mesmos países milhares de vezes.
+- Decidir se o segundo nível vale a pena.
 
 ## Deep Dive
 
-### `find()` e navegação to-one: cache primeiro
+Rodei tudo com Hibernate 7.4 e PostgreSQL 17, contando os comandos SQL.
+
+### Primeiro nível: dentro da transação
+
+| Duas vezes na mesma transação | SQL |
+|---|---|
+| `find(Product.class, 1)` | **1** |
+| `from Product where id = 1` | **2** |
+
+O `find` olha o cache primeiro. Uma consulta sempre vai ao banco. Mas, nos dois, você recebe o **mesmo objeto**.
+
+### O valor antigo
+
+Carreguei um produto. Outro programa mudou o preço para 999. Fiz a **consulta** de novo:
+
+| | Preço |
+|---|---|
+| No banco | 999 |
+| O que a consulta devolveu | **2, o antigo** |
+| Depois de `refresh(product)` | 999 |
+
+A consulta foi ao banco, trouxe 999, e o Hibernate descartou, porque já tinha o objeto na memória. É de propósito: dentro de uma transação, um objeto não muda sozinho.
+
+### O update em massa que foi desfeito
+
+Um `update` em JPQL vai direto ao banco e não muda os objetos carregados:
 
 ```java
-Book book1 = em.find(Book.class, 1L);   // bate no banco
-Book book2 = em.find(Book.class, 1L);   // mesmo persistence context: retornado do first-level cache, sem SQL
+Product p = em.find(Product.class, 4L);
+p.setPrice(1);
+em.createQuery("update Product p set p.price = 500 where p.id = 4").executeUpdate();
+p.setName("new");
+// no fim da transação, o preço no banco é 1
 ```
+
+O 500 se perdeu: ao salvar o nome, o Hibernate escreveu todas as colunas do objeto, com o preço antigo. No Spring Data, peça a limpeza:
 
 ```java
-Author author = book.getAuthor();       // associação to-one: a mesma busca em cache se aplica
+@Modifying(flushAutomatically = true, clearAutomatically = true)
+@Query("update Product p set p.price = :price where p.category = :category")
+int updatePrice(int price, String category);
 ```
 
-Tanto `em.find()` quanto navegar por uma associação to-one passam pela mesma busca: primeiro checa o first-level cache (o persistence context atual), depois o second-level cache se houver um configurado e o tipo da entidade estiver marcado como cacheable, e só recorre ao banco se nenhum dos dois tiver a entidade.
-
-### Queries sempre executam SQL, mas reaproveitam o que já foi carregado
+### Segundo nível: entre transações
 
 ```java
-List<Book> books = em.createQuery("SELECT b FROM Book b", Book.class).getResultList();
+@Entity
+@Cacheable
+@Cache(usage = CacheConcurrencyStrategy.READ_WRITE)
+class Country { ... }
 ```
 
-Isso sempre envia um `SELECT` ao banco, não há checagem de cache antes de a query rodar. O que o cache *afeta* é o que acontece com cada linha depois: para cada linha no result set do JDBC, o Hibernate verifica se o first-level cache já tem uma entidade gerenciada para aquele identificador. Se tiver, essa linha é descartada e a instância já gerenciada é retornada no lugar dela, em vez de hidratar um segundo objeto para a mesma linha.
+Ele precisa de uma biblioteca, como o `hibernate-jcache` com o Caffeine, e da configuração `hibernate.cache.region.factory_class=jcache`.
 
-```java
-// mesmo id já gerenciado a partir de um find() anterior neste persistence context
-Book cached = em.find(Book.class, 1L);
-List<Book> books = em.createQuery("SELECT b FROM Book b WHERE b.id = :id", Book.class)
-    .setParameter("id", 1L)
-    .getResultList();
-// books.get(0) == cached -> true: o SQL ainda rodou, mas a linha virou a instância existente
-```
+| `find` de um país, em outra transação | SQL |
+|---|---|
+| Sem o segundo nível | 1 |
+| Com ele | **0** |
 
-### Fazer cache do resultado de uma query: o Query Cache separado
+Depois mudei o nome com um `update` por **SQL**, fora do Hibernate. O `find` continuou dando o nome antigo. O mesmo acontece com um script, outra aplicação, ou um segundo servidor com o próprio cache em memória. Coloque um prazo, e use só em dados que quase nunca mudam.
 
-```java
-TypedQuery<Book> query = em.createQuery("SELECT b FROM Book b WHERE b.author.id = :authorId", Book.class);
-query.setParameter("authorId", 1L);
-query.setHint("org.hibernate.cacheable", true);
-```
+### Cache de consultas
 
-Para pular a reexecução de uma query por completo, não só evitar rehidratar entidades, é preciso o Query Cache, um cache distinto e opt-in em relação aos caches de entidade de primeiro e segundo nível. Ele armazena os identificadores que uma query retornou, indexados pela query e seus parâmetros, e ainda depende do second-level cache para resolver esses identificadores de volta em dados de entidade.
+Ele guarda o resultado de uma consulta, se você pedir (`setHint("org.hibernate.cacheable", true)`). A segunda vez foi com 0 SQL. Mas **qualquer** mudança na tabela descarta tudo: inseri um país que nem estava no resultado, e a consulta seguinte foi ao banco de novo. Em uma tabela com escritas constantes, ele só atrapalha.
+
+### Antes de ligar o segundo nível
+
+1. Procure consultas repetidas (N+1). Quase sempre é o problema real.
+2. Veja se um índice resolve.
+3. Considere o `@Cacheable` do Spring no serviço: ele guarda a resposta pronta, e você decide quando apagar.
 
 ## Trade-offs
 
-- **Uma entidade cacheable não torna suas queries gratuitas.** A ida ao banco para uma query JPQL/Criteria/nativa acontece independentemente de quantas das linhas retornadas já estão em cache; só o custo de instanciação dos objetos é evitado.
-- **O Query Cache adiciona complexidade de invalidação.** Qualquer insert, update ou delete na tabela subjacente pode invalidar resultados de query em cache, o que torna o Query Cache mais valioso para dados que mudam raramente em relação à frequência com que são consultados, e uma perda líquida caso contrário.
-- **O escopo do first-level cache é o persistence context, não a aplicação.** Duas requisições diferentes, cada uma com seu próprio `EntityManager`, não compartilham first-level cache; só o second-level cache (opcional) é compartilhado entre persistence contexts.
+- **Uma transação longa acumula objetos na memória.** Para muitas linhas, chame `clear()` em lotes, ou use uma projeção.
+- **Com vários servidores,** use um cache compartilhado (Redis) ou um prazo curto.
+- **Meça:** `hibernate.generate_statistics=true` mostra acertos e erros. Não deixe ligado sem necessidade.
 
 ## Documentation Links
 
