@@ -5,7 +5,7 @@
     "session": "Analyzing Algorithms",
     "category": "Fundamentals",
     "title": "Analysis of Algorithms: Order of Growth and Asymptotic Notation",
-    "summary": "How to describe an algorithm's running time independent of hardware and input size, using Sedgewick's tilde/order-of-growth shorthand and Cormen's formal O/Ω/Θ bounds.",
+    "summary": "Doubling the data made one sort 4 times slower and another 2 times. With 200 thousand numbers, 4.5 seconds against 8 ms. How to foresee this before running, what Big O says, and what it hides.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -24,7 +24,7 @@
     "slug": "amortized-analysis",
     "category": "Fundamentals",
     "title": "Amortized Analysis: Aggregate, Accounting, and Potential Methods",
-    "summary": "Learn to prove a rigorous worst-case bound on an operation's average cost across any sequence of operations, even when a single operation is expensive — the aggregate, accounting, and potential methods used to justify claims like ArrayList.add being O(1) amortized, and why amortized is a stronger, different guarantee than average-case.",
+    "summary": "Adding to an ArrayList took 4 ns on average, and one of the 10 million took 19 ms. Why growing by a percentage is cheap, why growing by a fixed amount copies 200 times more, and when the average is not enough.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -82,7 +82,7 @@
     "slug": "recursion-and-recurrence-analysis",
     "category": "Fundamentals",
     "title": "Recursion and Recurrence Relations: Analyzing Self-Referential Algorithms",
-    "summary": "Recursion is a function defined in terms of itself via a base case and a recursive step; the shape of the resulting recurrence — subtracting a constant from n versus dividing n — is what decides whether the running time is linear, exponential, or logarithmic, as concretely shown by factorial, naive Fibonacci, Towers of Hanoi, and binary search. This is the prerequisite the sibling algorithm-analysis-order-of-growth and dynamic-programming-fundamentals concepts both build on without re-deriving.",
+    "summary": "Fibonacci of 45 made 3.6 billion calls, for 45 additions of real work. How to think in recursion, when it is the best way, how to calculate its cost, and why a list of 100 thousand can bring down the program.",
     "publishedAt": "2026-08-18",
     "references": [
       {
@@ -109,8 +109,8 @@
     "id": 2,
     "session": "Sorting",
     "category": "Sorting",
-    "title": "Quicksort: Partitioning, Pivots, and Two Textbook Schemes",
-    "summary": "How quicksort sorts in-place by partitioning around a pivot, why average-case performance is O(n log n) but worst-case is O(n²), and how Sedgewick's two-pointer partition differs from Cormen's Lomuto scheme.",
+    "title": "Quicksort: Partitioning and Choosing the Pivot",
+    "summary": "With the first item as the pivot, a list already in order needed 50 million comparisons, and a random one, 164 thousand. How to divide, why to draw the pivot, and why repeated values need three parts.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -131,7 +131,7 @@
     "session": "Sorting",
     "category": "Sorting",
     "title": "Mergesort: Guaranteed O(n log n) via Divide and Merge",
-    "summary": "How mergesort recursively splits and merges to guarantee O(n log n) in every case (unlike quicksort's O(n²) worst case), Sedgewick's auxiliary-array merge vs. Cormen's sentinel-based merge, and why Java's TimSort is mergesort's real-world descendant.",
+    "summary": "Sorting 1 million objects took 18.6 million comparisons. With the list already in order, 999,999. How to join two sorted halves, why this never has a bad case, and why Java uses the idea for objects.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -150,7 +150,7 @@
     "slug": "elementary-sorts-selection-insertion-shellsort",
     "category": "Sorting",
     "title": "Elementary Sorts: Selection, Insertion, and Shellsort",
-    "summary": "Compares the three elementary array sorts that ground the rest of this module: selection sort (minimal data movement but blind to input order), insertion sort (adaptive to nearly-sorted input, and CLRS's own running example for loop-invariant correctness proofs), and shellsort (insertion sort extended with a shrinking gap sequence, with a worst-case complexity that's still an open problem for many practical gap sequences).",
+    "summary": "In a list almost in order, insertion sort took 0.07 ms, and Arrays.sort, 1.13 ms. With shuffled data, it was 280 times slower. What the simple sorts teach, and why the fast ones use one of them inside.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -241,7 +241,7 @@
     "session": "Searching Techniques and Number Theory",
     "category": "Fundamentals",
     "title": "Binary Search: O(log n) Lookup on a Sorted Array",
-    "summary": "How repeatedly halving a sorted array's search range finds a target in O(log n) comparisons, Sedgewick's overflow-safe midpoint formula, and CLRS's loop-invariant correctness argument.",
+    "summary": "Among 100 million numbers, binary search took 150 ns, and going one by one, 11 ms. How to write it without the classic errors, how to find the first of the repeated ones, and where else to use the idea.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -428,7 +428,7 @@
     "slug": "hash-tables-chaining-and-open-addressing",
     "category": "Data Structures",
     "title": "Hash Tables: Chaining, Open Addressing, and Load Factor",
-    "summary": "The algorithmic theory behind hash tables: how a hash function maps keys to array indices, why collisions are mathematically unavoidable, and how separate chaining and open addressing/linear probing resolve them under a bounded load factor — plus hash function design (division method, universal hashing) and why deletion is tricky in open addressing.",
+    "summary": "32 thousand keys with the same hash took 1,042 ms to enter, and normal ones, 0.2 ms. How a key becomes a position, what to do when two want the same one, and why 95% full is a disaster.",
     "publishedAt": "2026-08-13",
     "references": [
       {

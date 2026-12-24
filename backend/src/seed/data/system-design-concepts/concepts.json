@@ -5582,10 +5582,10 @@
     "session": "Case Studies: Location, Real-Time and Finance",
     "title": "Designing a Hotel Reservation System",
     "topic": "System Design Case Studies",
-    "summary": "Why a booking system is one of the rare designs where correctness outranks throughput — the room-type inventory model, the double-booking race between two users buying the last room, and the pessimistic, optimistic, and constraint-based mechanisms that actually stop it.",
+    "summary": "With 100 rooms and 1,000 people booking together, reading and then writing sold 1,000 reservations, and the counter showed 23. Locking the nights in order sold exactly 100. How to book a period, hold it during the payment, and not sell twice.",
     "publishedAt": "2026-08-05",
     "difficulty": "Intermediate",
-    "readingTime": 13,
+    "readingTime": 6,
     "tags": [
       "Data Consistency",
       "ACID Transactions",

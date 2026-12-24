@@ -1,71 +1,92 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand how to describe an algorithm's running time as a function of input size `N`, independent of the machine it runs on or how carefully it's implemented — the vocabulary ("order of growth", "Big-O", "asymptotic notation") that every algorithms discussion, textbook, and technical interview assumes you already know.
+Two programs sort the same numbers, in Java 25:
+
+| Numbers | Insertion sort | `Arrays.sort` |
+|---|---|---|
+| 25,000 | 68 ms | 1.3 ms |
+| 50,000 | 274 ms | 1.8 ms |
+| 100,000 | 1,111 ms | 3.9 ms |
+| 200,000 | **4,491 ms** | **7.9 ms** |
+
+Look at each column downwards. The data doubled. The first took **4 times** longer in each line, and the second, about 2 times. With 1.6 million, the first would take almost 5 minutes, and the second, less than a tenth of a second.
+
+This is the **order of growth**: not how long it takes, but how the time grows when the data grow.
 
 ## Use Cases
 
-- Comparing two algorithms for the same problem *before* implementing either one, to avoid building the slower approach.
-- Predicting whether an algorithm that works fine on a 1,000-row test dataset will still finish in reasonable time on a 10,000,000-row production table.
-- Explaining, in a technical interview or a code review, *why* one solution is better than another — "it's O(n log n) instead of O(n²)" is a precise, checkable claim; "it feels faster" isn't.
+- Foreseeing whether a solution that is fast in the test will survive production.
+- Comparing two ideas before writing them.
+- Finding why a page became slow after a year, without anybody changing the code.
+- Interviews: it is the question that comes after any solution.
 
 ## Deep Dive
 
-### Cormen's formal bounds: O, Ω, and Θ
+### The Usual Ones
 
-CLRS defines three asymptotic notations, each bounding a function's growth rate from a different side:
+| Name | Notation | On doubling the data | Example |
+|---|---|---|---|
+| Constant | O(1) | equal | reading from a `HashMap` |
+| Logarithmic | O(log n) | one more step | binary search |
+| Linear | O(n) | 2 times | adding up a list |
+| Linear times log | O(n log n) | a little more than 2 | sorting well |
+| Quadratic | O(n²) | **4 times** | two nested loops |
+| Exponential | O(2ⁿ) | the time **squared** | trying all the combinations |
 
-- **O(g(n))** — an *upper* bound: the function grows no faster than `g(n)`.
-- **Ω(g(n))** — a *lower* bound: the function grows no slower than `g(n)`.
-- **Θ(g(n))** — a *tight* bound: the function grows at exactly that rate (it's both O(g(n)) and Ω(g(n))).
+With 1 million items and 1 billion operations per second: linear, 1 ms. Quadratic, 17 minutes. Exponential does not finish with 100 items.
 
-Take `7n³ + 100n² − 20n + 6`. Its highest-order term is `7n³`, so:
+### How to Find It in the Code
 
-```
-7n³ + 100n² − 20n + 6  is  O(n³)   — grows no faster than n³ (also true of O(n⁴), O(n⁵), ...)
-7n³ + 100n² − 20n + 6  is  Ω(n³)   — grows no slower than n³ (also true of Ω(n²), Ω(n), ...)
-7n³ + 100n² − 20n + 6  is  Θ(n³)   — both hold, so the bound is tight
-```
+- A loop over the data: `n`.
+- One loop inside another: multiply, `n × n`.
+- One after the other: keep the larger.
+- Cutting in half at each step: `log n`.
 
-Only the highest-order term matters — constants and lower-order terms are asymptotically irrelevant, which is exactly what makes the notation useful for comparing algorithms independent of implementation details.
-
-### Sedgewick's shorthand: tilde approximations and order of growth
-
-Sedgewick and Wayne reach for the same idea through a more computational route. Counting how many times the inner `if` fires in a triple-nested loop over an array of size `N` gives an exact but unwieldy formula:
-
-```
-N(N−1)(N−2)/6  =  N³/6 − N²/2 + N/3
-```
-
-For `N = 1,000`, the leading term `N³/6 ≈ 166,666,667` dwarfs the rest (`−N²/2 + N/3 ≈ −499,667`) — so they define the **tilde notation** (`~`): `g(N) ~ f(N)` means `g(N)/f(N) → 1` as `N` grows. That lets them write `N³/6 − N²/2 + N/3 ~ N³/6` and drop everything but the leading term. The **order of growth** is then just the shape of that leading term, `f(N) = N^b (log N)^c`.
-
-### The growth-rate vocabulary both books use
+The danger is in the hidden loop. This has **one** visible loop, and is quadratic:
 
 ```java
-// A rough feel for how these classes scale, for the SAME abstract cost measure:
-constant:      1                 // array index, hash lookup
-logarithmic:   log N             // binary search
-linear:        N                 // scanning an array once
-linearithmic:  N log N           // mergesort, quicksort (average case), heapsort
-quadratic:     N²                // insertion sort, selection sort, nested loops over the same input
-cubic:         N³                // naive matrix multiplication
-exponential:   2^N                // brute-force subset enumeration
+for (String name : names)
+    if (!result.contains(name)) result.add(name);
 ```
+
+In an `ArrayList`, `contains` goes through the list. Change `result` to a `LinkedHashSet` and it becomes linear. A query to the database inside a loop is the same error.
+
+### How to Discover It Without the Code
+
+Run it with `n` and with `2n`, and divide the times:
+
+| Ratio | It is probably |
+|---|---|
+| about 1 | constant or logarithmic |
+| about 2 | linear, or n log n |
+| about 4 | quadratic |
+| about 8 | cubic |
+
+Use sizes that take at least some hundredths of a second, and run a few times before, for Java to compile the code.
+
+### What the Notation Throws Away
+
+Big O ignores fixed multipliers. They matter when the data are few: with 16 numbers, insertion sort took 109 ns and a merge sort, 242 ns, although the second grows better. This is why the real ones change algorithm for small pieces.
+
+It also ignores where the data are in memory, which can change the time several times.
+
+### Worst, Average and the Three Letters
+
+- **O**: grows **at most** like this.
+- **Ω**: grows **at least** like this.
+- **Θ**: both, exactly like this.
+
+In conversation, people say O meaning Θ. What does make a difference is saying **which case**: a `HashMap` is O(1) on average, and an attacker can choose the worst one.
 
 ## Trade-offs
 
-- **Θ is more rigorous than `~`, but costs more to establish** — proving a tight Θ bound formally requires showing both an O and an Ω bound hold; the tilde approximation gets a practically useful answer faster by just dropping low-order terms, at the cost of not being a formal proof.
-- **"Big-O" in casual conversation (including most interviews) almost always means the Θ bound, not a literal upper bound** — saying an algorithm "is O(n²)" when it's actually Θ(n) is technically true (n grows no faster than n²) but misleading; know that the field's spoken shorthand is looser than the textbook definition, and default to stating the tight bound when you know it.
-- **Asymptotic notation says nothing about the constant factor** — an O(n) algorithm with a large hidden constant can run slower in practice than an O(n log n) algorithm for every input size that actually shows up in production, since the notation only describes behavior as `n → ∞`:
-
-  ```java
-  // Both are O(n), but the second does ~50x more work per element.
-  int sumFast(int[] a) { int s = 0; for (int x : a) s += x; return s; }
-  int sumSlow(int[] a) { int s = 0; for (int x : a) for (int i = 0; i < 50; i++) s += x / 50; return s; }
-  ```
+- **The notation compares ideas**, and not programs. Between two of the same order, measure.
+- **Saving time usually costs memory**: the `Set` keeps another copy of the names.
+- **Small `n` forever**: the simplest code wins. For the 27 states of a country, any search works.
 
 ## Documentation Links
 

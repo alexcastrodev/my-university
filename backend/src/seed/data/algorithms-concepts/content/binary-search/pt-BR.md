@@ -1,74 +1,115 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 title: "Busca Binária: Lookup O(log n) em Array Ordenado"
-description: "Como reduzir repetidamente pela metade o intervalo de busca de um array ordenado encontra um alvo em O(log n) comparações, a fórmula de ponto médio à prova de overflow de Sedgewick, e o argumento de corretude por invariante de laço do CLRS."
+description: "Entre 100 milhões de números, a busca binária levou 150 ns, e ir um por um, 11 ms. Como escrever sem os erros clássicos, como achar o primeiro dos repetidos, e onde mais usar a ideia."
 ---
 ## Objetivo
 
-Entenda a busca binária: como reduzir repetidamente pela metade o intervalo de busca de um array ordenado encontra um alvo em O(log n) comparações em vez do O(n) que uma varredura linear precisa, e por que o algoritmo só funciona porque o array está ordenado.
+Achar um número em um array ordenado, em Java 25:
+
+| Itens | Um por um | Binária |
+|---|---|---|
+| 8 | **1,6 ns** | 3,4 ns |
+| 32 | **3,5 ns** | 5,0 ns |
+| 128 | 14,6 ns | **11,2 ns** |
+| 1 milhão | 94 µs | **69 ns** |
+| 100 milhões | **11 ms** | **150 ns** |
+
+Olhe o do meio. Se ele é menor do que você quer, jogue fora a primeira metade. Senão, jogue fora a segunda. Em 27 passos, 100 milhões viram um.
+
+Só funciona se os dados estiverem **em ordem**. E com algumas dezenas de itens, ir um por um ganha.
 
 ## Casos de Uso
 
-- Buscar um valor num array ou lista ordenada grande sem varrer todo elemento.
-- O bloco de construção canônico para qualquer consulta de "correspondência mais próxima" ou "ponto de inserção" (`Collections.binarySearch()`, `Arrays.binarySearch()`) — a maioria das APIs de busca ordenada do JDK são busca binária por baixo dos panos.
-- Uma pergunta padrão de primeira entrevista/design de algoritmo — espere ser cobrado nas formas recursiva e iterativa, e a explicar o limite O(log n) com precisão, não só recitá-lo.
+- Buscar em listas ordenadas, e achar os vizinhos: "o primeiro evento depois das 15h".
+- Descobrir que versão trouxe um erro: o `git bisect` é uma busca binária.
+- Achar o menor valor que funciona: quantos servidores bastam?
+- Dentro de cada página de um [índice de banco](b-trees-disk-based-search).
 
 ## Aprofundamento
 
-### A ideia central: reduzir o intervalo de busca pela metade a cada comparação
+### A Versão Que Vale Decorar
 
-O método `rank()` de Sedgewick e Wayne (da classe `BinarySearch` deles) é a implementação Java canônica. Dado um array ordenado e uma chave, ele rastreia uma janela `[lo, hi]` que encolhe e compara contra o ponto médio a cada vez:
+Em vez de "ache o 3", responda **"onde está o primeiro que não é menor que 3?"**:
 
 ```java
-public static int rank(int key, int[] a) {
-    int lo = 0;
-    int hi = a.length - 1;
-    while (lo <= hi) {
-        int mid = lo + (hi - lo) / 2;
-        if (key < a[mid]) hi = mid - 1;
-        else if (key > a[mid]) lo = mid + 1;
-        else return mid;
+static int firstAtLeast(int[] sorted, int target) {
+    int lo = 0, hi = sorted.length;
+    while (lo < hi) {
+        int mid = (lo + hi) >>> 1;
+        if (sorted[mid] < target) lo = mid + 1;
+        else hi = mid;
     }
-    return -1;
+    return lo;
 }
 ```
 
-Cada iteração elimina *metade* do que resta, independentemente de quão grande o array começou — é isso que dá O(log n) comparações em vez do O(n) da busca linear. `mid = lo + (hi - lo) / 2` (em vez do mais óbvio `(lo + hi) / 2`) é deliberado: num array grande o suficiente, `lo + hi` pode estourar (overflow) o `int` antes da divisão acontecer, um bug histórico real (inclusive em implementações antigas do `Arrays.binarySearch()` do JDK) que essa formulação evita.
-
-### Veja acontecendo: a janela de busca fechando o cerco
-
-Buscando num array ordenado de 9 elementos um valor que não está nele (`5`) — observe cada `mid` estreitar a faixa ativa até `lo` cruzar `hi`:
-
 ```viz
 type: moves
-mark 4 | mid = 4: a[4] = 8, alvo 5 < 8 -- busca na metade esquerda, hi = 3.
-mark 1 | mid = 1: a[1] = 2, alvo 5 > 2 -- busca na metade direita, lo = 2.
-mark 2 | mid = 2: a[2] = 4, alvo 5 > 4 -- busca na metade direita, lo = 3.
-mark 3 | mid = 3: a[3] = 6, alvo 5 < 6 -- busca na metade esquerda, hi = 2. lo > hi: não encontrado.
+mark 4 | O meio é 7, não menor que 3: a resposta está aqui ou antes.
+mark 2 | O meio é 3, não menor que 3: a resposta está aqui ou antes.
+mark 1 | O meio é 3, não menor que 3: a resposta está aqui ou antes.
+mark 0 | O meio é 1, menor que 3: a resposta está depois dele.
+mark 1 | Nada mais para dividir: o primeiro 3 está na posição 1.
 ---
 1
-2
-4
-6
-8
-11
-14
-17
-20
+3
+3
+3
+7
+9
+12
+15
 ```
 
-Nove elementos, e só quatro comparações foram necessárias para concluir que o valor não está lá — uma varredura linear teria que checar até os nove.
+É mais útil que um sim ou não:
 
-### O enquadramento do CLRS: corretude por invariante de laço
+- Existe? `i < a.length && a[i] == target`.
+- Quantos há? `firstAtLeast(a, 4) - firstAtLeast(a, 3)`.
+- Onde inserir? Em `i`.
 
-Cormen et al. apresentam a busca binária como um exemplo canônico (exercício 2.3-6) para provar a corretude de um algoritmo via invariante de laço: no início de toda iteração, se a chave está presente no array, ela precisa estar dentro de `A[lo..hi]` — o passo de reduzir pela metade preserva esse invariante em toda iteração, e o laço termina ou encontrando a chave ou com `lo` cruzando `hi` (provando que o invariante agora implica que a chave não está presente em lugar nenhum).
+### Três Erros
+
+**1. A soma estoura.** Com `lo` e `hi` em 1,5 e 1,6 bilhão:
+
+| | Meio |
+|---|---|
+| `(lo + hi) / 2` | **-597.483.648** |
+| `(lo + hi) >>> 1` | 1.550.000.000 |
+
+Esse erro ficou no próprio Java por quase dez anos. Ninguém notou até haver arrays grandes o bastante.
+
+**2. Nunca termina.** Se você usa `lo = mid`, com dois itens o meio é sempre o primeiro, e nada muda. Ou `lo = mid + 1` ou `hi = mid`: o intervalo precisa diminuir em todo passo.
+
+**3. Misturar as bordas.** Decida se `hi` está incluído, e mantenha até o fim. Aqui **não está**: por isso começa em `sorted.length` e a condição é `<`.
+
+### A da Biblioteca
+
+O `Arrays.binarySearch` tem duas surpresas:
+
+- **Repetidos**: em `{1, 3, 3, 3, 7}`, procurar o 3 devolveu a posição 2, e não a primeira. A documentação não promete qual.
+- **Fora de ordem**: em `{5, 1, 4, 2, 3}`, procurar o 5 devolveu `-6`, "não existe". Sem exceção.
+
+Quando não acha, ele devolve `-(posição) - 1`: o lugar em que entraria.
+
+### Sem Array Nenhum
+
+A ideia serve para qualquer pergunta que vai do **não** ao **sim** uma única vez:
+
+| Pergunta | Não... sim |
+|---|---|
+| Desde que versão o teste falha? | passa, passa, **falha**, falha |
+| Menor número de servidores que aguenta o pico? | não, não, **sim**, sim |
+| Menor velocidade que chega a tempo? | não, **sim**, sim |
+
+Troque `sorted[mid] < target` pela sua pergunta. Cada teste pode levar minutos, e com 1.000 opções você faz 10.
 
 ## Trade-offs
 
-- **Exige que o array já esteja ordenado** — a busca binária em si é O(log n), mas ordenar primeiro (se os dados ainda não estiverem ordenados) custa O(n log n), o que só compensa se a mesma estrutura ordenada for buscada muitas vezes; uma única busca avulsa em dados não ordenados é mais rápida com uma varredura linear simples.
-- **O(log n) comparações, mas cada comparação num dataset enorme pode não ser O(1)** — comparar dois objetos grandes (strings longas, registros grandes) não é grátis; a *quantidade* log n de comparações é o que é garantido, não que toda a busca rode em tempo constante por passo independentemente do que está sendo comparado.
-- **Funciona bem numa array de acesso aleatório; desajeitado numa estrutura encadeada** — pular direto para o ponto médio é O(1) num array, mas O(n) numa `LinkedList`, o que anula completamente a vantagem da busca binária; é exatamente por isso que estruturas de árvore ordenadas (árvores binárias de busca, cobertas separadamente) existem como o equivalente dessa ideia para estruturas encadeadas.
+- **Ordenar custa.** Para uma busca só, ir um por um é mais barato que ordenar antes.
+- **Se você só quer "está lá?"**, um `HashSet` costuma ser mais rápido. A busca binária ganha com intervalos, vizinhos e menos memória.
+- **Inserir em um array ordenado** empurra todos os outros. Se os dados mudam o tempo todo, use um `TreeMap`.
 
 ## Documentation Links
 

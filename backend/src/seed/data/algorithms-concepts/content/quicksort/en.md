@@ -1,122 +1,117 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand quicksort: an in-place, divide-and-conquer sort that picks a *pivot*, partitions the array around it, and recursively sorts the two resulting pieces — average-case O(n log n) with small constants, at the cost of an O(n²) worst case if the pivot is chosen badly.
+A quicksort that always chooses the **first** item as the pivot, with 10 thousand numbers:
+
+| The numbers were | Comparisons |
+|---|---|
+| Shuffled | 164,482 |
+| **Already in order** | **49,995,000** |
+
+The easiest input is the worst. With 200 thousand in order, the program ended with `StackOverflowError`. And a list already in order is the most common one in real life.
+
+Quicksort chooses an item (the **pivot**), puts the smaller ones before and the larger ones after, and repeats on each side. Done well, it is among the fastest that exist.
 
 ## Use Cases
 
-- The default general-purpose sort when average-case speed and low memory overhead (in-place, no auxiliary array) matter more than a worst-case guarantee.
-- A canonical example of divide-and-conquer: understanding quicksort's recursion makes mergesort, binary search, and most tree algorithms easier to reason about.
-- A standard whiteboard/interview exercise — expect to be asked to implement partitioning, explain the worst case, or trace it by hand.
+- Sorting numbers in memory: `Arrays.sort` of `int[]` uses a quicksort with two pivots.
+- Finding the 10 largest without sorting everything: [quickselect](quickselect-and-order-statistics) uses the same division.
+- Interviews: writing the division without errors.
 
 ## Deep Dive
 
-### The algorithm: partition, then recurse
-
-Both books express the same three steps. Pick a pivot from the subarray, partition so everything ≤ pivot ends up to its left and everything ≥ pivot ends up to its right, then recursively sort each side:
+### The Division in Three Parts
 
 ```java
-void quicksort(int[] a, int lo, int hi) {
-    if (hi <= lo) return;
-    int pivotIndex = partition(a, lo, hi);
-    quicksort(a, lo, pivotIndex - 1);
-    quicksort(a, pivotIndex + 1, hi);
-}
-```
-
-The two books differ entirely in how `partition` works — and that difference is worth knowing, since it's a common source of off-by-one bugs when implementing quicksort from memory.
-
-### Cormen's Lomuto partition: one forward scan, pivot at the end
-
-CLRS picks the *last* element as the pivot and walks the subarray once with two indices, `i` tracking the boundary of the "≤ pivot" region:
-
-```java
-int partition(int[] a, int lo, int hi) {
-    int pivot = a[hi];       // CLRS picks the last element
-    int i = lo - 1;          // boundary of the "≤ pivot" region
-    for (int j = lo; j < hi; j++) {
-        if (a[j] <= pivot) {
-            i++;
-            swap(a, i, j);
-        }
+static void quicksort(int[] a, int lo, int hi) {
+    if (lo >= hi) return;
+    int pivot = a[ThreadLocalRandom.current().nextInt(lo, hi + 1)];
+    int less = lo, i = lo, greater = hi;
+    while (i <= greater) {
+        if (a[i] < pivot) swap(a, less++, i++);
+        else if (a[i] > pivot) swap(a, i, greater--);
+        else i++;
     }
-    swap(a, i + 1, hi);      // pivot lands just right of the "≤" region
-    return i + 1;
+    quicksort(a, lo, less - 1);
+    quicksort(a, greater + 1, hi);
+}
+
+static void swap(int[] a, int i, int j) {
+    int t = a[i];
+    a[i] = a[j];
+    a[j] = t;
 }
 ```
 
-### Sedgewick's Hoare-style partition: two pointers scanning inward
-
-Algorithms, 4th Ed. instead picks the *first* element as the pivot and scans from both ends toward the middle, swapping out-of-place pairs as it goes:
-
-```java
-int partition(int[] a, int lo, int hi) {
-    int pivot = a[lo];               // Sedgewick picks the first element
-    int i = lo, j = hi + 1;
-    while (true) {
-        while (a[++i] < pivot) if (i == hi) break;
-        while (a[--j] > pivot) if (j == lo) break;
-        if (i >= j) break;
-        swap(a, i, j);
-    }
-    swap(a, lo, j);                  // pivot lands at the meeting point
-    return j;
-}
-```
-
-Both are correct, in-place, and O(n) per partition call — the difference is scan direction and which end holds the pivot, not asymptotic behavior.
-
-### Watch it happen: the actual partitioning and swaps
-
-Sedgewick's own running example shuffles the letters of "QUICKSORT" and sorts them. This runs the real Hoare-style partitioning shown above, step by step — every pivot pick and every exchange, not just where each letter ends up:
+Watch one division, with the pivot 5:
 
 ```viz
 type: moves
-mark 0 | Pivot for a[0..8] is "Q" — Sedgewick's partition always picks the leftmost element.
-swap 1 6 | "U" (pos 1) is ≥ "Q", "O" (pos 6) is ≤ "Q" — they're on the wrong sides, trade them.
-swap 0 4 | Scans meet at position 4: swap the pivot "Q" into place — left of it is now ≤ "Q", right is ≥ "Q".
-mark 0 | Recurse left, a[0..3]: pivot is "K".
-swap 1 3 | "O" (pos 1) is ≥ "K", "C" (pos 3) is ≤ "K" — trade them.
-swap 0 2 | Scans meet at position 2: swap pivot "K" into place.
-mark 0 | Recurse left again, a[0..1]: pivot is "I".
-swap 0 1 | Only one comparison left — swap pivot "I" into its final slot.
-mark 5 | Recurse right of the first partition, a[5..8]: pivot is "S".
-swap 6 7 | "U" (pos 6) is ≥ "S", "R" (pos 7) is ≤ "S" — trade them.
-swap 5 6 | Scans meet at position 6: swap pivot "S" into place.
-mark 7 | Recurse right, a[7..8]: pivot is "U".
-swap 7 8 | Last comparison — swap pivot "U" into its final slot.
+mark 0 | The pivot is 5. Smaller ones go to the start, larger ones to the end.
+mark 0 | Equal to the pivot: leave it in the middle.
+swap 0 1 | 2 is smaller than 5: it goes to the start.
+swap 2 6 | 8 is larger than 5: it goes to the end. Check the one that came.
+swap 1 2 | 3 is smaller than 5: it goes to the start.
+mark 3 | Equal to the pivot: leave it in the middle.
+swap 2 4 | 1 is smaller than 5: it goes to the start.
+mark 5 | 9 is larger, and is already at the end.
+mark 3 | Every 5 is in its final place. Now repeat on each side.
 ---
-Q
-U
-I
-C
-K
-S
-O
-R
-T
+5
+2
+8
+5
+1
+9
+3
 ```
 
-### Average case vs. worst case
+When an item goes to the end, `i` **does not advance**: the one that came from there has not been examined yet. This is the most common error.
 
-A pivot that splits the subarray roughly in half each time gives the same recurrence as mergesort, `T(n) = 2T(n/2) + O(n)`, which solves to **O(n log n)**. A pivot that's always the smallest or largest element (already-sorted input with a naive first/last-element pivot choice) degrades every partition to a size-1/size-(n−1) split, giving `T(n) = T(n-1) + O(n)`, which solves to **O(n²)** — the worst case both books derive in detail.
+### Why Draw the Pivot
+
+With a good pivot, each side has close to half, and there are about `log n` levels. With the smallest of all, one side is empty and the other has everything: `n` levels, and O(n²).
+
+| Choice | Danger |
+|---|---|
+| First or last | data already in order |
+| Middle | whoever knows the code can create a bad list |
+| **Drawn** | none in practice |
+
+With the draw, no input is bad. Only the luck could be, and with large lists the chance is ridiculous.
+
+### Why Three Parts
+
+100 thousand numbers, but with only three different values (such as an order status):
+
+| Division | |
+|---|---|
+| In two (`<` and the rest) | **1.67 billion** comparisons |
+| In three (`<`, `=`, `>`) | sorted in 0.4 ms |
+
+In two parts, all the items equal to the pivot fall on the same side, and the division almost does not divide. In three, they are ready at once.
+
+### Compared
+
+Random numbers, in Java 25:
+
+| | 100 thousand | 5 million |
+|---|---|---|
+| Quicksort (this one, with insertion for pieces under 20) | 4.6 ms | 314 ms |
+| Mergesort | 6.2 ms | 419 ms |
+| `Arrays.sort` | 3.9 ms | 260 ms |
+
+It beats mergesort, with the same O(n log n), because it does not copy to another array and goes through memory in order.
 
 ## Trade-offs
 
-- **Worst-case O(n²) on adversarial or already-sorted input, unlike mergesort's guaranteed O(n log n)** — the standard mitigation both books cover is randomizing the pivot choice (shuffle the array first, or pick a random element as pivot) so the worst case becomes vanishingly unlikely rather than triggered by common inputs like sorted or reverse-sorted data.
-- **Not stable** — equal elements can be reordered relative to each other during partitioning, unlike mergesort or insertion sort. If preserving the original relative order of equal keys matters (e.g. sorting already-date-sorted transactions by amount), a stable sort is the safer default.
-- **In production Java, you're not calling either textbook implementation** — `Arrays.sort()` on a primitive array (`int[]`, `long[]`, etc.) uses a **dual-pivot quicksort**, not the single-pivot scheme either book teaches, and `Arrays.sort()` on an `Object[]`/generic array uses **TimSort** (a stable merge/insertion-sort hybrid), not quicksort at all — because stability matters for objects with custom `compareTo()`/`Comparator` logic but not for raw primitives:
-
-  ```java
-  int[] nums = {5, 3, 1, 4, 2};
-  Arrays.sort(nums);                 // dual-pivot quicksort, unstable, fine for primitives
-
-  Integer[] boxed = {5, 3, 1, 4, 2};
-  Arrays.sort(boxed);                // TimSort, stable, used because equal-key order can matter for objects
-  ```
+- **Without a second array**, only the stack of the calls.
+- **It is not stable**: two orders with the same date can change order between them. That is why Java uses another algorithm for objects, [mergesort](mergesort).
+- **The worst case exists.** If somebody can choose the data and the pivot is predictable, it is a way of attacking. Real libraries change to heapsort when the depth grows too much.
+- **In your work, call `Arrays.sort`.** Write one to understand the division, which appears in many other problems.
 
 ## Documentation Links
 
