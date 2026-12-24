@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -98,9 +98,9 @@ rt.maxMemory();              // bytes the heap is allowed to grow to (-Xmx)
 
 - **`sun.*` properties are an implementation detail, not an API** — they've appeared, changed shape, and vanished across releases without a deprecation cycle, because they were never a supported contract in the first place. Reading `os.name`/`java.specification.version`/`file.separator` is safe; reading anything under `sun.` in production code is a latent portability bug.
 - **Environment variables and system properties solve different propagation problems.** Reaching for a `-D` flag when the real need is "this subprocess must see this value too" produces code that works from the command line and silently breaks the moment that logic runs inside a subprocess `ProcessBuilder` launches — check which of the two a value actually needs to reach before picking one.
-- **`availableProcessors()`'s container-awareness is a JVM-version-dependent behavior, not something the number itself declares.** Code sizing a pool off this value on an old JDK (pre-10) or without cgroup limits set at all gets the host's raw CPU count instead — the number is only as meaningful as the platform reporting it.
+- **`availableProcessors()` only sees a CPU *limit*, and rounds up.** In Docker, `--cpus=0.5` and `--cpus=1` gave 1, and `--cpus=2.5` gave 3. With only a relative share (`--cpu-shares=512`), it gave all 14 CPUs of the machine. In Kubernetes, a pod with a `request` and no `limit` is in this last case: set the value with `-XX:ActiveProcessorCount`.
 - **`Class.forName` probing tells you a class loaded, nothing more.** A class that loads but is missing a method your code calls next still fails, just later and with a less obvious `NoSuchMethodError` — it's a coarse presence check, not a real capability check, and a real module boundary (`requires`/`uses`/`provides`, see `java-platform-module-system`) is the more precise tool when you control the dependency's packaging.
-- **`totalMemory()`/`freeMemory()` describe the heap's currently allocated region, not the JVM's actual memory ceiling** — `totalMemory()` can be well below `maxMemory()` if the heap hasn't grown yet, so a naive `freeMemory()/maxMemory()` ratio can read as "nearly full" immediately after startup even though the heap has plenty of room left to grow into.
+- **To know the memory in use, calculate `totalMemory() - freeMemory()`.** `freeMemory()` alone only talks about the piece already reserved: in my test there were 11 MB free there, but the heap could still grow from 63 to 247 MB.
 
 ## Documentation Links
 

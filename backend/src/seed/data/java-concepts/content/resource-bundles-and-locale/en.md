@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -248,6 +248,16 @@ new MessageFormat(rb.getString("items"), Locale.GERMANY)
 ```
 
 Numbered placeholders — not string concatenation — are what let a translator reorder the sentence. Everything past this point (`DateTimeFormatter`, `NumberFormat`, `Collator`) follows the same pattern of a `Locale`-taking overload beside the default one; see the `java.time` concept for date/time formatting specifics.
+
+**Two traps of `MessageFormat`: the apostrophe and the number.**
+
+```java
+MessageFormat.format("l'ami {0}", "Ana");    // lami {0}
+MessageFormat.format("l''ami {0}", "Ana");   // l'ami Ana
+new MessageFormat("order {0}", Locale.US).format(new Object[] { 1234567 });   // order 1,234,567
+```
+
+A single apostrophe turns off the replacement from there on, which breaks French, Italian and English texts ("don't"). Double it. And a number gets a thousands separator: for an order code, pass a `String` or use `{0,number,#}`.
 
 ### Bundles in named modules
 

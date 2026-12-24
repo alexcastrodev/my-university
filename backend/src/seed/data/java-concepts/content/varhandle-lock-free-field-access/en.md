@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-21
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -54,7 +54,7 @@ class RequestCounter {
     }
 
     int currentCount() {
-        return count;   // ordinary field read still works
+        return (int) COUNT.getVolatile(this);   // a plain read could return an old value
     }
 }
 ```
@@ -159,7 +159,7 @@ void bumpSequence() {
 }
 ```
 
-Opaque is the mode to reach for when a value only needs to be internally consistent with itself (a monotonically observed counter, a generation stamp) and nothing else depends on ordering against it.
+`bumpSequence` is only right with **one** thread writing. Reading and then writing are two steps: with 4 threads adding 250,000 each, this code reached 712,014 instead of 1,000,000. With several writers, use `getAndAdd`, which gave the right total. Opaque serves to publish a progress counter that others only observe.
 
 ### Atomic compound operations on a plain field
 
@@ -211,13 +211,13 @@ One handle serves every index of every `int[]` — it is not per-array or per-sl
 
 ## Trade-offs
 
-- **`VarHandle` avoids the wrapper object, but it is a lower-level, more verbose API than `AtomicInteger`/`AtomicLong`** — obtaining a handle takes a `Lookup`, a field name, a type, and a checked-exception-throwing call, versus `new AtomicInteger()`. It is the primitive infrastructure code (much of `java.util.concurrent` itself, which the JDK rewrote from `sun.misc.Unsafe` onto `VarHandle`) is built from, not the first tool to reach for in ordinary application code where `AtomicInteger` already reads clearly.
+- **For application code, prefer `AtomicInteger` and `AtomicLong`.** `VarHandle` avoids one object per variable, but needs a `Lookup`, the name of the field in a string and a checked exception. It is a tool for libraries and data structures.
 - **Choosing the wrong access mode is a silent correctness bug, not a compile error.** `get`/`set`, `getOpaque`/`setOpaque`, `getAcquire`/`setRelease`, and `getVolatile`/`setVolatile` all compile identically; picking `get` where `getVolatile` was needed produces code that runs correctly in testing and fails under real concurrent scheduling, exactly like the missing-`volatile` double-checked-locking trap in `java-memory-model-and-happens-before`.
 - **Signature mismatches surface at runtime, not compile time**, because `VarHandle` accessors are signature-polymorphic like `MethodHandle.invoke`:
   ```java
   boolean b = COUNT.compareAndSet(this, "5", 10);
-  // WrongMethodTypeException: expected (RequestCounter,int,int)boolean
-  //   but found (RequestCounter,String,int)boolean
+  // WrongMethodTypeException: cannot convert MethodHandle(VarHandle,RequestCounter,int,int)boolean
+  //   to (VarHandle,RequestCounter,String,int)boolean
   ```
 - **`findVarHandle` obeys the same module-access wall as `MethodHandle` lookups** — resolving a handle for a field in a class whose package is not opened to the caller's module throws `IllegalAccessException` (or `InaccessibleObjectException` via the reflective path), with the same `--add-opens` fix living outside the source rather than in it.
 - **A `VarHandle` is resolved once and reused, not recreated per call** — resolving it inside a hot method instead of caching it as a `static final` field pays lookup cost on every invocation, the same performance pitfall `method-handles-and-runtime-class-generation` documents for `MethodHandle`.

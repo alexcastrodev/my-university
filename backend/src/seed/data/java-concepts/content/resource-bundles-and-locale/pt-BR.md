@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-24
 title: Resource Bundles e Locale
 summary: Como Locale identifica um idioma e uma região, como ResourceBundle expande uma requisição em uma cadeia de arquivos .properties candidatos, e por que o locale padrão da JVM é tentado antes do bundle base, neutro em relação a idioma.
 ---
@@ -250,6 +250,16 @@ new MessageFormat(rb.getString("items"), Locale.GERMANY)
 ```
 
 Placeholders numerados — e não concatenação de strings — são o que permite que um tradutor reordene a frase. Tudo a partir daqui (`DateTimeFormatter`, `NumberFormat`, `Collator`) segue o mesmo padrão de uma sobrecarga que recebe `Locale` ao lado da padrão; veja o conceito de `java.time` para detalhes de formatação de data/hora.
+
+**Duas armadilhas do `MessageFormat`: o apóstrofo e o número.**
+
+```java
+MessageFormat.format("l'ami {0}", "Ana");    // lami {0}
+MessageFormat.format("l''ami {0}", "Ana");   // l'ami Ana
+new MessageFormat("order {0}", Locale.US).format(new Object[] { 1234567 });   // order 1,234,567
+```
+
+Um apóstrofo sozinho desliga a substituição dali em diante, o que quebra textos em francês, italiano e inglês ("don't"), e até "copo d'água". Escreva-o dobrado. E um número ganha separador de milhar: para um código de pedido, passe uma `String` ou use `{0,number,#}`.
 
 ### Bundles em módulos nomeados
 

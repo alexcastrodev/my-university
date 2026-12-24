@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-21
+version: 1.1
+updatedAt: 2026-12-24
 title: "VarHandle: Acesso Lock-Free a Campos Comuns"
 summary: O VarHandle (JEP 193) permite que um programa aplique acesso com força atômica e volatile a um campo comum ou elemento de array, na força de ordenação de memória escolhida, sem envolvê-lo em uma classe como AtomicInteger.
 ---
@@ -56,7 +56,7 @@ class RequestCounter {
     }
 
     int currentCount() {
-        return count;   // ordinary field read still works
+        return (int) COUNT.getVolatile(this);   // uma leitura comum poderia devolver um valor antigo
     }
 }
 ```
@@ -161,7 +161,7 @@ void bumpSequence() {
 }
 ```
 
-Opaque é o modo a usar quando um valor só precisa ser internamente consistente consigo mesmo (um contador observado monotonicamente, um carimbo de geração) e nada mais depende de ordenação em relação a ele.
+`bumpSequence` só está certo com **uma** thread escrevendo. Ler e depois escrever são dois passos: com 4 threads somando 250.000 cada, este código chegou a 712.014 em vez de 1.000.000. Com vários escritores, use `getAndAdd`, que deu o total certo. O opaque serve para publicar um contador de progresso que os outros só observam.
 
 ### Operações compostas atômicas em um campo comum
 
@@ -213,13 +213,13 @@ Um único handle serve todo índice de todo `int[]` — ele não é por array ne
 
 ## Trade-offs
 
-- **`VarHandle` evita o objeto wrapper, mas é uma API de nível mais baixo e mais verbosa que `AtomicInteger`/`AtomicLong`** — obter um handle exige um `Lookup`, um nome de campo, um tipo, e uma chamada que lança exceção checada, contra `new AtomicInteger()`. É a infraestrutura primitiva com a qual código de baixo nível (boa parte do próprio `java.util.concurrent`, que o JDK reescreveu de `sun.misc.Unsafe` para `VarHandle`) é construída, não a primeira ferramenta a buscar em código de aplicação comum, onde `AtomicInteger` já fica claro.
+- **Para código de aplicação, prefira `AtomicInteger` e `AtomicLong`.** O `VarHandle` evita um objeto por variável, mas exige um `Lookup`, o nome do campo em uma string e uma exceção verificada. É uma ferramenta para bibliotecas e estruturas de dados.
 - **Escolher o modo de acesso errado é um bug de corretude silencioso, não um erro de compilação.** `get`/`set`, `getOpaque`/`setOpaque`, `getAcquire`/`setRelease` e `getVolatile`/`setVolatile` compilam de forma idêntica; escolher `get` onde `getVolatile` era necessário produz código que roda corretamente em teste e falha sob agendamento concorrente real, exatamente como a armadilha do double-checked locking sem `volatile` em `java-memory-model-and-happens-before`.
 - **Incompatibilidades de assinatura aparecem em runtime, não em tempo de compilação**, porque os acessores de `VarHandle` são polimórficos por assinatura, como `MethodHandle.invoke`:
   ```java
   boolean b = COUNT.compareAndSet(this, "5", 10);
-  // WrongMethodTypeException: expected (RequestCounter,int,int)boolean
-  //   but found (RequestCounter,String,int)boolean
+  // WrongMethodTypeException: cannot convert MethodHandle(VarHandle,RequestCounter,int,int)boolean
+  //   to (VarHandle,RequestCounter,String,int)boolean
   ```
 - **`findVarHandle` obedece à mesma barreira de acesso de módulo que os lookups de `MethodHandle`** — resolver um handle para um campo em uma classe cujo pacote não está aberto ao módulo do chamador lança `IllegalAccessException` (ou `InaccessibleObjectException` pelo caminho reflexivo), com a mesma correção via `--add-opens` vivendo fora do código-fonte em vez de dentro dele.
 - **Um `VarHandle` é resolvido uma vez e reutilizado, não recriado a cada chamada** — resolvê-lo dentro de um método quente em vez de fazer cache dele como um campo `static final` paga o custo do lookup em toda invocação, a mesma armadilha de performance que `method-handles-and-runtime-class-generation` documenta para `MethodHandle`.

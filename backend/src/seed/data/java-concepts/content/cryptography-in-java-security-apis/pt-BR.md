@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-21
+version: 1.1
+updatedAt: 2026-12-24
 title: "Criptografia em Java: MessageDigest, Cipher e KeyStore"
 summary: "Cobre a arquitetura de providers JCA/JCE e o uso correto de MessageDigest, SecureRandom, Cipher, Signature e KeyStore, incluindo por que hashing simples e Random são substitutos inseguros para hashing de senhas e geração de tokens seguros."
 ---
@@ -97,7 +97,7 @@ import java.util.HexFormat;
 MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
 byte[] digest = sha256.digest("hello world".getBytes(StandardCharsets.UTF_8));
 System.out.println(HexFormat.of().formatHex(digest));
-// b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde
+// b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9
 ```
 
 `SHA3-256` está disponível da mesma forma
@@ -123,14 +123,17 @@ byte[] b = sha256.digest("Password123!".getBytes(StandardCharsets.UTF_8));
 System.out.println(java.util.Arrays.equals(a, b)); // true — no salt, nothing slows this down
 ```
 
-O armazenamento correto de senha precisa de um algoritmo salgado,
-deliberadamente *lento*, memory-hard e adaptativo (as famílias conhecidas
-são bcrypt, scrypt e Argon2, e o JDK também fornece PBKDF2 via
-`javax.crypto.SecretKeyFactory` como uma opção nativa da JCA com contagem de
-iterações ajustável). `java.security.MessageDigest` sozinho não fornece nada
-disso — nenhum salting embutido, nenhum fator de trabalho configurável —
-então recorrer a `SHA-256` num campo de senha é um mau uso comum e sério de
-uma API que, de resto, está correta.
+Guardar senhas exige um algoritmo **lento de propósito** e com um salt aleatório: Argon2, bcrypt, scrypt ou PBKDF2. O JDK só traz o último:
+
+```java
+byte[] salt = new byte[16];
+new SecureRandom().nextBytes(salt);                 // um novo para cada senha
+var spec = new PBEKeySpec(password, salt, 600_000, 256);
+byte[] hash = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        .generateSecret(spec).getEncoded();
+```
+
+Cada cálculo levou cerca de 0,1 s na minha máquina, e a ideia é essa: para o usuário não é nada, para quem testa bilhões de senhas é muito. Guarde o salt e o número de iterações junto com o hash, e compare com `MessageDigest.isEqual`, que demora o mesmo quando os valores batem ou não. Em uma aplicação Spring, use o `PasswordEncoder` pronto (veja `spring-security-password-encoding`).
 
 ### `SecureRandom` vs `java.util.Random`
 
@@ -261,10 +264,7 @@ Signature ecSigner = Signature.getInstance("SHA256withECDSA");
 ecSigner.initSign(ecKeyPair.getPrivate());
 ```
 
-Se até um único byte dos dados assinados mudar entre a assinatura e a
-verificação, `verify()` retorna `false` em vez de lançar exceção — quem
-chama precisa checar o booleano, não assumir que a ausência de exceção
-significa que a assinatura se manteve válida.
+Se os dados mudam, `verify()` retorna `false`: confira o resultado. Se a própria **assinatura** está estragada, ele pode lançar exceção: uma assinatura RSA encurtada e uma ECDSA aleatória deram `SignatureException`. Trate os dois casos como assinatura inválida.
 
 ### `KeyStore`: armazenando chaves e certificados
 
@@ -333,12 +333,8 @@ por baixo.
   `java.util.Random`**, porque extrai de uma fonte de entropia genuína em
   vez de uma recorrência aritmética barata — esse custo é o preço da
   imprevisibilidade e é inegociável para tokens, chaves e nonces.
-- **GCM exige disciplina estrita de IV que ECB e CBC não exigem** — reusar o
-  mesmo par chave/IV para duas criptografias GCM diferentes quebra
-  catastroficamente suas garantias de confidencialidade, então quem chama
-  precisa gerar um IV aleatório novo (tipicamente via `SecureRandom`) toda
-  vez, nunca um valor fixo ou reutilizado por contador de forma descuidada
-  entre chamadas.
+- **Nunca repita um IV com a mesma chave no GCM.** Duas mensagens com o mesmo par revelam informação sobre as duas, e permitem que alguém forje outras. Gere 12 bytes aleatórios para cada mensagem e mande-os junto com o texto cifrado: o IV não é segredo. (O CBC também precisa de um IV novo e imprevisível a cada vez.)
+- **`Cipher.getInstance("AES")` quer dizer ECB.** Sem o modo, o JDK escolheu `AES/ECB/PKCS5Padding`: o resultado foi idêntico. Escreva sempre as três partes, como em `AES/GCM/NoPadding`.
 - **Chaves RSA maiores e operações de keystore PKCS12 têm custo real de
   CPU**, então geração de chave e assinatura geralmente são feitas uma vez e
   cacheadas/persistidas em vez de repetidas por requisição — gerar um

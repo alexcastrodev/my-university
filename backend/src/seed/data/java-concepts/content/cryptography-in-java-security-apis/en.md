@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-21
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -55,7 +55,7 @@ import java.util.HexFormat;
 MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
 byte[] digest = sha256.digest("hello world".getBytes(StandardCharsets.UTF_8));
 System.out.println(HexFormat.of().formatHex(digest));
-// b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde
+// b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9
 ```
 
 `SHA3-256` is available the same way (`MessageDigest.getInstance("SHA3-256")`) as a structurally different, standardized alternative to the SHA-2 family. `digest()` also has an incremental form via repeated `update(byte[])` calls for streaming large inputs without holding the whole message in memory.
@@ -69,7 +69,17 @@ byte[] b = sha256.digest("Password123!".getBytes(StandardCharsets.UTF_8));
 System.out.println(java.util.Arrays.equals(a, b)); // true — no salt, nothing slows this down
 ```
 
-Correct password storage needs a salted, deliberately *slow* and memory-hard, adaptive algorithm (the well-known families are bcrypt, scrypt, and Argon2, and the JDK also ships PBKDF2 via `javax.crypto.SecretKeyFactory` as a JCA-native, iteration-tunable option). `java.security.MessageDigest` alone provides none of this — no built-in salting, no configurable work factor — so reaching for `SHA-256` on a password field is a common and serious misuse of an otherwise correct API.
+Storing passwords needs an algorithm that is **slow on purpose** and uses a random salt: Argon2, bcrypt, scrypt or PBKDF2. The JDK only brings the last one:
+
+```java
+byte[] salt = new byte[16];
+new SecureRandom().nextBytes(salt);                 // a new one for each password
+var spec = new PBEKeySpec(password, salt, 600_000, 256);
+byte[] hash = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        .generateSecret(spec).getEncoded();
+```
+
+Each calculation took about 0.1 s on my machine, and that is the point: for the user it is nothing, for somebody testing billions of passwords it is a lot. Keep the salt and the number of iterations together with the hash, and compare with `MessageDigest.isEqual`, which takes the same time whether the values match or not. In a Spring application, use the ready-made `PasswordEncoder` (see `spring-security-password-encoding`).
 
 ### `SecureRandom` vs `java.util.Random`
 
@@ -163,7 +173,7 @@ Signature ecSigner = Signature.getInstance("SHA256withECDSA");
 ecSigner.initSign(ecKeyPair.getPrivate());
 ```
 
-If even a single byte of the signed data changes between signing and verification, `verify()` returns `false` rather than throwing — callers must check the boolean, not assume a lack of exception means the signature held.
+If the data changes, `verify()` returns `false`: check the result. If the **signature** itself is damaged, it may throw: a shortened RSA signature and a random ECDSA one gave `SignatureException`. Treat both cases as an invalid signature.
 
 ### `KeyStore`: storing keys and certificates
 
@@ -206,7 +216,8 @@ Framework-level credential and secrets management (for example, Spring Security'
 - **The provider architecture is flexible but makes algorithm availability an environment fact, not a language guarantee** — `getInstance("SHA3-256")` works wherever a provider registers it (the JDK's default providers do), but code that assumes a specific algorithm is always present should still catch `NoSuchAlgorithmException` rather than treat it as unreachable.
 - **`MessageDigest` is correct for integrity/content-addressing and wrong for password storage**, and the JDK does not ship a batteries-included adaptive password-hashing algorithm (bcrypt/scrypt/Argon2) — `SecretKeyFactory` with PBKDF2 is the JCA-native option with a tunable iteration count, but reaching for a plain `MessageDigest.getInstance("SHA-256")` on a password field silently drops salting and adaptive cost entirely.
 - **`SecureRandom` is slower and more resource-intensive than `java.util.Random`**, because it draws from a genuine entropy source instead of a cheap arithmetic recurrence — that cost is the price of unpredictability and is non-negotiable for tokens, keys, and nonces.
-- **GCM requires strict IV discipline that ECB and CBC do not** — reusing the same key/IV pair for two different GCM encryptions catastrophically breaks its confidentiality guarantees, so callers must generate a fresh random IV (typically via `SecureRandom`) every single time, never a fixed or counter-reused value shared carelessly across calls.
+- **Never repeat an IV with the same key in GCM.** Two messages with the same pair reveal information about both, and allow somebody to forge others. Generate 12 random bytes for each message and send them together with the ciphertext: the IV is not a secret. (CBC also needs a new, unpredictable IV each time.)
+- **`Cipher.getInstance("AES")` means ECB.** Without the mode, the JDK picked `AES/ECB/PKCS5Padding`: the result was identical. Always write the three parts, as in `AES/GCM/NoPadding`.
 - **Larger RSA keys and PKCS12 keystore operations carry real CPU cost**, so key generation and signing are usually done once and cached/persisted rather than repeated per request — generating a 2048-bit `KeyPair` inside a hot request path is a common, avoidable performance mistake.
 - **`KeyStore` password handling means the password itself must live somewhere** (environment variable, secrets manager, HSM) — a `KeyStore` file only protects the keys inside it as well as its password is protected, so hardcoding that password next to the `.p12` file defeats the point of using a keystore at all.
 
