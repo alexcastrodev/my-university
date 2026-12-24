@@ -73,8 +73,8 @@ describe('GET /database-concepts/:slug', () => {
     const body = await json<any>(res);
     expect(body.slug).toBe('postgresql-rpo-rto-planning');
     expect(body.category).toBe('PostgreSQL');
-    expect(body.version).toBe('1.0');
-    expect(body.updatedAt).toBe('2026-07-27');
+    expect(body.version).toBe('1.1');
+    expect(body.updatedAt).toBe('2026-12-24');
   });
 
   it('splits the markdown body into the fixed concept sections', async () => {

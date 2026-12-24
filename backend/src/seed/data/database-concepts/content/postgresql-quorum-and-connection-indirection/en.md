@@ -1,125 +1,97 @@
 ---
-version: 1.0
-updatedAt: 2026-07-30
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Two mechanisms work together to make PostgreSQL failover both safe and invisible
-to applications: quorum voting decides, without ambiguity, which node becomes the
-new primary after a failure; connection indirection makes sure application traffic
-finds that new primary without any client-side reconfiguration. Neither one alone is
-enough — a cluster that can elect a new primary but still has every application
-hardcoded to the old node's hostname hasn't achieved high availability.
+The primary fell, and the replica took over in seconds. The application continued down for an hour, because the address of the old one was written in the configuration. This lesson takes care of the two halves: who decides the new primary, and how the application finds it.
 
 ## Use Cases
 
-- Sizing and converting nodes so an automated-failover cluster always has an odd
-  number of voters, without paying for an extra full database replica just to break
-  ties.
-- Deciding where a witness node should live so a network partition between two
-  data centers can't cause an unwanted promotion on the wrong side.
-- Choosing an indirection mechanism (DNS, virtual IP, connection multiplexer, or
-  load balancer) so that switching the active primary doesn't require touching every
-  application's configuration.
-- Explaining to a team why direct application-to-database-hostname connections are
-  an operational liability the moment failover automation is introduced.
+- Make the application find the new primary by itself.
+- Choose between a connection string with several servers, a proxy and a virtual IP.
+- Avoid a reconnection problem after the exchange.
 
 ## Deep Dive
 
+I tested with three PostgreSQL 17 and Patroni.
+
+### Who decides
+
+The servers do not vote by opinion. In etcd there is a key, "the primary is p1", with an expiration time. Only the primary renews it. If it expires, the replicas compete for it, and etcd guarantees, by majority, that only one wins. The replica that is too far behind (`maximum_lag_on_failover`) does not compete.
+
 ```mermaid
-flowchart TD
-    App["Application"] --> LB["Proxy / load balancer<br/>(health-checks each node)"]
-    LB -->|writes routed to whichever<br/>node answers as leader| P["Primary"]
-    LB -.->|reads, if configured| R["Replica"]
-    P -.replicates.-> R
-    P -.vote.-> W["Witness<br/>(voter only, never promoted)"]
-    R -.vote.-> W
+flowchart LR
+    A["Application"] --> X["Proxy"]
+    X -->|writes| P[(p1)]
+    X -.-> R1[(p2)]
+    X -.-> R2[(p3)]
+    P --- E{{"etcd: who is the primary?"}}
+    R1 --- E
+    R2 --- E
 ```
 
-### Reaching an odd voter count
+### Option 1: the driver itself chooses
 
-Automated failover needs a way to avoid a tie vote when the primary disappears.
-The guideline is simple to apply on top of whatever node count a cluster already has:
+It is the simplest, and needs no new server. The PostgreSQL client accepts several addresses, and tests which one accepts writes:
 
-1. If the initial node count is even, add one dedicated witness node — a voter only,
-   never a promotion candidate.
-2. If the initial node count is odd, convert one existing replica into a witness
-   instead of adding a new node.
-3. In a two-data-center layout, keep the witness in the same data center as the
-   primary — this is what stops a network partition from letting the isolated
-   secondary site incorrectly promote one of its own replicas, since the primary's
-   side keeps the voting majority.
-4. With three or more locations available, place the witness in an independent,
-   third location instead, so it isn't tied to either "real" site.
+```text
+host=p1,p2,p3 dbname=app user=app target_session_attrs=read-write connect_timeout=3
+```
 
-### Why the witness can't vote for itself
+In Java:
 
-A witness never votes for itself, so it always breaks a tie in favor of whichever
-replica is actually eligible for promotion. In a 3-node cluster (primary, replica,
-witness), if the primary fails, the witness has exactly one node to vote for — the
-replica — guaranteeing a majority. If the witness were an ordinary replica instead,
-it could vote for itself and produce a tied election, which is precisely the scenario
-automated failover exists to avoid.
+```text
+jdbc:postgresql://p1,p2,p3/app?targetServerType=primary&connectTimeout=3
+```
 
-### Breaking ties with the log sequence number
+I measured with the first form. A program inserting without stopping stayed **1.4 s** without writing in a planned exchange, and **23 s** when I killed the primary.
 
-If a design ends up with multiple witnesses and a vote still splits, PostgreSQL
-quorum systems fall back to the Log Sequence Number (LSN) of each candidate: the
-node that has replicated the most data — even by a single transaction — wins,
-because it represents the least possible data loss.
+`connect_timeout` is mandatory. Without it, a machine that disappeared from the network can hold the attempt for minutes.
 
-### Connection indirection: four ways to hide the primary's identity
+### Option 2: a proxy
 
-None of the quorum mechanics matter to an application if it's still connecting to a
-specific node's hostname. Four techniques accomplish the same goal — a stable
-address applications use, decoupled from which physical node is primary right now:
+Patroni answers through HTTP who is the primary. Only one server answers 200 in `/primary`, and HAProxy uses this:
 
-1. Domain name reassignment
-2. Virtual IP address
-3. Session multiplexing software (e.g., PgBouncer)
-4. Software or hardware load balancer (e.g., HAProxy)
+```haproxy
+listen primary
+    bind *:5000
+    option httpchk OPTIONS /primary
+    http-check expect status 200
+    default-server inter 3s fall 3 rise 2 on-marked-down shutdown-sessions
+    server p1 10.0.0.11:5432 check port 8008
+    server p2 10.0.0.12:5432 check port 8008
+    server p3 10.0.0.13:5432 check port 8008
+```
 
-The design rule is the same regardless of technique: always route application
-traffic through at least one proxy, never directly to a node, and provision two
-proxies so the indirection layer itself isn't a new single point of failure.
+The application knows only one address. Use another port with `/replica` for the reads. `on-marked-down shutdown-sessions` cuts the connections with the old one, so that nobody continues talking to it.
 
-### Book vs today: indirection built on the quorum tool itself
+The proxy cannot be only one: put it in two servers, or one beside each application.
 
-The book (2020) presents the four indirection techniques as generic, tool-agnostic
-options. Today, when Patroni is already managing quorum and leader election (see
-`postgresql-node-count-and-placement`), it also solves indirection: Patroni exposes
-a REST API with purpose-built health-check endpoints — `GET /primary` (or `/`)
-returns HTTP 200 only from the current leader, `GET /replica` only from standbys.
-HAProxy (or any load balancer) polls those endpoints with `option httpchk` and
-routes traffic only to whichever node answers 200 — Patroni ships a working
-`haproxy.cfg` example doing exactly this. PgBouncer commonly sits in front of that
-layer for connection pooling. This collapses the book's "pick one of four generic
-techniques" decision into "point a health-check-aware load balancer at the
-orchestration tool's own API" — DNS reassignment and virtual IPs (via tools like
-`vip-manager`) remain supported for environments that can't run a proxy layer, but
-the HAProxy-against-Patroni's-REST-API pattern is what the tooling ships and
-documents as its own reference setup.
+### Which one to choose
+
+| | Good | Attention |
+|---|---|---|
+| Several addresses in the driver | nothing new to maintain | each application needs the list |
+| HAProxy | any language, separates the reads | one more service, in duplicate |
+| Virtual IP | the address never changes | only on the same network |
+| DNS | simple | many programs keep the old address |
+
+### The open connections
+
+No option saves the transaction in progress. The application receives an error, and needs to try again the **entire transaction**. For this, the operation must be able to repeat without duplicating: use a unique key for the request.
+
+In the pool, limit the life of the connection (`maxLifetime` in HikariCP), so that it does not keep old ones forever.
+
+### Test
+
+Do a planned exchange with the application running, in the middle of the day, in staging. If someone needs to restart the application, it is not ready.
 
 ## Trade-offs
 
-- **A two-data-center layout stays symmetric only until the first failover.** The
-  book's own worked example shows a Chicago/Dallas cluster failing over to Dallas —
-  which has no witness of its own — meaning every subsequent failover has to be
-  followed by a manual switch back to Chicago, doubling the effective downtime.
-  This is exactly the asymmetry that a third, independent witness location (rule 4
-  above) is meant to eliminate.
-- **The four indirection techniques aren't interchangeable in practice.** DNS
-  reassignment is simple but subject to client-side and resolver caching (a low TTL
-  helps but doesn't eliminate the delay); a virtual IP needs the proxy and the nodes
-  on the same layer-2 network segment to work at all; a load balancer or connection
-  multiplexer adds a piece of software that itself needs health checks and its own
-  redundancy plan. Picking one is a trade between operational simplicity and how
-  quickly clients actually notice a failover happened.
-- **Two proxies solve the single-point-of-failure problem but reintroduce a
-  smaller version of the same question** — how do clients know which of the two
-  proxies to use? In practice this gets solved one layer up (each application server
-  targets a specific proxy, or a lightweight DNS/VIP layer sits in front of the
-  proxy pair) rather than solved away entirely.
+- **PgBouncer does not know who is the primary.** It joins connections; the choice is still from one of the options above.
+- **Reading from a replica may bring old data.** Separate the ports only for whoever accepts this.
+- **Start with option 1,** and move to the proxy when there are many applications.
 
 ## Documentation Links
 

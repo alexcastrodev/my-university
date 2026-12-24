@@ -1,55 +1,92 @@
 ---
-version: 1.0
-updatedAt: 2026-07-30
+version: 1.1
+updatedAt: 2026-12-24
 title: "Prevenção de Split-Brain no PostgreSQL: Fencing, STONITH e SMITH"
-summary: Como o fencing garante que um primário rebaixado ou isolado do PostgreSQL genuinamente não consiga mais aceitar escritas (STONITH, desligamento remoto de energia, e SMITH, autodesligamento sob isolamento), e como o watchdog embutido do Patroni agora automatiza a metade SMITH via um dispositivo softdog/watchdog de hardware do Linux em vez de uma checagem de isolamento feita à mão.
+summary: Dois principais aceitando escritas ao mesmo tempo: a situação provocada sem e com proteção, segundo a segundo.
 ---
 ## Objective
 
-Split brain acontece quando mais de um primário do PostgreSQL está ativo ao mesmo tempo; uma vez que uma aplicação escreve nos dois, reconciliar os dados costuma ser impossível, o que desqualifica por completo um cluster com corrupção por split-brain de se chamar de altamente disponível. Fencing é a prática de garantir à força que um nó rebaixado ou isolado genuinamente não consegue mais aceitar escritas, em vez de meramente torcer para que ele respeite seu novo papel.
+Dois servidores aceitando escritas ao mesmo tempo é o que se chama de split brain. Cada um recebe uma parte dos pedidos, e não há um jeito automático de juntá-los depois. Esta lição provoca a situação duas vezes, sem e com proteção, e mostra os tempos medidos.
 
 ## Use Cases
 
-- Projetar failover automatizado para que promover um novo primário venha com uma garantia rígida de que o antigo está inacessível, não só a suposição de que ele vai se rebaixar graciosamente.
-- Lidar com uma partição de rede em que o antigo primário ainda está tecnicamente rodando e acessível para clientes do seu lado da partição, mesmo que o resto do cluster já tenha promovido um substituto.
-- Provisionar nós novos a partir de uma imagem base ou template sem deixar acidentalmente habilitada a auto-inicialização do próprio gerenciador de serviço do PostgreSQL, o que deixaria um antigo primário reiniciado silenciosamente se reincorporar como um segundo escritor.
+- Entender por que promover uma réplica à mão é perigoso.
+- Verificar se o seu cluster isola o principal antigo.
+- Saber o que fazer se já aconteceu.
 
 ## Deep Dive
 
-### Fencing: garantindo isolamento, não presumindo-o
+Testei com PostgreSQL 17.
 
-Fencing significa assegurar física ou forçadamente que um nó não pode mais agir como primário, em oposição a confiar que um nó falho ou rebaixado vai cooperar. O livro enquadra isso com duas técnicas nomeadas:
+### Sem proteção
+
+Promovi a réplica com `pg_promote()`, com o principal ainda ligado. Levou 100 ms, e **os dois aceitaram escritas**. A linha que escrevi no antigo nunca chegou ao novo. Nenhum erro, de nenhum lado.
+
+O mesmo acontece quando o servidor antigo volta sozinho depois de uma falha: ele não sabe que foi substituído.
+
+### Com o Patroni
+
+Cortei a rede do principal e tentei escrever nele por dentro, em intervalos regulares:
+
+| Tempo depois do corte | p1 isolado | O outro lado |
+|---|---|---|
+| 5 s | aceita escritas | ainda espera |
+| 15 s | aceita escritas | ainda espera |
+| 25 s | **não aceita mais** | ainda espera |
+| 35 s | não aceita | **o p2 é o principal** |
+
+Em nenhuma das verificações os dois aceitaram ao mesmo tempo. A ordem é o que protege: primeiro o antigo para, e só depois o novo começa.
 
 ```mermaid
-flowchart TD
-    F["Failover or network partition detected"] --> S{"Who detects it?"}
-    S -->|Standby sees primary as unreachable| ST["STONITH:<br/>standby cuts power to old primary<br/>via PDU / hypervisor API"]
-    S -->|Primary loses contact with<br/>standby + witness| SM["SMITH:<br/>primary's own watchdog<br/>powers it off"]
-    ST --> R["Old primary provably cannot accept writes"]
-    SM --> R
+sequenceDiagram
+    participant P1 as p1 (principal)
+    participant E as etcd
+    participant P2 as p2
+
+    P1-xE: rede cortada
+    P1->>P1: tenta renovar a chave
+    P1->>P1: não consegue: para de aceitar escritas
+    E->>E: a chave vence (30 s)
+    P2->>E: pega a chave e é promovido
 ```
 
-### STONITH — Shoot The Other Node In The Head
+Quando a rede voltou, o p1 voltou como réplica, sozinho.
 
-Quando um standby se promove, ele usa hardware remoto de gerenciamento de energia (uma Power Distribution Unit para servidores físicos, ou a API de energia remota de um hypervisor para VMs) para forçadamente cortar a energia do antigo primário. Isso remove qualquer ambiguidade: um nó sem energia não consegue aceitar escritas, ponto final, independentemente de em que estado seu processo PostgreSQL achava que estava.
+Repare nos 15 segundos em que o p1 ainda aceitou escritas. Elas foram confirmadas e podem não ter chegado a nenhuma réplica. Para não perdê-las, ligue o `synchronous_mode`: o principal só confirma com uma cópia em outro servidor.
 
-### SMITH — Shoot Myself In The Head
+### E se o próprio Patroni travar?
 
-O STONITH presume que o standby consegue alcançar o PDU que controla o primário; não verdade durante uma partição de rede entre data centers. O SMITH é o inverso: o próprio primário monitora se ainda consegue alcançar o standby e o witness, e se ambos ficam inacessíveis por tempo suficiente, ele assume que foi isolado e se desliga proativamente, em vez de continuar aceitando escritas que o resto do cluster nunca vai ver.
+Se o processo para, ninguém desliga o PostgreSQL. Para isso existe o **watchdog**: um dispositivo do Linux que reinicia a máquina se não for avisado com regularidade.
 
-### Desativando a inicialização automática do PostgreSQL
+```yaml
+watchdog:
+  mode: required
+  device: /dev/watchdog
+  safety_margin: 5
+```
 
-Toda estratégia de fencing é minada da mesma forma: um servidor reinicia (manutenção planejada, um evento de energia) e o próprio sistema de init ou gerenciador de serviço do PostgreSQL o inicia de volta automaticamente, sem saber que o software de orquestração de HA em outro lugar já promoveu um primário diferente. A recomendação básica do livro se aplica independentemente de qual estratégia de fencing é usada: qualquer nó gerenciado por software de orquestração de HA deveria ter o próprio mecanismo de auto-inicialização do PostgreSQL desativado, para que iniciar e parar o banco de dados seja inteiramente responsabilidade do software de orquestração.
+Com `required`, um servidor sem watchdog não pode ser principal. É o equivalente ao "corte a energia do outro" (STONITH) de clusters mais antigos.
 
-### Livro vs. hoje: o SMITH virou um watchdog embutido, não uma checagem feita à mão
+### Regras sem uma ferramenta
 
-O livro apresenta STONITH e SMITH como padrões de design para implementar você mesmo, creditando Pacemaker, repmgr e Patroni só de passagem como software que implementa "algo parecido com isso". Hoje, o Patroni vem com autofencing estilo SMITH como um recurso embutido: antes de promover um nó a primário, o Patroni arma um dispositivo watchdog do Linux (o módulo de kernel `softdog`, ou hardware watchdog de verdade) cronometrado para expirar pouco antes de seu lease de liderança no Distributed Configuration Store expirar. Se o nó não conseguir renovar esse lease (a mesma condição de "perdeu contato com o resto do cluster" que o livro descreve), o watchdog força um reset de sistema rígido, sem PDU, API de hypervisor, ou script customizado de detecção de isolamento necessário. Isso é só autofencing, a metade SMITH do par do livro, não fencing remoto de outro nó; e a diretriz de "desative a auto-inicialização do próprio PostgreSQL" não afrouxou nada: a própria documentação do Patroni a declara como um requisito rígido, não uma recomendação, porque um `postgresql.service` reiniciado pelo systemd durante uma promoção do Patroni em outro lugar é exatamente a falha contra a qual o livro alerta. O STONITH manual, baseado em PDU, não desapareceu (stacks gerenciadas pelo Pacemaker ainda o documentam e suportam), mas para deployments Patroni-first, o watchdog de software é o que vem por padrão e é recomendado.
+Se você promove à mão:
+
+1. **Desligue o antigo primeiro,** e confirme. Se não consegue alcançá-lo, corte a rede ou o disco pelo painel do provedor.
+2. Desabilite o início automático: `systemctl disable postgresql`.
+3. Só então promova.
+4. Traga o antigo de volta só como réplica, com `pg_rewind`.
+
+Com o Patroni, desabilite também o serviço do PostgreSQL no sistema: só o Patroni pode iniciá-lo.
+
+### Se já aconteceu
+
+Pare as escritas nos **dois**. Copie os dois antes de qualquer coisa. Escolha um como o certo e procure as linhas diferentes no outro, pela data de criação e pelos ids. Elas precisam ser reinseridas à mão, com alguém do negócio. O `pg_rewind` **apaga** essas linhas: não o rode antes de copiar.
 
 ## Trade-offs
 
-- **O STONITH exige infraestrutura que nem todo ambiente tem.** Servidores bare-metal com acesso a PDU ou VMs com uma API de energia em nível de hypervisor conseguem suportá-lo diretamente; uma instância de nuvem sem uma integração equivalente de energia remota não consegue fazer fencing desse jeito de jeito nenhum, e a estratégia de fencing precisa ser construída sobre outra coisa (a própria API de parada de instância de um provedor de nuvem, ou um mecanismo em nível de software em vez de hardware).
-- **O SMITH troca falsos positivos por tamanho da janela de split-brain.** Um timeout curto de detecção de isolamento se autofenceia rapidamente, mas arrisca um primário saudável se desligando por causa de um soluço de rede breve e inofensivo; um timeout longo evita esse falso positivo mas deixa uma janela maior em que um primário de fato isolado continua aceitando escritas que mais ninguém no cluster vai ver.
-- **"Desativar auto-inicialização" é uma diretriz de uma linha fácil de violar por acidente**: um nó reprovisionado a partir de uma imagem base ou template de gerenciamento de configuração que habilita o serviço PostgreSQL por padrão reintroduz silenciosamente exatamente o modo de falha que a diretriz existe para prevenir, e nada em um reboot normal expõe esse erro até que o próximo failover de fato aconteça.
+- **A proteção custa tempo.** Reduzir o `ttl` acelera a troca, mas uma rede lenta pode causar trocas sem necessidade.
+- **Preferir parar é uma escolha.** Para dinheiro e estoque, é a certa.
+- **Teste cortando a rede,** e não só desligando o servidor. São falhas diferentes.
 
 ## Documentation Links
 

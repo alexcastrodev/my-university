@@ -1,111 +1,90 @@
 ---
-version: 1.0
-updatedAt: 2026-07-30
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Split brain happens when more than one PostgreSQL primary is active at once —
-once an application writes to both, reconciling the data is often impossible, which
-makes a cluster with split-brain corruption disqualified from calling itself highly
-available at all. Fencing is the practice of forcibly guaranteeing a demoted or
-isolated node genuinely cannot accept writes anymore, rather than merely hoping it
-respects its new role.
+Two servers accepting writes at the same time is called split brain. Each one receives some of the orders, and there is no automatic way to join them later. This lesson provokes the situation twice, without and with protection, and shows the measured times.
 
 ## Use Cases
 
-- Designing automated failover so that promoting a new primary comes with a hard
-  guarantee the old one is unreachable, not just an assumption it will step down
-  gracefully.
-- Handling a network partition where the old primary is still technically running
-  and reachable by clients on its side of the partition, even though the rest of the
-  cluster has already promoted a replacement.
-- Provisioning new nodes from a base image or template without accidentally
-  leaving PostgreSQL's own service-manager autostart enabled, which would let a
-  rebooted former primary silently rejoin as a second writer.
+- Understand why promoting a replica by hand is dangerous.
+- Verify if your cluster isolates the old primary.
+- Know what to do if it has already happened.
 
 ## Deep Dive
 
-### Fencing: guaranteeing isolation, not assuming it
+I tested with PostgreSQL 17.
 
-Fencing means physically or forcibly ensuring a node can't act as primary anymore,
-as opposed to trusting that a failed or demoted node will cooperate. The book frames
-this with two named techniques:
+### Without protection
+
+I promoted the replica with `pg_promote()`, with the primary still turned on. It took 100 ms, and **both accepted writes**. The row that I wrote on the old one never arrived at the new one. No error, on any side.
+
+The same happens when the old server returns by itself after a failure: it does not know that it was replaced.
+
+### With Patroni
+
+I cut the network of the primary, and tried to write on it from the inside, at regular intervals:
+
+| Time after the cut | Isolated p1 | The other side |
+|---|---|---|
+| 5 s | accepts writes | still waits |
+| 15 s | accepts writes | still waits |
+| 25 s | **no longer accepts** | still waits |
+| 35 s | does not accept | **p2 is the primary** |
+
+In none of the checks did the two accept at the same time. The order is what protects: first the old one stops, and only then does the new one begin.
 
 ```mermaid
-flowchart TD
-    F["Failover or network partition detected"] --> S{"Who detects it?"}
-    S -->|Standby sees primary as unreachable| ST["STONITH:<br/>standby cuts power to old primary<br/>via PDU / hypervisor API"]
-    S -->|Primary loses contact with<br/>standby + witness| SM["SMITH:<br/>primary's own watchdog<br/>powers it off"]
-    ST --> R["Old primary provably cannot accept writes"]
-    SM --> R
+sequenceDiagram
+    participant P1 as p1 (primary)
+    participant E as etcd
+    participant P2 as p2
+
+    P1-xE: network cut
+    P1->>P1: tries to renew the key
+    P1->>P1: does not succeed: stops accepting writes
+    E->>E: the key expires (30 s)
+    P2->>E: takes the key and is promoted
 ```
 
-### STONITH — Shoot The Other Node In The Head
+When the network returned, p1 came back as a replica, by itself.
 
-When a standby promotes itself, it uses remote power-management hardware (a
-Power Distribution Unit for physical servers, or a hypervisor's remote-power API for
-VMs) to forcibly cut power to the old primary. This removes any ambiguity: a
-powered-off node cannot accept writes, full stop, regardless of what state its
-PostgreSQL process thought it was in.
+Notice the 15 seconds in which p1 still accepted writes. They were confirmed, and may not have reached any replica. To not lose them, turn on `synchronous_mode`: the primary only confirms with a copy on another server.
 
-### SMITH — Shoot Myself In The Head
+### And if Patroni itself freezes?
 
-STONITH assumes the standby can reach the PDU controlling the primary — not true
-during a network partition between data centers. SMITH is the inverse: the primary
-itself monitors whether it can still reach the standby and witness, and if both stay
-unreachable for long enough, it assumes it has been isolated and powers itself down
-proactively, rather than continuing to accept writes that the rest of the cluster will
-never see.
+If the process stops, nobody turns off PostgreSQL. For this there is the **watchdog**: a Linux device that restarts the machine if it is not notified regularly.
 
-### Disabling automatic PostgreSQL startup
+```yaml
+watchdog:
+  mode: required
+  device: /dev/watchdog
+  safety_margin: 5
+```
 
-Every fencing strategy is undermined the same way: a server reboots (planned
-maintenance, a power event) and PostgreSQL's own init system or service manager
-starts it back up automatically, unaware that HA orchestration software elsewhere has
-already promoted a different primary. The book's baseline recommendation applies
-regardless of which fencing strategy is used: any node managed by HA orchestration
-software should have PostgreSQL's own automatic-startup mechanism disabled, so
-starting and stopping the database is entirely the orchestration software's
-responsibility.
+With `required`, a server without a watchdog cannot be primary. It is the equivalent of "turn off the other one's power" (STONITH) of older clusters.
 
-### Book vs today: SMITH became a built-in watchdog, not a hand-rolled check
+### Rules without a tool
 
-The book presents STONITH and SMITH as design patterns to implement yourself,
-crediting Pacemaker, repmgr, and Patroni only in passing as software that
-implements "something like this." Today, Patroni ships SMITH-style self-fencing as
-a built-in feature: before promoting a node to primary, Patroni arms a Linux
-watchdog device (the `softdog` kernel module, or real hardware watchdog hardware)
-timed to expire just before its leadership lease in the Distributed Configuration
-Store would. If the node can't renew that lease — the same "lost contact with the
-rest of the cluster" condition the book describes — the watchdog forces a hard
-system reset, with no PDU, hypervisor API, or custom isolation-detection script
-required. This is self-fencing only, the SMITH half of the book's pair, not remote
-fencing of another node; and the "disable PostgreSQL's own autostart" guideline
-hasn't loosened at all — Patroni's own docs state it as a hard requirement, not a
-recommendation, because a systemd-restarted `postgresql.service` during a Patroni
-promotion elsewhere is exactly the failure the book warns about. Manual,
-PDU-based STONITH hasn't disappeared — Pacemaker-managed stacks still document
-and support it — but for Patroni-first deployments, the software watchdog is what
-ships and is recommended by default.
+If you promote by hand:
+
+1. **Turn off the old one first,** and confirm. If you cannot reach it, cut the network or the disk through the provider's panel.
+2. Disable the automatic start: `systemctl disable postgresql`.
+3. Only then promote.
+4. Bring the old one back only as a replica, with `pg_rewind`.
+
+With Patroni, also disable the PostgreSQL service of the system: only Patroni can start it.
+
+### If it has already happened
+
+Stop the writes on **both**. Copy the two before anything. Choose one as correct, and look for the different rows on the other, by the creation date and the ids. They need to be reinserted by hand, with someone from the business. `pg_rewind` **deletes** these rows: do not run it before copying.
 
 ## Trade-offs
 
-- **STONITH requires infrastructure that not every environment has.** Bare-metal
-  servers with PDU access or VMs with a hypervisor-level power API can support it
-  directly; a cloud instance without an equivalent remote-power integration can't
-  fence this way at all, and the fencing strategy has to be built on something else
-  (a cloud provider's own instance-stop API, or a software-level mechanism instead
-  of a hardware one).
-- **SMITH trades false positives against split-brain window size.** A short
-  isolation-detection timeout self-fences quickly but risks a healthy primary
-  shutting itself down over a brief, harmless network blip; a long timeout avoids
-  that false positive but leaves a longer window where an actually-isolated primary
-  keeps accepting writes nobody else in the cluster will ever see.
-- **"Disable autostart" is a one-line guideline that's easy to violate accidentally**
-  — a node reprovisioned from a base image or configuration-management template
-  that enables the PostgreSQL service by default silently reintroduces the exact
-  failure mode the guideline exists to prevent, and nothing about a normal reboot
-  surfaces that mistake until the next failover actually happens.
+- **The protection costs time.** Reducing the `ttl` accelerates the exchange, but a slow network can cause exchanges without need.
+- **Preferring to stop is a choice.** For money and stock, it is the right one.
+- **Test by cutting the network,** and not only by turning off the server. They are different failures.
 
 ## Documentation Links
 

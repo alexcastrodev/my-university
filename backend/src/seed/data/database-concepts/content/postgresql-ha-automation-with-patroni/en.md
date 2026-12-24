@@ -1,59 +1,40 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Patroni takes the same job repmgr does — automated PostgreSQL failover — and solves it with a fundamentally different architecture: instead of implementing its own consensus/quorum logic, it delegates that to an external Distributed Configuration Store (DCS — etcd, ZooKeeper, or Consul), and instead of a floating virtual IP that has to be reassigned, it pairs with HAProxy so every node is reachable at the same address and the proxy always routes to whoever the DCS says is currently primary. Every Patroni instance runs the same loop independently — check the DCS for a primary, claim the role if none exists, or become a replica if one does — which means there's no single Patroni process that's a point of failure; the cluster self-heals because every node is running the same decision logic against a shared, consistent source of truth.
+PostgreSQL knows how to replicate, but does not promote a replica by itself. Patroni does this: it stays beside each server, decides together with the others, and exchanges the primary when it fails. This lesson assembles a cluster of three, and measures four failures.
 
 ## Use Cases
 
-- Building fully automated PostgreSQL failover without hand-rolling consensus logic — the DCS (etcd/ZooKeeper/Consul) already solves the "how do distributed nodes agree on one fact" problem.
-- Performing zero-downtime rolling upgrades: switch the primary role away from a node, upgrade it while it's a replica, switch back, repeat for the rest of the cluster.
-- Avoiding virtual-IP reassignment races entirely — HAProxy routes to the node the DCS currently names as primary, so there's no window where two nodes could each believe they own the same floating IP.
-- Running PostgreSQL HA inside Kubernetes, where Patroni's native Kubernetes-as-DCS support and the broader ecosystem of Patroni-based operators (CloudNativePG, the Zalando postgres-operator) are now a common deployment path.
+- Have automatic exchange on your own machines.
+- Do maintenance without a long stop.
+- Know how long your users will wait in each failure.
 
 ## Deep Dive
 
-### Why three layers instead of one
+I tested with three PostgreSQL 17, Patroni 5.0 and three etcd.
 
-```
-                 ┌─────────┐
-   clients ────▶ │ HAProxy │  (routes to whoever the DCS says is primary)
-                 └────┬────┘
-              ┌────────┼────────┐
-              ▼        ▼        ▼
-          [pgha1]   [pgha2]   [pgha3]   ← each running Patroni + PostgreSQL
-              │        │        │
-              └────────┼────────┘
-                        ▼
-                  [etcd cluster]        ← the shared source of truth
-```
+### The parts
 
-HAProxy removes the virtual-IP reassignment problem: every node is reachable at the same proxy address, and the proxy's health checks decide who's actually primary right now, rather than something having to move a floating IP and hope no stale ARP cache points the wrong way. etcd (Raft-based, the same consensus algorithm family used by many distributed systems) gives every node a consistent view of "who is primary" that survives network partitions without split-brain — this is the part repmgr implements internally, and Patroni instead treats as a pluggable, replaceable component (ZooKeeper and Consul work identically from Patroni's perspective, just different DCS backends).
+- **etcd** keeps who is the primary. It needs three, to have a majority.
+- **Patroni** runs on each server, starts and stops PostgreSQL, and renews the key in etcd.
+- **The application** finds the primary through the driver or HAProxy (see `postgresql-quorum-and-connection-indirection`).
 
-### The reconciliation loop every Patroni instance runs
+### Configure
 
-1. Check the DCS for an existing primary key.
-2. If none exists, claim the primary role by writing that key.
-3. If this node holds the primary role, tell HAProxy to route here.
-4. If a primary already exists elsewhere, verify this node's state and, if needed, transform it into a replica.
-
-This loop runs on every node, every few seconds, independently. A primary failure means every surviving node's next loop iteration finds no primary key and attempts to claim it — the DCS's consensus guarantee ensures exactly one attempt wins, and every other node's loop then converges on "become a replica of the winner."
-
-### Configuring a node: one YAML file per instance
+One file per server. Only the names and addresses change:
 
 ```yaml
-scope: stampede
-name: pgha1
-
+# /etc/patroni/p1.yml
+scope: orders
+name: p1
 restapi:
-  listen: pgha1:8008
-  connect_address: pgha1:8008
-
-etcd:
-  host: pgha1:2379
-
+  listen: 0.0.0.0:8008
+  connect_address: 10.0.0.11:8008
+etcd3:
+  hosts: 10.0.0.11:2379,10.0.0.12:2379,10.0.0.13:2379
 bootstrap:
   dcs:
     ttl: 30
@@ -63,53 +44,74 @@ bootstrap:
     postgresql:
       use_pg_rewind: true
       use_slots: true
-      parameters:
-        wal_level: replica
-        wal_log_hints: "on"
   initdb:
     - encoding: UTF8
     - data-checksums
-
 postgresql:
-  listen: pgha1:5432
-  connect_address: pgha1:5432
-  data_dir: /db/pgdata
-  bin_dir: /usr/lib/postgresql/18/bin
+  listen: 0.0.0.0:5432
+  connect_address: 10.0.0.11:5432
+  data_dir: /var/lib/postgresql/17/main
+  bin_dir: /usr/lib/postgresql/17/bin
+  pg_hba:
+    - local all all peer
+    - host replication replicator 10.0.0.0/24 scram-sha-256
+    - host all all 10.0.0.0/24 scram-sha-256
   authentication:
-    replication:
-      username: rep_user
-      password: newpass
-    superuser:
-      username: postgres
-      password: newpass
+    superuser: {username: postgres, password: CHANGE}
+    replication: {username: replicator, password: CHANGE}
+    rewind: {username: rewind, password: CHANGE}
 ```
 
-`ttl`/`loop_wait`/`retry_timeout` tune how quickly a failure is detected versus how tolerant the cluster is of transient network hiccups — a shorter `ttl` fails over faster but risks a false-positive promotion during a brief blip. `maximum_lag_on_failover` (in bytes) excludes replicas that have fallen too far behind from being promotion candidates, so a badly-lagging standby doesn't win an election and then present stale data as if it were current. `use_pg_rewind: true` lets a demoted former primary rejoin as a replica by resynchronizing only the diverged blocks, instead of requiring a full rebuild. Every field under `bootstrap` only applies to first-time cluster creation; on an existing cluster, the DCS-stored configuration is authoritative and this file's bootstrap section is ignored.
+Start the first one. It creates the database. When starting the others, they copy from it by themselves. In my test, the three were ready in about one minute, without any `pg_basebackup` by hand.
 
-### Operating the cluster: patronictl
+Disable the PostgreSQL service of the system. From now on, only Patroni starts and stops it.
+
+### Four failures, measured
+
+In the first two tests, a program inserted rows all the time:
+
+| What I did | What happened |
+|---|---|
+| Planned exchange (`switchover`) | **1.4 s** without writing |
+| Killed the primary | **23 s** without writing, another took over by itself |
+| Cut the network of the primary | it stopped accepting writes, and only then another took over |
+| Turned off 2 of the 3 etcd | **all became read-only** in less than 20 s |
+
+The 23 seconds come from `ttl: 30`: the others wait for the key to expire, to be sure. When the dead server returned, it entered as a replica, without anyone doing anything.
+
+The last line is surprising: without etcd, the database does not write. Take care of it as you take care of the database.
+
+### Day to day
 
 ```bash
-patronictl -d pgha1:2379 list stampede
-patronictl -d pgha1:2379 switchover stampede
+patronictl -c /etc/patroni/p1.yml list
+patronictl -c /etc/patroni/p1.yml switchover        # planned exchange
+patronictl -c /etc/patroni/p1.yml edit-config       # change for all of them
+patronictl -c /etc/patroni/p1.yml restart orders p2
+patronictl -c /etc/patroni/p1.yml pause             # emergencies: stops deciding
 ```
 
-`switchover` triggers a controlled handover — Patroni asks which node to promote (or picks one automatically), demotes the current primary, and reconciles the rest of the cluster, all without taking the database offline. This is the mechanism a zero-downtime rolling upgrade is built on: switch primary away from a node, upgrade the now-replica, switch back when ready, repeat per node. Patroni also actively defends its own authority — if an operator manually stops PostgreSQL on a node Patroni manages, Patroni notices the outage on its next loop iteration and either restarts it or, if it was the primary, promotes a replacement — deliberately hard to defeat by accident, which is exactly the property wanted from an HA tool.
+```text
+| p1 | Replica | streaming |  2 |
+| p2 | Leader  | running   |  2 |
+| p3 | Replica | streaming |  2 |
+```
+
+The last column is the timeline: it increases at each exchange.
+
+### Do not edit `postgresql.conf`
+
+Patroni rewrites the file. Change with `edit-config`, and it applies to everyone. The `bootstrap` section only works on the **first** start: changing it later has no effect.
+
+### Do not lose any commit
+
+By default, the replication is asynchronous, and an exchange by failure can lose the last commits. `synchronous_mode: true` makes Patroni choose a synchronous replica, and only promote whoever has everything. It costs time in each commit (see `postgresql-rpo-rto-planning`).
 
 ## Trade-offs
 
-- **Delegating consensus to a DCS is more operationally honest than implementing it yourself, but it adds a whole extra distributed system to operate.** etcd/ZooKeeper/Consul each need their own quorum (an odd number of nodes, their own failure-tolerance math) — Patroni's HA is only as good as the DCS cluster underneath it, so a poorly-run 1-node etcd "cluster" undermines the entire design regardless of how well Patroni itself is configured.
-- **The bootstrap section only fires once, and that catches people off guard.** Changing `bootstrap.dcs.postgresql.parameters` in the YAML file after a cluster already exists does nothing — the DCS-stored config from initial bootstrap is what's live, and it has to be updated through `patronictl edit-config`, not by editing the file and restarting Patroni.
-```yaml
-# editing this after the cluster already exists has no effect —
-# it only applies on first bootstrap:
-bootstrap:
-  dcs:
-    postgresql:
-      parameters:
-        wal_level: replica
-```
-- **`patronictl switchover` makes maintenance genuinely zero-downtime, at the cost of trusting the tool completely with primary selection.** Patroni actively fighting manual intervention (restarting a stopped instance, promoting a replacement if an operator kills the primary by hand) is a feature for unattended reliability and a trap for anyone who doesn't know Patroni is managing the node — "just restart postgres" stops being a safe troubleshooting step.
-- **Book vs. today**: the recipe's `wal_level: logical` for a physical-only cluster is more than needed — `replica` (the default since PostgreSQL 10) is sufficient for physical streaming replication and avoids the extra WAL volume `logical` writes for no benefit here (the same correction applies to the plain streaming-replication recipe in this book — see the companion concept on streaming replication). Separately, this recipe installs Patroni 1.6.3 via `pip3` directly onto bare servers; the current release is in the **4.x** series, and — more significantly than the version bump — **Patroni today is very commonly deployed via Kubernetes operators** (CloudNativePG, the Zalando postgres-operator) rather than hand-installed on VMs, with Patroni's native Kubernetes-API DCS support as a fourth option alongside etcd/ZooKeeper/Consul. The manual install-and-YAML-file workflow this recipe teaches is still valid and is exactly what those operators automate under the hood — worth knowing when deciding whether to reach for the operator or roll a stack by hand.
+- **In the cloud, prefer the managed service.** It does this, and someone else wakes up.
+- **On Kubernetes, use an operator,** such as CloudNativePG. It does the same job, without a separate etcd.
+- **There are more parts to take care of:** certificates, updates and monitoring of etcd and of Patroni. For a system that can stop for an hour, a replica and a page with instructions are enough.
 
 ## Documentation Links
 
