@@ -2436,7 +2436,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "CouchDB exposes documents exclusively over HTTP/REST — no wire protocol, no binary driver, every operation is a curl-shaped request — and replaces locking with revision-based MVCC: a stale _rev gets a 409 on a single node, but across replicas both concurrent writes succeed and the resulting conflict is detected and merged by the application, never by the database.",
+    "summary": "How to save and change documents in CouchDB over HTTP, and what to do with the error 409.",
     "publishedAt": "2026-08-21",
     "references": [
       {
@@ -2488,7 +2488,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "CouchDB has no ad-hoc query language for anything beyond simple key lookups: every non-trivial query is a pre-defined map/reduce view, written in JavaScript with emit(), saved into a design document, and materialized incrementally into a B-tree index as documents change. Since CouchDB 2.0 (2016), Mango's declarative _find queries cover simple lookups without hand-written JavaScript, but they are themselves built on the same MapReduce view infrastructure and still can't replace views for aggregation or fan-out patterns.",
+    "summary": "Views and Mango in CouchDB, and how to verify if the search really uses the index.",
     "publishedAt": "2026-08-21",
     "references": [
       {
@@ -2536,7 +2536,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Covers CouchDB's multi-master replication model (no designated primary, any node accepts writes directly, with true bidirectional sync built from two unidirectional replication jobs), ad hoc vs. continuous replication and the _replicator database for durable jobs, how replication conflicts are detected and surfaced via a deterministic winner algorithm and the _conflicts field, and the Changes API's polling/long-polling/continuous/eventsource feed types with filter functions and _selector filtering, plus a book-vs-today check confirming CouchDB 3.x clustering maturity and PouchDB's active status as Apache PouchDB.",
+    "summary": "Synchronizing two CouchDBs, and finding the conflicts that it resolves without telling you.",
     "publishedAt": "2026-08-21",
     "references": [
       {
@@ -2790,7 +2790,7 @@
     "title": "The Property Graph Model and Cypher CRUD Basics",
     "topic": "Graph Fundamentals",
     "related": [],
-    "summary": "How Neo4j's property graph model — nodes with labels and properties, relationships with a type, direction, and properties of their own — differs fundamentally from relational and document models, why it is 'whiteboard friendly', and Cypher's core CRUD vocabulary (CREATE, MATCH, WHERE, RETURN, MERGE, DELETE/DETACH DELETE) for building and querying a graph.",
+    "summary": "The graph model and Cypher, the traps of MERGE, and when a graph beats SQL.",
     "publishedAt": "2026-08-21",
     "references": [
       {
@@ -2843,7 +2843,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How Neo4j's separate indexing service (key-value and full-text/Lucene node indexes) and its native path-finding primitives make lookups and shortest-path queries first-class, not client-side code — traced through the book's Kevin Bacon shortestPath() exercise, a from-scratch Dijkstra weighted-graph trace, and how both the legacy REST indexing API and the single dijkstra option have since given way to schema-backed CREATE INDEX/CREATE FULLTEXT INDEX and the much larger Graph Data Science algorithm library.",
+    "summary": "Indexes and paths in Neo4j: fewer steps or the smallest distance, and how to choose.",
     "publishedAt": "2026-08-21",
     "references": [
       {
@@ -2891,7 +2891,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "HBase's sparse, distributed, sorted multidimensional map (row key, column family, column qualifier, timestamp/version to a cell value), CRUD and table administration through the HBase shell (create, put, get, scan, disable, alter, enable), and an explicit comparison to Cassandra's wide-column model: shared Bigtable-paper lineage and column-family vocabulary, but master-coordinated writes over HDFS and ZooKeeper with row-level strong consistency versus Cassandra's leaderless, tunable-consistency architecture, plus a book-vs-today check on HBase's current maintenance status and shifting market position against Cassandra/ScyllaDB and managed Bigtable/DynamoDB.",
+    "summary": "How HBase keeps the data, the daily commands and three results that surprise.",
     "publishedAt": "2026-08-21",
     "references": [
       {
@@ -2939,7 +2939,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How an HBase cluster actually holds a table together underneath the API: regions as contiguous, non-overlapping row-key ranges served by RegionServers, HMaster handling region assignment and failover (not the read/write path itself), HDFS as the durable storage layer every RegionServer writes StoreFiles and WALs through, ZooKeeper coordinating master election and the hbase:meta bootstrap location, and hbase:meta itself as an ordinary, splittable table that maps row keys to owning regions and servers — plus how MapReduce parallelizes batch jobs one map task per region via TableInputFormat/TableOutputFormat, with book-vs-today notes on size-aware split policies, the rise of Spark-on-HBase for new analytics work, and confirmation that HBase remains actively released and maintained.",
+    "summary": "How HBase divides the data into regions, and why the key decides if the load is spread.",
     "publishedAt": "2026-08-21",
     "references": [
       {
@@ -3189,7 +3189,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "The book documents Neo4j's now-removed master-slave HA model, where slaves accepted writes and synced back to an elected master; verified against current Neo4j docs, this walks through what replaced it — Raft-based Causal Clustering with core/read-replica servers, later renamed to per-database primary/secondary roles in Neo4j 5, plus the routing, bookmark, and licensing changes that came with it.",
+    "summary": "How a group of Neo4j servers works, what it guarantees, and the limits of the free edition.",
     "publishedAt": "2026-08-21",
     "references": [
       {
@@ -8006,7 +8006,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How repmgr layers cluster metadata, one-command standby cloning, witness-based quorum, and repmgrd-driven automatic failover on top of native streaming replication — SSH/sudo trust requirements, promote_command/follow_command, and how it compares to Patroni for new deployments today.",
+    "summary": "Automatic exchange of the main PostgreSQL with repmgr, and how to avoid two main ones at once.",
     "publishedAt": "2026-08-05",
     "references": [
       {
