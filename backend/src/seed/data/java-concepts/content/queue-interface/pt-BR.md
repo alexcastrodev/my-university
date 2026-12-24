@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-27
+version: 1.1
+updatedAt: 2026-12-24
 title: A Interface Queue
 summary: Por que Queue define duas famílias paralelas de métodos — uma que lança exceção em caso de falha, outra que reporta a falha — e o que isso significa para filas vazias e de tamanho fixo.
 ---
@@ -105,11 +105,15 @@ if (queue.offer(item)) {
   q.add(1);
   q.add(2); // IllegalStateException: queue full
   ```
-- **null dobra como o sentinela de "fila vazia" para peek()/poll()**, então uma fila que de fato armazenasse `null` como elemento tornaria "vazio" indistinguível de "cabeça é null". A maioria das implementações de `Queue` evita a ambiguidade proibindo `null` completamente:
+- **Não ponha `null` em uma fila.** `peek()` e `poll()` retornam `null` para dizer "vazia", então um `null` guardado fica ambíguo. A maioria das filas o recusa, mas a `LinkedList` **aceita**. É mais um motivo para preferir `ArrayDeque`:
 
   ```java
   Queue<String> q = new LinkedList<>();
-  q.add(null); // NullPointerException — null elements are not allowed
+  q.add(null);
+  q.size();   // 1
+  q.peek();   // null: está vazia, ou não?
+
+  new ArrayDeque<String>().add(null);   // NullPointerException
   ```
 - **FIFO é uma convenção que algumas implementações escolhem, não uma garantia que a própria `Queue` faz** — uma `PriorityQueue` implementa a mesma interface mas ordena elementos por prioridade em vez de ordem de inserção, então código que assume comportamento first-in-first-out estrito só pelo tipo `Queue` está assumindo mais do que a interface promete.
 

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-12
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -14,7 +14,7 @@ Understand `LinkedHashMap`, a `HashMap` subclass that threads a linked list thro
 
 ## Deep Dive
 
-### LinkedHashMap extends HashMap, adds one method
+### LinkedHashMap extends HashMap, with an order
 
 ```java
 class LinkedHashMap<K, V>
@@ -36,7 +36,7 @@ classDiagram
     class AbstractMap { <<abstract>> }
     class HashMap
     class LinkedHashMap
-    AbstractMap <|.. Map
+    Map <|.. AbstractMap
     AbstractMap <|-- HashMap
     HashMap <|-- LinkedHashMap
 ```
@@ -103,7 +103,8 @@ System.out.println(cache.keySet()); // [c, a, d]
   // access-order is on, but removeEldestEntry() was never overridden -> still unbounded
   ```
 - **Still no sorted order** — `LinkedHashMap` preserves insertion or access order, not ascending key order; use `TreeMap` when the keys themselves need to dictate the order.
-- **Not synchronized** — same caveat as `HashMap`; concurrent access needs external synchronization or a different structure.
+- **In access order, even `get()` changes the map.** It moves the entry to the end. So calling `get()` while going through the `keySet()` threw `ConcurrentModificationException` in my test, on a single thread. With several threads, simultaneous reads are not safe either: every `get()` needs the same lock as the writes. For a cache shared between threads, use Caffeine (see `in-memory-caching-with-caffeine-and-eviction-policies`).
+- **It has had both ends since Java 21**: `firstEntry()`, `lastEntry()`, `putFirst()`, `putLast()` and `reversed()` (see `sequenced-collections`).
 
 ## Documentation Links
 

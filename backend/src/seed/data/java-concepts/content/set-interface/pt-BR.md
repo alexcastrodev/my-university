@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-27
+version: 1.1
+updatedAt: 2026-12-24
 title: A Interface Set
 summary: Como Set proíbe duplicatas, como SortedSet e NavigableSet acrescentam ordenação e buscas por correspondência mais próxima em cima dela, e por que suas range views são apoiadas no set original.
 ---
@@ -25,7 +25,7 @@ Entender `Set` e as duas interfaces que a refinam: `Set` é uma `Collection` que
 interface Set<E>
 ```
 
-`Set` não declara nenhum método próprio além do que `Collection` já tem — o contrato é inteiramente comportamental. `add()` retorna `false`, em vez de lançar exceção, quando o elemento já está presente:
+Os métodos de instância de `Set` são os de `Collection`: o que muda é o comportamento. `add()` retorna `false`, em vez de lançar exceção, quando o elemento já está presente:
 
 ```mermaid
 classDiagram
@@ -50,7 +50,7 @@ names.add("Ann");    // false, already a member — not an error
 
 ### Sets não modificáveis: Set.of()
 
-A partir do JDK 9, `Set` inclui o método factory `of()`, com as mesmas 12 sobrecargas no estilo de `List.of()` e `Collection.of()` (de zero a dez argumentos, mais varargs):
+Desde o Java 9, `Set.of()` tem 12 sobrecargas (de zero a dez argumentos, mais varargs), como `List.of()`:
 
 ```java
 Set<String> empty = Set.of();
@@ -59,6 +59,8 @@ Set<String> many  = Set.of("Ann", "Bob", "Cid");
 ```
 
 Toda versão retorna um set não modificável, baseado em valor; elementos `null` não são permitidos.
+
+**A ordem de um `Set.of()` muda de uma execução para outra.** Rodei o mesmo programa três vezes, com os mesmos quatro nomes: `[Cid, Bob, Dee, Ann]`, `[Bob, Cid, Ann, Dee]` e `[Ann, Cid, Bob, Dee]`. É de propósito, para que ninguém dependa dela. Um teste que compara o texto de um `Set.of()` passa em alguns dias e falha em outros.
 
 ### SortedSet: ordem ascendente
 
@@ -75,7 +77,7 @@ nums.first();        // 1
 nums.last();         // 5
 ```
 
-`SortedSet.copyOf(Collection<? extends E> from)` retorna um set não modificável, baseado em valor, com os mesmos elementos de `from`.
+Para uma cópia não modificável, `Set.copyOf(nums)` perde a ordem. Para mantê-la, use `Collections.unmodifiableSortedSet(new TreeSet<>(nums))`. (`SortedSet.copyOf` não existe: métodos estáticos de uma interface não são herdados.)
 
 ### Range views de SortedSet: headSet, subSet, tailSet
 
@@ -144,7 +146,8 @@ nums.tailSet(5, false);         // elements > 5, excluding 5 itself
   TreeSet<Integer> nums = new TreeSet<>(List.of(1, 3, 5, 7, 9));
   SortedSet<Integer> view = nums.headSet(5);
   view.remove(3);
-  System.out.println(nums); // [1, 5, 7, 9] — removal through the view affected nums
+  System.out.println(nums); // [1, 5, 7, 9]: foi removido da original também
+  view.add(8);              // IllegalArgumentException: key out of range
   ```
 - **A ordenação assume que todo elemento é mutuamente comparável, e nada verifica isso de antemão** — um `TreeSet` aceita qualquer `Object` em tempo de compilação (ou via um `Comparator<? super E>`), então inserir um elemento que não pode de fato ser comparado aos outros só falha quando uma operação de ordenação força a comparação, surgindo como um `ClassCastException` vindo de `compareTo()`, e não do próprio `Set`.
 

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-27
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -23,7 +23,7 @@ Understand `Set` and the two interfaces that refine it: `Set` is a `Collection` 
 interface Set<E>
 ```
 
-`Set` declares no methods of its own beyond what `Collection` already has — the contract is entirely behavioral. `add()` returns `false`, instead of throwing, when the element is already present:
+The instance methods of `Set` are the ones of `Collection`: what changes is the behavior. `add()` returns `false`, instead of throwing, when the element is already present:
 
 ```mermaid
 classDiagram
@@ -48,7 +48,7 @@ names.add("Ann");    // false, already a member — not an error
 
 ### Unmodifiable sets: Set.of()
 
-Beginning with JDK 9, `Set` includes the `of()` factory method, with the same 12 overloads as `List.of()` and `Collection.of()`-style factories (zero through ten arguments, plus varargs):
+Since Java 9, `Set.of()` has 12 overloads (from zero to ten arguments, plus varargs), like `List.of()`:
 
 ```java
 Set<String> empty = Set.of();
@@ -57,6 +57,8 @@ Set<String> many  = Set.of("Ann", "Bob", "Cid");
 ```
 
 Every version returns an unmodifiable, value-based set; `null` elements are not allowed.
+
+**The order of a `Set.of()` changes from one run to another.** I ran the same program three times, with the same four names: `[Cid, Bob, Dee, Ann]`, `[Bob, Cid, Ann, Dee]` and `[Ann, Cid, Bob, Dee]`. It is on purpose, so that nobody depends on it. A test that compares the text of a `Set.of()` passes on some days and fails on others.
 
 ### SortedSet: ascending order
 
@@ -73,7 +75,7 @@ nums.first();        // 1
 nums.last();         // 5
 ```
 
-`SortedSet.copyOf(Collection<? extends E> from)` returns an unmodifiable, value-based set with the same elements as `from`.
+For an unmodifiable copy, `Set.copyOf(nums)` loses the order. To keep it, use `Collections.unmodifiableSortedSet(new TreeSet<>(nums))`. (`SortedSet.copyOf` does not exist: static methods of an interface are not inherited.)
 
 ### SortedSet range views: headSet, subSet, tailSet
 
@@ -142,7 +144,8 @@ nums.tailSet(5, false);         // elements > 5, excluding 5 itself
   TreeSet<Integer> nums = new TreeSet<>(List.of(1, 3, 5, 7, 9));
   SortedSet<Integer> view = nums.headSet(5);
   view.remove(3);
-  System.out.println(nums); // [1, 5, 7, 9] — removal through the view affected nums
+  System.out.println(nums); // [1, 5, 7, 9]: it was removed from the original too
+  view.add(8);              // IllegalArgumentException: key out of range
   ```
 - **Ordering assumes every element is mutually comparable, and nothing checks that up front** — a `TreeSet` accepts any `Object` at compile time (or via a `Comparator<? super E>`), so inserting an element that can't actually be compared to the others doesn't fail until an ordering operation forces the comparison, surfacing as a `ClassCastException` from `compareTo()` rather than from `Set` itself.
 

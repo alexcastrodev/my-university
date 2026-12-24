@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-27
+version: 1.1
+updatedAt: 2026-12-24
 title: A Interface List
 summary: Como List constrói uma sequência posicional, que permite duplicatas, sobre Collection — acesso indexado, sublistas, ordenação e as listas não modificáveis produzidas por List.of().
 ---
@@ -96,6 +96,8 @@ List<String> varargs = List.of("k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "
 
 Toda versão retorna uma lista não modificável, baseada em valor. Elementos `null` não são permitidos em nenhuma delas.
 
+Até perguntar é um erro: `List.of("a").contains(null)` lança `NullPointerException`, enquanto um `ArrayList` responde `false`. Para criar uma lista não modificável a partir de outra, use `List.copyOf(lista)`.
+
 ## Trade-offs
 
 - **Listas não modificáveis rejeitam mutação em tempo de execução, não em tempo de compilação** — uma lista vinda de `List.of()` ainda expõe `add`/`set`/`remove`, então chamar um desses passa na checagem de tipos normalmente e só falha quando executado:
@@ -110,7 +112,7 @@ Toda versão retorna uma lista não modificável, baseada em valor. Elementos `n
   List<String> names = new ArrayList<>(List.of("Ann"));
   names.get(5); // IndexOutOfBoundsException
   ```
-- **subList é uma view ao vivo, então mudanças estruturais em qualquer um dos lados ficam visíveis nos dois** — mutar através da view muta a lista de suporte in-place:
+- **`subList` é uma view, e quebra se a original muda de tamanho.** Mudanças feitas **pela view** chegam à lista original, até `add` e `clear`: `names.subList(0, 2).clear()` remove os dois primeiros. Mas se alguém acrescenta ou remove direto na original, a view para de funcionar, e qualquer uso dela lança `ConcurrentModificationException`. Se você vai guardá-la, faça uma cópia: `List.copyOf(names.subList(0, 2))`.
 
   ```java
   List<String> names = new ArrayList<>(List.of("Ann", "Bob", "Cid"));

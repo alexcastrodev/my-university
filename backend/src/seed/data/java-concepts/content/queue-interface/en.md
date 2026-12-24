@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-27
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -103,11 +103,15 @@ if (queue.offer(item)) {
   q.add(1);
   q.add(2); // IllegalStateException: queue full
   ```
-- **null doubles as the "empty queue" sentinel for peek()/poll()**, so a queue that actually stored `null` as an element would make "empty" indistinguishable from "head is null." Most `Queue` implementations sidestep the ambiguity by disallowing `null` outright:
+- **Do not put `null` in a queue.** `peek()` and `poll()` return `null` to say "empty", so a stored `null` becomes ambiguous. Most queues refuse it, but `LinkedList` **accepts** it. It is one more reason to prefer `ArrayDeque`:
 
   ```java
   Queue<String> q = new LinkedList<>();
-  q.add(null); // NullPointerException — null elements are not allowed
+  q.add(null);
+  q.size();   // 1
+  q.peek();   // null: is it empty, or not?
+
+  new ArrayDeque<String>().add(null);   // NullPointerException
   ```
 - **FIFO is a convention some implementations choose, not a guarantee `Queue` itself makes** — a `PriorityQueue` implements the same interface but orders elements by priority rather than insertion order, so code that assumes strict first-in-first-out behavior from the `Queue` type alone is assuming more than the interface promises.
 

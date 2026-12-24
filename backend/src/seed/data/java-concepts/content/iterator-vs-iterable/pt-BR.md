@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-25
+version: 1.1
+updatedAt: 2026-12-24
 title: Iterator vs Iterable
 summary: O que cada interface faz, por que Iterable te obriga a implementar Iterator, e por que as coleções do JDK são construídas dessa forma.
 ---
@@ -70,6 +70,7 @@ private class MyIterator implements Iterator<String> {
 
     @Override
     public String next() {
+        if (!hasNext()) throw new NoSuchElementException();   // o contrato exige
         return items[cursor++];
     }
 }
@@ -104,12 +105,15 @@ Toda coleção do JDK segue esse mesmo padrão: `Collection` estende `Iterable`,
   CustomIterator it = new CustomIterator();
   for (String s : it) { ... } // error: CustomIterator is not Iterable
   ```
-- **Mutar durante a iteração** — remover diretamente de uma coleção dentro de um loop `for-each` lança `ConcurrentModificationException`, porque o contador de modificação interno da coleção muda por baixo do iterator. `Iterator.remove()` é a única forma segura de excluir elementos no meio da travessia:
+- **Remover no meio de um `for-each` é um erro, e nem sempre avisa.** Normalmente ele lança `ConcurrentModificationException`. Mas quando removi o **penúltimo** elemento de uma lista, não houve erro, e o último simplesmente não foi visitado. Use `removeIf`, ou o `remove()` do próprio iterator:
 
   ```java
-  for (String s : list) {
-      if (s.isEmpty()) list.remove(s); // ConcurrentModificationException
+  for (String s : list) {        // [a, b, c]
+      if (s.equals("b")) list.remove(s);
   }
+  // nenhum erro, e "c" nunca foi visitado
+
+  list.removeIf(String::isEmpty);   // o jeito mais simples
 
   Iterator<String> it = list.iterator();
   while (it.hasNext()) {

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-12
+version: 1.1
+updatedAt: 2026-12-24
 title: A Classe LinkedHashMap
 summary: Como o LinkedHashMap adiciona iteração em ordem de inserção (ou de acesso) sobre a performance de busca do HashMap, e como sobrescrever removeEldestEntry() o transforma em um cache LRU limitado.
 ---
@@ -16,7 +16,7 @@ Entender o `LinkedHashMap`, uma subclasse de `HashMap` que passa uma lista ligad
 
 ## Deep Dive
 
-### LinkedHashMap estende HashMap e adiciona um método
+### LinkedHashMap estende HashMap, com uma ordem
 
 ```java
 class LinkedHashMap<K, V>
@@ -38,7 +38,7 @@ classDiagram
     class AbstractMap { <<abstract>> }
     class HashMap
     class LinkedHashMap
-    AbstractMap <|.. Map
+    Map <|.. AbstractMap
     AbstractMap <|-- HashMap
     HashMap <|-- LinkedHashMap
 ```
@@ -105,7 +105,8 @@ System.out.println(cache.keySet()); // [c, a, d]
   // access-order is on, but removeEldestEntry() was never overridden -> still unbounded
   ```
 - **Continua sem ordem ordenada** — o `LinkedHashMap` preserva a ordem de inserção ou de acesso, não a ordem crescente das chaves; use `TreeMap` quando as próprias chaves precisarem ditar a ordem.
-- **Não é sincronizado** — mesma ressalva do `HashMap`; acesso concorrente exige sincronização externa ou uma estrutura diferente.
+- **Em ordem de acesso, até o `get()` muda o mapa.** Ele move a entrada para o fim. Por isso, chamar `get()` enquanto se percorre o `keySet()` lançou `ConcurrentModificationException` no meu teste, em uma única thread. Com várias threads, leituras simultâneas também não são seguras: todo `get()` precisa do mesmo lock das escritas. Para um cache compartilhado entre threads, use o Caffeine (veja `in-memory-caching-with-caffeine-and-eviction-policies`).
+- **Ele tem as duas pontas desde o Java 21**: `firstEntry()`, `lastEntry()`, `putFirst()`, `putLast()` e `reversed()` (veja `sequenced-collections`).
 
 ## Documentation Links
 
