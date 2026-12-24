@@ -40,7 +40,7 @@ export class DatabaseConceptView implements OnChanges {
       return;
     }
 
-    this.sections.set(mapConceptSections(concept.sections, DOCUMENTATION_LINKS_TITLE, this.sanitizer));
+    this.sections.set(mapConceptSections(concept.sections, DOCUMENTATION_LINKS_TITLE, this.sanitizer, 'database-concepts'));
     this.relatedItems.set(concept.related.map((ref) => toConceptLinkItem(ref, 'database-concepts')));
   }
 }

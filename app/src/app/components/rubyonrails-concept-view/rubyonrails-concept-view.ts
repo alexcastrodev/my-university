@@ -46,7 +46,7 @@ export class RubyOnRailsConceptView extends DeepDiveConceptView implements OnCha
 
     const parsed = concept.sections
       .filter((section) => section.title !== DOCUMENTATION_LINKS_TITLE)
-      .map((section) => ({ title: section.title, ...parseMarkdown(this.sanitizer, section.content) }));
+      .map((section) => ({ title: section.title, ...parseMarkdown(this.sanitizer, section.content, 'rubyonrails-concepts') }));
 
     this.sections.set(parsed.map(({ title, html }) => ({ title, html })));
     this.deepDives.set(parsed.flatMap((section) => section.deepDives));

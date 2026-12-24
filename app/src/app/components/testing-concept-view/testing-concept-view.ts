@@ -54,7 +54,7 @@ export class TestingConceptView implements OnChanges {
       return;
     }
 
-    this.sections.set(mapConceptSections(concept.sections, DOCUMENTATION_LINKS_TITLE, this.sanitizer));
-    this.labHtml.set(concept.lab ? parseMarkdown(this.sanitizer, concept.lab).html : null);
+    this.sections.set(mapConceptSections(concept.sections, DOCUMENTATION_LINKS_TITLE, this.sanitizer, 'testing-concepts'));
+    this.labHtml.set(concept.lab ? parseMarkdown(this.sanitizer, concept.lab, 'testing-concepts').html : null);
   }
 }
