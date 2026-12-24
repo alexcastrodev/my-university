@@ -8074,7 +8074,7 @@
     "category": "Data Access",
     "title": "Multi-Tenancy: Discriminator vs Database per Tenant",
     "topic": "EF Core",
-    "summary": "Multi-tenant data access with EF Core 10, measured: a tenant filter bound to the context instance, filters that freeze the first tenant, writes the filter does not guard, unique indexes with TenantId, PostgreSQL row-level security and who bypasses it, database per tenant with factories and pooling, schema per tenant with IModelCacheKeyFactory, and what migrations do in each model.",
+    "summary": "Customer 2 opened the system and saw the invoices of customer 1. The filter was there, and there was no error. How to separate the data of several customers, and how to test it.",
     "publishedAt": "2026-10-28",
     "requires": [
       "global-and-named-query-filters"
@@ -8390,7 +8390,7 @@
     "category": "Data Access",
     "title": "Generated Values, Defaults and Computed Columns",
     "topic": "EF Core Modeling",
-    "summary": "HasDefaultValue, HasDefaultValueSql, computed columns and ValueGeneratedOn* with the real EF Core 10 INSERT and UPDATE on SQLite, the sentinel value trap, triggers versus RETURNING, and the SQL Server DDL with a sequence and a named default.",
+    "summary": "I created an account with 0 credits, and it was born with 10. How to let the database fill in dates and default values, and the trap of the number zero.",
     "publishedAt": "2026-10-15",
     "requires": [
       "ef-core-model-building-conventions-and-fluent-api"
@@ -8615,7 +8615,7 @@
     "category": "Data Access",
     "title": "Value Converters, Comparers and Strongly-Typed Ids",
     "topic": "EF Core Modeling",
-    "summary": "Built-in and custom value converters in EF Core 10, ConfigureConventions per type, why null never reaches a converter, what translates and what fails in queries on converted members, the ValueComparer that keeps in-place edits from being lost, key comparers, strongly-typed ids from the column to the Minimal API route, the cost per row, and when a complex type, owned type or entity fits better, with the measured result of each experiment.",
+    "summary": "I added a tag to the product, saved without an error, and the tag was not there. How to keep your own types in the database, and the cases in which EF Core gets lost.",
     "publishedAt": "2026-10-28",
     "requires": [
       "ef-core-model-building-conventions-and-fluent-api"
@@ -8696,7 +8696,7 @@
     "category": "Data Access",
     "title": "JSON Columns and Complex Types",
     "topic": "EF Core Modeling",
-    "summary": "ToJson on complex and owned types, collections in one JSON column, the real SQL generated to query and update inside the document (checked on SQLite), what does not translate, ExecuteUpdate over JSON, and what EF Core 10 changed.",
+    "summary": "I renamed a property, and the city of all the old customers became empty, without an error. How to keep an address or a list inside one column, and when not to do it.",
     "publishedAt": "2026-10-15",
     "requires": [
       "mapping-the-domain-with-ef-core"
@@ -8980,7 +8980,7 @@
     "category": "Data Access",
     "title": "EF Core Logging, Query Tags and Diagnostics",
     "topic": "EF Core Querying",
-    "summary": "ToQueryString, LogTo and ILogger by category, sensitive data and detailed errors, TagWith and interceptors that count commands.",
+    "summary": "The database is slow, and there is a query stuck there. From which screen did it come? How to see the SQL that EF Core sends, and how to put a name on each query.",
     "publishedAt": "2026-10-15",
     "requires": [
       "query-translation-and-performance"
@@ -9511,7 +9511,7 @@
     "category": "Data Access",
     "title": "EF Core Interceptors, Events and Auditing",
     "topic": "EF Core Querying",
-    "summary": "The EF Core 10 interceptor families and the order of their hooks, registration versus DI lifetimes, the sync hook that never calls the async one, short-circuiting with InterceptionResult, a same-transaction audit and soft-delete interceptor and what bypasses it, a slow-query log and a tenant id for row-level security on PostgreSQL, the .NET events and the cost of an interceptor, with the measured result of each experiment.",
+    "summary": "A product was deleted, and the history did not record anything. How to record who changed what in EF Core, and the three doors through which a change escapes.",
     "publishedAt": "2026-10-28",
     "requires": [
       "dbcontext-lifetime-and-change-tracking"

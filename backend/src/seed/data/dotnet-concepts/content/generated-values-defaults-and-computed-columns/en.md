@@ -1,178 +1,117 @@
 ---
-version: 1.0
-updatedAt: 2026-10-15
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Some columns get their value from the database instead of from your code: an
-auto-increment key, a `DEFAULT`, a computed column, a trigger. EF Core has to know
-two things about each of them: when not to send a value, and when to read one
-back. This concept shows how `HasDefaultValue`, `HasDefaultValueSql`,
-`HasComputedColumnSql`, `ValueGeneratedOnAdd` and `ValueGeneratedOnAddOrUpdate`
-answer those questions, with the real `INSERT` and `UPDATE` statements from EF
-Core 10 on SQLite and the SQL Server DDL generated for the same model. Row
-versions for concurrency are covered in the transactions concept and are not
-repeated here.
+The default is: every new account gains 10 credits.
+
+```csharp
+account.Property(a => a.Credits).HasDefaultValue(10);
+```
+
+A person is going to start without credits, so I wrote:
+
+```csharp
+db.Accounts.Add(new Account { FirstName = "Ana", Credits = 0 });
+await db.SaveChangesAsync();
+```
+
+In the database: **10**.
+
+It is like a form with an empty field. If you do not fill it in, the attendant puts the default value. The problem is that, for EF Core, `0` looks like "not filled in". It has no way of knowing that you **wanted** zero.
 
 ## Use Cases
 
-- A `CreatedAt` column the database fills, so every writer (app, script, import
-  job) agrees on the clock.
-- A `Status` with a default that a migration also applies to existing rows when
-  the column is added.
-- A display name or total computed in the database and always consistent.
-- An `UpdatedAt` maintained by a trigger.
-- Order numbers drawn from a sequence shared by several tables.
+- The creation date, without remembering to fill it in.
+- A full name assembled by the database.
+- Understanding why a zero or a `false` "changed by itself".
 
 ## Deep Dive
 
-### The model
+I ran everything on .NET 10.0.16 and 11.0.1, with PostgreSQL 18.
+
+### Three types of value from the database
 
 ```csharp
-var e = modelBuilder.Entity<Account>();
-e.Property(x => x.Status).HasDefaultValue("Active");
-e.Property(x => x.Credits).HasDefaultValue(10);
-e.Property(x => x.Bonus).HasDefaultValue(5).HasSentinel(-1);      // public int Bonus { get; set; } = -1;
-e.Property(x => x.IsActive).HasDefaultValue(true);
-e.Property(x => x.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
-e.Property(x => x.UpdatedAt).ValueGeneratedOnAddOrUpdate();      // set by a trigger
-e.Property(x => x.FullName).HasComputedColumnSql("FirstName || ' ' || LastName", stored: true);
+modelBuilder.Entity<Account>(account =>
+{
+    account.Property(a => a.Credits).HasDefaultValue(10);
+    account.Property(a => a.CreatedAt).HasDefaultValueSql("now()");
+    account.Property(a => a.FullName)
+        .HasComputedColumnSql("(\"FirstName\" || ' ' || \"LastName\")", stored: true);
+});
 ```
 
-Saving `new Account { FirstName = "Ana", LastName = "Silva" }` sends only the
-columns EF Core thinks you set, and asks for the rest back in the same statement:
+| Type | When it is calculated |
+|---|---|
+| `HasDefaultValue` | When creating, if you did not say anything. A fixed value |
+| `HasDefaultValueSql` | When creating. An expression, such as the current time |
+| `HasComputedColumnSql` | **Always**. The database takes care of it, and you cannot write in it |
 
-```sql
-INSERT INTO "Accounts" ("FirstName", "IsActive", "LastName", "OrderNo")
-VALUES (@p0, @p1, @p2, @p3)
-RETURNING "Id", "Bonus", "CreatedAt", "Credits", "FullName", "Status", "UpdatedAt";
--- after save: Id=1 Status=Active Credits=10 IsActive=False Full=Ana Silva Created=2026-10-15
-```
+After `SaveChangesAsync`, the values are already in your object. EF Core asks for them in the same trip.
 
-The `RETURNING` clause (SQL Server uses `OUTPUT`) is how generated values reach
-your object without a second query.
+### Solving the zero
 
-### The CLR default is the "not set" signal
+Three ways out:
 
-EF Core cannot tell "I did not set `Credits`" from "I set `Credits` to 0": both
-are `0`. By default it uses the CLR default of the type as a sentinel and leaves
-the column out of the `INSERT` when the property holds it. Inserting
-`Credits = 0, Bonus = 0, IsActive = false`:
+| Way | I sent 0 | I did not send it |
+|---|---|---|
+| Only `HasDefaultValue(10)` | **10** (wrong) | 10 |
+| Property `int?` | 0 | 10 |
+| Default value in the class | 0 | 10 |
 
-```sql
-INSERT INTO "Accounts" ("Bonus", "FirstName", "IsActive", "LastName", "OrderNo") ...
--- after save: Credits=10 IsActive=False Bonus=0
-```
-
-`Credits` was omitted, so the database wrote 10 over an intentional zero. `Bonus`
-has `HasSentinel(-1)` (EF Core 8 and later) and an initializer of `-1`, so zero is
-an ordinary value and only `-1` means "use the default". The EF Core 8 notes also
-describe the `bool` case: with a default of `true`, the CLR default `false` would
-always be replaced, so EF Core 8 sets a bool's sentinel to the database default.
-That is why `IsActive` is always sent: an unset `bool` is stored as `false`, and
-the `DEFAULT 1` only matters to other writers. A nullable backing field is the
-general fix when no sentinel value is free.
-
-### Who generates, not how
-
-`ValueGeneratedOnAdd` tells EF Core that something else produces the value; it
-does not produce one. A `Guid` key gets a client-side generator by convention,
-but a non-key `Guid` marked `ValueGeneratedOnAdd` does not:
+The simplest is the third one, and I recommend starting with it:
 
 ```csharp
-db.Add(new Ticket());   // after Add: Id=85bd2ff5-... Ref=00000000-0000-0000-0000-000000000000
-db.SaveChanges();
-// INSERT INTO "Ticket" ("Id") VALUES (@p0) RETURNING "Ref";
-// DbUpdateException: SQLite Error 19: 'NOT NULL constraint failed: Ticket.Ref'.
+public int Credits { get; set; } = 10;
 ```
 
-EF Core expected the database to fill `Ref`, and nothing in the schema does. Either
-give the column a default, or attach a client generator, as the SQL Server page
-shows for non-key GUIDs:
+The value is in plain sight, and EF Core always sends it. Without a trap.
+
+Use `HasDefaultValue` when **other programs** also write in the table, and need the same default. In this case, make the property `int?`. There is also `HasSentinel(-1)`, which chooses another number to mean "not filled in".
+
+### The `bool` has the opposite surprise
+
+With `HasDefaultValue(true)`, I created an account without saying anything about `Active`. It was saved as **`false`**, both when I said `false` and when I said nothing.
+
+For the `bool`, EF Core always sends the value of your object. So the default goes in the class too: `public bool Active { get; set; } = true;`.
+
+### The date of the last change
+
+`HasDefaultValueSql("now()")` only runs when **creating**. For "changed at", there are two ways:
+
+- in the code, with an [interceptor](ef-core-interceptors-events-and-auditing);
+- in the database, with a trigger, which also sees what comes from outside the program.
 
 ```csharp
-b.Entity<Ticket>().Property(t => t.Ref).HasValueGenerator<SequentialGuidValueGenerator>();
-// INSERT INTO "Ticket" ("Id", "Ref") VALUES (@p0, @p1);
+migrationBuilder.Sql("""
+    CREATE FUNCTION set_updated_at() RETURNS trigger AS $$
+    BEGIN
+        NEW."UpdatedAt" = now();
+        RETURN NEW;
+    END $$ LANGUAGE plpgsql;
+
+    CREATE TRIGGER accounts_updated_at BEFORE UPDATE ON "Accounts"
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+    """);
 ```
-
-The same applies to dates. Providers do not set up generation for `DateTime` on
-their own; you choose `HasDefaultValueSql` for creation time and something real,
-usually a trigger, for "last updated".
-
-### Computed columns and triggers
-
-Changing `LastName` makes EF Core read the computed column back:
-
-```sql
-UPDATE "Accounts" SET "LastName" = @p0 WHERE "Id" = @p1
-RETURNING "FullName", "UpdatedAt";
--- Full=Ana Souza Updated=null
-```
-
-`FullName` is correct, but `UpdatedAt` came back null, although a follow-up query
-showed the trigger had set it (`in the database: 2026`). SQLite documents that
-`RETURNING` emits the values computed before triggers run. The EF Core SQLite page
-lists triggers among the limitations of `RETURNING` and offers an opt-out per
-table:
 
 ```csharp
-b.Entity<Account>().ToTable(tb => tb.UseSqlReturningClause(false));
-// UPDATE "Accounts" SET "LastName" = @p0 WHERE "Id" = @p1;
-// SELECT "FullName", "UpdatedAt" FROM "Accounts" WHERE changes() = 1 AND "Id" = @p1;
-// Full=Ana Costa Updated=2026
+account.Property(a => a.UpdatedAt).ValueGeneratedOnAddOrUpdate();
 ```
 
-SQL Server has the matching switch, `UseSqlOutputClause(false)`, for tables with
-triggers. Assigning a computed property yourself is silently ignored:
-`FullName = "Fake"` was left out of the `INSERT` and the object came back with
-`Full=Caio Reis`.
+This last line tells EF Core: "the database takes care of it, read it back". In my test, the new date was in the object right after saving. (In SQLite this does not happen, and in SQL Server a table with a trigger needs `UseSqlOutputClause(false)`.)
 
-### What other providers generate
+### Generated is not the same as magic
 
-SQLite has no sequences (listed in its provider limitations). Generating the SQL
-Server script for the same model needs no server, only
-`UseSqlServer(...)` and `Database.GenerateCreateScript()`:
-
-```sql
-CREATE SEQUENCE [OrderNumbers] START WITH 1000 INCREMENT BY 1 NO CYCLE;
-CREATE TABLE [Accounts] (
-    [Id] int NOT NULL IDENTITY,
-    [FullName] AS [FirstName] + N' ' + [LastName] PERSISTED,
-    [Status] nvarchar(max) NULL CONSTRAINT [DF_Accounts_Status] DEFAULT N'Active',
-    [IsActive] bit NOT NULL DEFAULT CAST(1 AS bit),
-    [CreatedAt] datetime2 NOT NULL DEFAULT (GETUTCDATE()),
-    [OrderNo] bigint NOT NULL DEFAULT (NEXT VALUE FOR OrderNumbers), ...
-```
-
-The sequence came from `HasSequence<long>("OrderNumbers").StartsAt(1000)` plus
-`HasDefaultValueSql("NEXT VALUE FOR OrderNumbers")`. The named default constraint
-came from `HasDefaultValue("Active", "DF_Accounts_Status")`, an EF Core 10 option
-for SQL Server; the EF Core 10 map lists the other changes of that release. The
-SQL fragments are provider-specific: `CURRENT_TIMESTAMP` and `||` on SQLite,
-`GETUTCDATE()` and `+` on SQL Server.
+`ValueGeneratedOnAdd()` does **not** create a value. It only says: "somebody else is going to fill it in". If nobody fills it in, the insertion fails, or an empty value is saved.
 
 ## Trade-offs
 
-- **Database defaults versus C# initializers.** A default in the database holds
-  for every writer and is applied to existing rows when a migration adds the
-  column; a C# initializer only holds for your app but has no sentinel trap.
-  ```csharp
-  public string Status { get; set; } = "Active"; // always sent, no surprise on insert
-  ```
-- **Zero, false and empty can be swallowed.** Any default on a non-nullable value
-  type needs a free sentinel or a nullable backing field, or an intentional `0`
-  becomes the default.
-- **Generated means EF Core waits for a value.** Mark a property generated without
-  a database mechanism and the insert fails, or worse, stores a default silently.
-- **Triggers and `RETURNING` disagree.** Values changed by a trigger are stale in
-  memory unless you disable `RETURNING`/`OUTPUT` for that table, at the cost of an
-  extra `SELECT` per row.
-- **Computed SQL is not portable.** The expression is raw SQL. Tests on SQLite do
-  not validate the SQL Server expression; generate the script for the real
-  provider and review it.
-- **Identity versus sequence versus client keys.** Identity is simplest; a sequence
-  can feed several tables; client-generated GUIDs avoid a round trip when inserting
-  a graph. Moving between them later is a data migration.
+- **The class or the database?** In the class it is visible and easy to test. In the database it is worth it for everybody who writes there.
+- **A calculated column is tied to the database.** The `||` above does not work in SQL Server.
+- **Changing a default does not change the old lines.** It is only for the next ones.
 
 ## Lab
 

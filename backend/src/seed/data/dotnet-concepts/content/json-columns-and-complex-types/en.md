@@ -1,263 +1,124 @@
 ---
-version: 1.2
-updatedAt: 2026-11-14
+version: 1.3
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-The mapping concept showed how a value object becomes a few extra columns on its
-owner's row, through an owned type or a complex type. This concept is about the
-other storage option: putting the whole value, or a list of values, into a single
-JSON column. EF Core 10 made complex types the recommended way to do it, added
-collections of complex types, and taught `ExecuteUpdate` to change properties
-inside the document. The focus here is what really reaches the database: the
-column, the SQL generated to read and write inside the JSON, and where translation
-stops. Every SQL listing below was logged from a run on SQLite with
-`Microsoft.EntityFrameworkCore.Sqlite` 10.0.13; statements about SQL Server and
-PostgreSQL come from their documentation and were not run.
+A customer has an address and some phones. Do you need three tables for this? No. You can keep all of it together, in the line of the customer.
+
+There are two ways: open it in columns, or put it inside a single one, in JSON. It is the difference between a drawer with dividers and a box: in the box anything fits, but nobody checks what you put in it.
+
+I tested the "nobody checks", with the address in JSON. In the database there was `{"Town": "z", "Street": "s"}`, saved by an old version, and the class now has `City`:
+
+```text
+City = null
+```
+
+No error. And `City` was a `string` that "never" is empty.
 
 ## Use Cases
 
-- A customer with a list of shipping addresses that is always read and written
-  with the customer, where a child table would only add a join.
-- User preferences or feature settings whose shape changes often and that nobody
-  queries across rows, except for one or two fields.
-- Tags or labels stored as a `List<string>` without a join table.
-- A one-off data fix that changes one field inside the JSON of thousands of rows
-  without loading them.
+- An address, a period, an amount with the currency.
+- A short list that only makes sense together with its owner.
+- Settings that vary a lot from one customer to another.
 
 ## Deep Dive
 
-### One column per value object
+I ran everything on .NET 10.0.16 and 11.0.1, with PostgreSQL 18.
 
-The model below has a primitive collection, two complex properties (one
-optional), a complex collection, and, for comparison, an owned type, all mapped
-to JSON:
+### The classes
 
 ```csharp
-class Customer
+public class Person
 {
     public int Id { get; set; }
-    public required string Name { get; set; }
-    public List<string> Tags { get; set; } = [];        // primitive collection
-    public required Address Address { get; set; }       // complex, required
-    public Address? Billing { get; set; }               // complex, optional (EF Core 10)
-    public List<Address> Shipping { get; set; } = [];   // complex collection (EF Core 10)
-    public required Prefs Prefs { get; set; }           // owned, for comparison
+    public string Name { get; set; } = "";
+    public Address Address { get; set; } = new();
+    public List<Phone> Phones { get; set; } = [];
 }
-record Address(string Street, string City, string Country);
 
-modelBuilder.Entity<Customer>(b =>
+public class Address
 {
-    b.ComplexProperty(c => c.Address, a => a.ToJson());
-    b.ComplexProperty(c => c.Billing, a => a.ToJson());
-    b.ComplexCollection(c => c.Shipping, a => a.ToJson());
-    b.OwnsOne(c => c.Prefs, p => p.ToJson());
+    public string Street { get; set; } = "";
+    public string City { get; set; } = "";
+}
+
+public class Phone
+{
+    public string Number { get; set; } = "";
+}
+```
+
+`Address` and `Phone` do not have an `Id`. They do not exist alone: they are part of the person. EF Core calls this a **complex type**.
+
+### The two ways
+
+```csharp
+modelBuilder.Entity<Person>(person =>
+{
+    person.ComplexProperty(p => p.Address);
+    person.ComplexCollection(p => p.Phones, phones => phones.ToJson());
 });
 ```
 
-`GenerateCreateScript()` on SQLite gives one `TEXT` column per property, `NULL`
-only for the optional one, and the rows store plain JSON (keys came out in
-alphabetical order):
+- `Address`, without anything else: becomes common columns, `Address_Street` and `Address_City`;
+- `Phones`, with `ToJson()`: becomes **one** column, with the whole list inside. For a list, it has to be like this.
 
-```
-"Tags" TEXT NOT NULL      ["vip","beta"]
-"Address" TEXT NOT NULL   {"City":"Lisboa","Country":"PT","Street":"Rua A"}
-"Billing" TEXT NULL       NULL
-"Shipping" TEXT NOT NULL  [{"City":"Porto","Country":"PT","Street":"Dock 1"}, ...]
-```
+I recommend: columns for what is fixed, and JSON for lists and for what varies.
 
-`Tags` needed no configuration: since EF Core 8, a collection of primitives is
-mapped to a JSON array by convention. The column type is the provider's choice.
-According to What's new in EF Core 10, SQL Server uses the native `json` type when
-you call `UseAzureSql` or set compatibility level 170 (SQL Server 2025), and
-existing `nvarchar` JSON columns are converted by the next migration unless you
-pin the column type. Do not confuse that with the provider default: on EF Core 11
-`UseSqlServer` assumes compatibility level 160 (SQL Server 2022), which turns on
-`GREATEST`/`LEAST` (`Math.Max(a, b)` became `SELECT GREATEST(...)` in my run, and
-went back to client evaluation with `UseCompatibilityLevel(150)`), but the `json`
-type still needs 170. The Npgsql documentation says `ToJson` has been supported
-since provider 8.0, recommends `jsonb` over `json`, and recommends complex types
-over owned types from EF Core 10 on.
-
-### What EF Core 10 changed
-
-Before EF Core 10, JSON mapping existed only for owned types (since EF Core 7).
-EF Core 10 adds, for complex types: `ToJson`, optional complex properties,
-collections through `ComplexCollection`, and `struct` complex types. The model
-validation confirms the rules, with these messages from my run:
-
-```
-ComplexCollection without ToJson  -> "must be mapped to a JSON column"
-List<Point> (record struct)       -> "complex value type collections are not supported"
-Note? with only nullable members  -> fails as columns ("requires at least one required
-                                     property"), works with ToJson
-```
-
-The official guidance is to prefer complex types over owned types for JSON and
-for table splitting, because owned types carry a hidden key: the same instance
-cannot be assigned twice, comparisons are by identity, and, as shown below,
-`ExecuteUpdate` does not work on them.
-
-### What EF Core 11 adds
-
-EF Core 11.0.0 pushes the same direction, and I checked five changes, on SQLite and
-with SQL Server scripts generated offline:
-
-- `OwnsMany(x => x.Notes, n => n.ToJson())` without an explicit key now logs
-  `OwnedEntityMappedToJsonCollectionWarning`: "Mapping owned entity collections to
-  JSON is obsolete; map it as a complex type collection or configure a non-shadow
-  key instead".
-- `Property(c => c.Tags)` on a `List<string>` no longer configures a primitive
-  collection, so `Tags.Contains("a")` fails with `could not be translated`. Leave it
-  to the convention or call `PrimitiveCollection(c => c.Tags)`; then the query uses
-  `json_each` as before.
-- Complex types and JSON columns work on TPT and TPC hierarchies (EF Core 10 only
-  allowed them with TPH): `UseTptMappingStrategy()` plus
-  `ComplexProperty(a => a.Details, d => d.ToJson())` created the tables.
-- Keys and indexes can use a property inside a complex type. This is about complex
-  types that are table-split into columns, not JSON (the JSON index is in the
-  trade-offs below). With `ComplexProperty(c => c.Address)`, both
-  `HasIndex(c => c.Address.PostalCode)` and `HasIndex("Address.PostalCode")` produced
-  `CREATE INDEX "IX_Customers_Address_PostalCode" ON "Customers" ("Address_PostalCode")`,
-  and `HasAlternateKey(c => c.Address.PostalCode)` produced
-  `CONSTRAINT "AK_Customers_Address_PostalCode" UNIQUE ("Address_PostalCode")`. On EF
-  Core 10.0.14 the lambda forms throw `ArgumentException: ... is not a valid member
-  access expression`, and the name form throws `InvalidOperationException` because
-  there is no CLR property called `Address.PostalCode`. On SQL Server, the offline
-  script made the indexed column `nvarchar(450)` and left the others `nvarchar(max)`,
-  the usual limit on an index key, so a long postal code or a free text field there
-  needs a decision. The documentation also shows a primary key over a nested property,
-  which I did not run.
-- A property of a complex type can be configured by chaining the member access:
-  `Property(c => c.Details.Description).HasMaxLength(500)` set the maximum length to
-  500, where EF Core 10.0.14 throws the same `ArgumentException`. The older form,
-  `ComplexProperty(c => c.Details).Property(d => d.Description)`, still works on both.
-
-### Querying inside the document
-
-Filters, ordering and projections on members inside the JSON translate to the
-provider's JSON functions. On SQLite, EF Core 10 emits the `->>` operator and
-`json_each`:
+### Searching inside
 
 ```csharp
-db.Customers.Where(c => c.Address.City == "Lisboa")
-// WHERE "c"."Address" ->> 'City' = 'Lisboa'
-
-db.Customers.Where(c => c.Tags.Contains("vip"))
-// WHERE 'vip' IN (SELECT "t"."value" FROM json_each("c"."Tags") AS "t")
-
-db.Customers.Where(c => c.Shipping.Any(s => s.Country == "ES"))
-// WHERE EXISTS (SELECT 1 FROM (
-//     SELECT "s"."value" ->> 'Country' AS "Country"
-//     FROM json_each("c"."Shipping", '$') AS "s") AS "s0"
-//   WHERE "s0"."Country" = 'ES')
-
-db.Customers.Select(c => c.Shipping[0].City)            // "c"."Shipping" ->> '$[0].City'
-db.Customers.Select(c => c.Tags.Count)                  // json_array_length("c"."Tags")
-db.Customers.OrderBy(c => c.Address.City)               // ORDER BY "c"."Address" ->> 'City'
+await db.People.Where(p => p.Address.City == "Porto").ToListAsync();
 ```
 
-`GroupBy` on a JSON member, `ToUpper().StartsWith(...)` on one, and `Distinct`
-over a projected collection also translated. One trap while checking this:
-`ToQueryString()` printed the `json_each` subqueries with an empty `FROM ( )`,
-although the query ran correctly. The SQL in the `LogTo` output is the one that
-executed, so read that one.
+The code is the same for the two ways. I measured it with 300,000 people, once with the address in JSON (`person.ComplexProperty(p => p.Address, a => a.ToJson())`) and once in columns:
 
-### What does not translate
+| | JSON | Column |
+|---|---|---|
+| Without an index | 16 ms | 13 ms |
+| With an index | 1.3 ms | 1.3 ms |
 
-Three failures and one surprise came out of the same run:
-
-- A C# method over the value (`Where(c => Util.IsEu(c.Address))`) throws "could
-  not be translated", like any other method EF Core does not know.
-- `SelectMany(c => c.Shipping)` threw "requires the SQL APPLY operation, which is
-  not supported on SQLite". This is a SQLite limitation, and the same query may
-  translate on another provider.
-- `ExecuteUpdate` on a property of an owned JSON type throws, with a message that
-  suggests mapping the type as a complex type instead.
-- Comparing whole values, `Where(c => c.Billing == c.Address)`, translated to
-  `"c"."Billing" = "c"."Address"`, a comparison of JSON text. After rewriting
-  `Billing` with the same values but different key order, the query returned no
-  rows, while `ana.Billing == ana.Address` in .NET was `true`. Comparing with a
-  parameter did the same: the parameter is serialized and compared as text. On
-  SQLite, value equality holds only for documents that EF Core itself wrote.
-
-### Writing: SaveChanges and ExecuteUpdate
-
-With `SaveChanges`, the complex JSON column was always rewritten whole. Changing
-one city with `with`, mutating a property of a mutable complex class in place,
-replacing one element of the collection, or adding one, all produced:
+So JSON is **not** slow for searching, as long as there is an index. It is created in a [migration](ef-core-migrations-workflow), for each field that you search for:
 
 ```sql
-UPDATE "Customers" SET "Shipping" = @p0 WHERE "Id" = @p1 RETURNING 1;
+CREATE INDEX ix_people_city ON "People" (("Address" ->> 'City'));
 ```
 
-The owned JSON type behaved differently: changing one property produced a
-partial update, `SET "Prefs" = json_set("Prefs", '$.Theme', @p0)`, and changing
-two properties went back to rewriting the whole document. These are observations
-on SQLite with 10.0.13, not documented guarantees.
+### Changing one phone rewrites all of them
 
-`ExecuteUpdate` is where EF Core 10 adds real power. It can now target members
-inside a complex JSON column and emits a partial update:
+I put 1,000 phones in a person, and changed one. EF Core sent the **whole list**, 18,000 letters.
+
+With 5 phones, it does not matter. With a list that grows forever, such as the messages of a conversation, make a table.
+
+### Changing in bulk
 
 ```csharp
-await db.Customers
-    .Where(c => c.Address.Country == "PT")
-    .ExecuteUpdateAsync(s => s.SetProperty(c => c.Address.City, c => c.Address.City + "!"));
+await db.People
+    .Where(p => p.Name == "Ana")
+    .ExecuteUpdateAsync(set => set.SetProperty(p => p.Address.City, "Porto"));
 ```
+
+It also works inside the JSON.
+
+### Before renaming
+
+In a common column, the [migration](ef-core-migrations-workflow) renames for you. Inside the JSON, it **does not touch anything**. You need to correct the old lines:
 
 ```sql
-UPDATE "Customers" AS "c"
-SET "Address" = json_set("c"."Address", '$.City', ("c"."Address" ->> 'City') || '!')
-WHERE "c"."Address" ->> 'Country' = 'PT'
+UPDATE "People"
+SET "Address" = ("Address" - 'Town') || jsonb_build_object('City', "Address" -> 'Town')
+WHERE "Address" ? 'Town';
 ```
 
-Setting a whole complex value or a whole primitive collection sends one
-serialized parameter. For SQL Server 2025, the release notes show the same
-operation using the `json` type's `modify` method, and older SQL Server versions
-are supported with `nvarchar(max)` columns.
-
-Indexing into a collection inside `ExecuteUpdate` also works, and it is where I
-found the sharpest edge. `SetProperty(c => c.Shipping[0].City, "X")` without a
-filter became `json_set("c"."Shipping", '$[0].City', @p)` for every row. For a
-customer whose list was empty, SQLite created the element, so the column became
-`[{"City":"X"}]`. Loading that customer did not throw: it returned an `Address`
-with `Street` and `Country` set to `null`, even though both are non-nullable
-`string`. Nothing in the database checks the shape of the JSON, so filter on the
-collection first (`Where(c => c.Shipping.Count > 0)`).
+The same goes for a new required field: the old lines do not have it, and it comes as `null`.
 
 ## Trade-offs
 
-- **No schema inside the column.** The database checks the column, not the
-  document. A bulk update, a manual fix, or another service can write a shape your
-  types do not expect, and EF Core materializes it anyway.
-  ```csharp
-  .ExecuteUpdateAsync(s => s.SetProperty(c => c.Shipping[0].City, "X")); // [] became [{"City":"X"}]
-  ```
-- **Querying inside JSON is slower to index.** A filter on `Address ->> 'City'`
-  cannot use a normal column index. On EF Core 10 an expression index has to be
-  created in a migration with raw SQL. EF Core 11 generates it from
-  `HasIndex("Contact.City")`: on SQLite I got
-  `CREATE INDEX "IX_Customers_Contact_City" ON "Customers" ("Contact" ->> 'City')`,
-  the same expression the filter uses, and on SQL Server (column type `json`,
-  compatibility level 170) the generated script has `CREATE JSON INDEX ... FOR (N'$.City')`. SQLite rejects a
-  path over all array elements (`Items[].Sku`: "does not support indexes over all
-  elements of a JSON array") and only accepts a fixed position such as `Items[0].Sku`.
-  If you filter on a field often, it probably still wants to be a real column.
-- **Writes can be bigger than the change.** In the SQLite run, changing one city
-  rewrote the whole `Shipping` array. Large documents that change often cost more
-  than the same data in rows.
-- **Text equality is not value equality.** Comparing two JSON values in a query
-  compared strings on SQLite, so key order and formatting decide the result.
-  ```csharp
-  db.Customers.Where(c => c.Billing == c.Address) // false after reordering keys
-  ```
-- **Owned JSON types are a dead end for bulk work.** They reject `ExecuteUpdate`
-  and carry a hidden identity. In my run both kinds stored the same JSON shape
-  (property names as keys), so switching is mostly a configuration change, but
-  generate a migration and read it before trusting that.
-- **Provider behavior differs.** `SelectMany` over a JSON collection failed on
-  SQLite, the column type differs per provider, and partial updates are generated
-  differently. Run integration tests against the database you deploy on.
+- **Is it searched for by itself, or do others point to it? Make a table.** A product cannot live inside the JSON of an order.
+- **The database does not check the inside of the JSON.** There is no type, no limit, no link to another table.
+- **There is an older way, `OwnsOne`.** It still works, but prefer the complex type: the documentation recommends it since EF Core 10.
+- **A list of texts or numbers does not need any of this**: `List<string>` already works alone.
 
 ## Lab
 
