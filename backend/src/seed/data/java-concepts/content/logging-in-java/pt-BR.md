@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-24
 title: Logging em Java: SLF4J, Logback e java.util.logging
 summary: A API nativa de logging do JDK, java.util.logging, raramente é chamada diretamente; código real faz logging através da fachada SLF4J contra um backend trocável (geralmente Logback), usando placeholders {} e MDC para saída estruturada e correlacionável.
 ---
@@ -54,12 +54,12 @@ O SLF4J 2.x resolve seu backend via `ServiceLoader`, não via varredura de class
 <dependency>
   <groupId>org.slf4j</groupId>
   <artifactId>slf4j-api</artifactId>
-  <version>2.0.17</version>
+  <version>2.0.20</version>
 </dependency>
 <dependency>
   <groupId>ch.qos.logback</groupId>
   <artifactId>logback-classic</artifactId>
-  <version>1.5.18</version>
+  <version>1.6.10</version>
 </dependency>
 ```
 
@@ -137,24 +137,30 @@ O `finally { MDC.clear(); }` não é limpeza opcional — o MDC é thread-local,
 O JUL ainda existe, não exige nenhuma dependência, e é configurado via um arquivo `logging.properties` (ou `-Djava.util.logging.config.file=...`) em vez de XML:
 
 ```java
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 Logger logger = Logger.getLogger(OrderService.class.getName());
-logger.info("Placing order " + order.id());   // no {} placeholders — build the string yourself
+logger.log(Level.INFO, "Placing order {0} for {1}", new Object[] { order.id(), order.customerId() });
+logger.fine(() -> "details: " + expensive());   // só roda se FINE está ligado
 ```
 
 Seus níveis não batem com os nomes do SLF4J (`SEVERE`, `WARNING`, `INFO`, `CONFIG`, `FINE`, `FINER`, `FINEST`), não tem equivalente de MDC, e seu `ConsoleHandler` padrão tem um formato verboso e difícil de reconfigurar comparado a um pattern do Logback de uma linha. Ele sobrevive principalmente como aquilo que frameworks fazem ponte *a partir de* (via `jul-to-slf4j`), e como opção de dependência zero para ferramentas pequenas onde trazer SLF4J + Logback é genuinamente mais do que o trabalho precisa.
 
 ### Log4Shell: por que isso importa além de estilo
 
-A CVE-2021-44228 ("Log4Shell") foi uma vulnerabilidade de execução remota de código no recurso de lookup JNDI do Log4j 2: uma string manipulada chegando a `logger.error(userInput)` podia fazer a JVM buscar e executar código controlado por um atacante, sem exploit além de conseguir colocar essa string em uma linha de log. O Log4j 2.15.0 mitigou o problema; a correção ficou incompleta (CVE-2021-45046), e o 2.16.0 removeu o mecanismo de lookup JNDI por completo. A lição que sobreviveu ao incidente: mensagens de log continuam sendo uma string Java não estruturada alimentada por uma grande variedade de entrada não confiável (headers, nomes de usuário, URLs), então **qual backend e qual versão** é uma decisão de fato relevante para segurança, não um detalhe de implementação escondido atrás da fachada do SLF4J.
+A CVE-2021-44228 ("Log4Shell") deixava um atacante executar código no servidor por meio de uma **mensagem de log**: o Log4j 2 procurava no texto expressões como `${jndi:...}` e baixava o que elas apontavam. Bastava mandar esse texto em um cabeçalho ou em um nome de usuário.
+
+A correção veio em quatro versões, em dezembro de 2021: 2.15.0 (incompleta), 2.16.0 (desligou o JNDI por padrão e removeu os lookups nas mensagens), 2.17.0 e 2.17.1 (outras duas falhas). O Logback teve suas próprias correções de segurança em 2025 e 2026. A lição: a biblioteca de log é uma dependência a manter atualizada, como qualquer outra.
+
+**Texto do usuário também forja linhas.** Com um nome contendo uma quebra de linha, meu log mostrou uma segunda linha, falsa, que parecia real: `[main] INFO  Pagamento -- aprovado`. Remova `\r` e `\n` do que vem de fora, ou escreva o log em JSON.
 
 ## Trade-offs
 
 - **A fachada não torna o backend irrelevante.** O SLF4J isola seus *pontos de chamada* de uma troca de backend, mas os bugs, características de performance e CVEs do próprio backend continuam sendo problema seu para acompanhar — o Log4Shell vivia inteiramente na implementação do Log4j 2, não em nenhum código que chamava o SLF4J.
-- **Placeholders só compensam se usados com consistência.** Um único `log.debug("x=" + expensive())` em um caminho quente, geralmente desabilitado, reintroduz o custo que os placeholders `{}` existem para evitar — a proteção precisa ser habitual, não aplicada só onde é conveniente.
+- **O `{}` evita montar o texto, mas não calcular o argumento.** Em `log.debug("v={}", expensive())`, o `expensive()` roda mesmo com DEBUG desligado. Se ele é lento, use `log.atDebug().addArgument(() -> expensive()).log("v={}")` (SLF4J 2), que não o chamou.
 - **O MDC é thread-local, o que é exatamente o problema em código async/reativo.** Um valor definido com `MDC.put` na thread da requisição fica invisível em uma thread diferente que continua a mesma requisição lógica (um callback de executor, um operador `Mono` reativo) a menos que seja explicitamente propagado — tanto Logback quanto Reactor têm mecanismos para isso, mas nenhum é automático.
-- **`java.util.logging` não custa nada para começar e nada para manter expertise**, ao preço de uma lacuna real de ergonomia (`FINE`/`FINER`/`FINEST`, logging por concatenação de strings, sem MDC) assim que um projeto cresce além de um punhado de classes — a maioria dos times migra para SLF4J + Logback especificamente para fechar essa lacuna, não por um recurso que o JUL não tem em princípio.
+- **O `java.util.logging` basta para ferramentas pequenas**, sem nenhuma dependência. Projetos maiores costumam sentir falta do MDC, e estranhar os outros nomes dos níveis (`FINE`, `FINER`, `FINEST`) e o outro placeholder (`{0}`).
 - **Múltiplos bindings é um problema de build, não de código**, e fica mais fácil de acontecer, não mais difícil, conforme a árvore de dependências cresce — uma dependência transitiva que puxa `slf4j-simple` junto com seu próprio `logback-classic` produz exatamente o mesmo aviso de inicialização que escolher dois backends por conta própria.
 
 ## Documentation Links

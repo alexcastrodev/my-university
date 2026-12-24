@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-21
+version: 1.1
+updatedAt: 2026-12-24
 title: O Modelo de Memória do Java: Happens-Before e Reordenação
 summary: As regras formais de happens-before do Capítulo 17 da JLS que determinam quando uma escrita em uma thread tem visibilidade garantida para uma leitura em outra.
 ---
@@ -101,8 +101,9 @@ class StartJoin {
 
     public static void main(String[] args) throws InterruptedException {
         data = 42;
-        Thread t = new Thread(() -> System.out.println(data)); // sees 42: start() happens-before it
+        Thread t = new Thread(() -> System.out.println(data)); // 42: start() happens-before it
         t.start();
+        t.join();   // sem isto, t também poderia imprimir 99, escrito abaixo
 
         Thread writer = new Thread(() -> data = 99);
         writer.start();
@@ -218,7 +219,8 @@ Uma thread que recebe `this` por meio desse callback do listener pode executar a
 
 - **Happens-before é uma ordem parcial, não "tudo que veio antes no tempo".** Duas ações sem nenhuma regra conectando-as ficam desordenadas, não importa quantas *outras* arestas de happens-before existam em outros pontos do programa — um par de leitura/escrita não sincronizado sobre um campo compartilhado é uma data race mesmo em um código-base fortemente sincronizado, se nada ordena especificamente aquele par.
 - **Cada regra só ordena o que ela nomeia.** A monitor lock rule só ordena threads que passam pelo *mesmo* lock; a volatile rule só ordena acessos àquele *um* campo. Buscar uma garantia mais ampla (por exemplo, ordenar dois campos independentes juntos) exige uma regra que de fato os abranja — um lock compartilhado, ou um único portão `volatile` como no exemplo de transitividade acima — não a suposição de que "alguma sincronização por perto" seja suficiente.
-- **A quebra do double-checked locking sem `volatile` é invisível no código-fonte e na maioria das execuções de teste.** O código compila, e em muitas máquinas e configurações de JIT parece funcionar sempre, porque a reordenação que a JMM apenas *permite* não tem garantia de realmente acontecer em uma execução específica:
+- **Double-checked locking sem `volatile` passa em quase todo teste.** Ele compila, e a reordenação pode nunca acontecer na sua máquina. Se você só precisa de criação tardia, há um jeito mais simples, sem `volatile` e sem lock: um campo `static final` em uma classe aninhada (`private static class Holder { static final Singleton INSTANCE = new Singleton(); }`), que a JVM inicializa uma vez, no primeiro uso.
+- **A falta de um `volatile` também pode causar um loop infinito.** Uma thread com `while (!stop) i++;` continuou rodando 3 segundos depois de outra fazer `stop = true`: o JIT leu o campo uma vez e nunca mais.
   ```java
   private static Singleton instance; // missing volatile — compiles fine, races silently
   ```

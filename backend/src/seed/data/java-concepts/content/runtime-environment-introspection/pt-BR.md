@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-24
 title: Introspecção do Ambiente de Execução: System Properties, Variáveis de Ambiente e Runtime
 summary: System.getenv() (ambiente do SO, herdado por processos filhos), System.getProperty() (escopo da JVM, definido via -D) e Runtime (fatos ao vivo como availableProcessors() e Runtime.version()) são três canais distintos para perguntar a uma JVM em que ela está rodando e como foi configurada.
 ---
@@ -100,9 +100,9 @@ rt.maxMemory();              // bytes the heap is allowed to grow to (-Xmx)
 
 - **Properties `sun.*` são um detalhe de implementação, não uma API** — elas já apareceram, mudaram de forma e desapareceram entre releases sem um ciclo de depreciação, porque nunca foram um contrato suportado para começo de conversa. Ler `os.name`/`java.specification.version`/`file.separator` é seguro; ler qualquer coisa sob `sun.` em código de produção é um bug de portabilidade latente.
 - **Variáveis de ambiente e system properties resolvem problemas de propagação diferentes.** Recorrer a uma flag `-D` quando a necessidade real é "esse subprocesso também precisa ver esse valor" produz código que funciona na linha de comando e quebra silenciosamente no momento em que essa lógica roda dentro de um subprocesso lançado por `ProcessBuilder` — verifique qual dos dois um valor realmente precisa alcançar antes de escolher um.
-- **A consciência de container de `availableProcessors()` é um comportamento dependente da versão da JVM, não algo que o próprio número declara.** Código que dimensiona um pool com base nesse valor em um JDK antigo (pré-10), ou sem limites de cgroup definidos, recebe a contagem bruta de CPU do host — o número só é tão significativo quanto a plataforma que o reporta.
+- **`availableProcessors()` só enxerga um *limite* de CPU, e arredonda para cima.** No Docker, `--cpus=0.5` e `--cpus=1` deram 1, e `--cpus=2.5` deu 3. Só com uma parcela relativa (`--cpu-shares=512`), deu todas as 14 CPUs da máquina. No Kubernetes, um pod com `request` e sem `limit` está neste último caso: defina o valor com `-XX:ActiveProcessorCount`.
 - **A sondagem com `Class.forName` só diz que uma classe carregou, nada mais.** Uma classe que carrega mas não tem um método que seu código chama em seguida ainda falha, só que mais tarde e com um `NoSuchMethodError` menos óbvio — é uma verificação grosseira de presença, não uma verificação real de capacidade, e uma fronteira de módulo real (`requires`/`uses`/`provides`, veja `java-platform-module-system`) é a ferramenta mais precisa quando você controla o empacotamento da dependência.
-- **`totalMemory()`/`freeMemory()` descrevem a região do heap atualmente alocada, não o teto real de memória da JVM** — `totalMemory()` pode estar bem abaixo de `maxMemory()` se o heap ainda não cresceu, então uma razão ingênua `freeMemory()/maxMemory()` pode parecer "quase cheia" logo após a inicialização mesmo que o heap tenha bastante espaço ainda para crescer.
+- **Para saber a memória em uso, calcule `totalMemory() - freeMemory()`.** O `freeMemory()` sozinho só fala do pedaço já reservado: no meu teste havia 11 MB livres ali, mas o heap ainda podia crescer de 63 para 247 MB.
 
 ## Documentation Links
 

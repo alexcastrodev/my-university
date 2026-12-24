@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -89,7 +89,9 @@ System.out.printf("line one%nline two%n");
 
 - **`Formatter` type-checks strictly, which surfaces bugs early but breaks on any mismatch** — passing an `Integer` where `%f` expects a floating type throws immediately rather than silently misformatting, which is safer than C's `printf` but means a format string and its argument list must stay in exact sync as code evolves; a refactor that changes an argument's type without updating the specifier fails at run time, not compile time.
 - **Locale matters and is easy to forget.** `%,d`'s grouping character, decimal points, and date/time formatting all depend on the active locale — `Formatter`'s no-locale constructor uses the JVM default, which differs across environments; an explicit `Locale` argument (`String.format(Locale.US, "%,.2f", amount)`) is the only way to guarantee identical output regardless of where the code runs. See `resource-bundles-and-locale` for the full locale-resolution picture.
-- **Width/precision on `%s` truncates strings silently** — a display string longer than the specified precision loses its tail with no indication in the output that truncation happened, which is fine for a fixed-width report column and a real bug source if the full string mattered.
+- **Never use text from the user as the format.** `String.format("discount of 10% for " + name)` throws, because `% f` looks like a specifier. Pass the text as an argument: `String.format("%s", text)`.
+- **Extra arguments are ignored without warning**, and a missing one throws `MissingFormatArgumentException`: `String.format("%s", "a", "b")` gives `a`.
+- **Precision in `%s` cuts the text without warning** (`%.7s` keeps 7 characters). Width never cuts, it only fills.
 - **An explicitly constructed `Formatter` holds a resource and should be closed** (it implements `AutoCloseable`) — especially when file-backed, where an unclosed `Formatter` can leave buffered output unflushed; `String.format`/`printf` never expose this concern because they manage their own internal `Formatter` for you.
 - **Relative indexing (`%<`) only reuses the *immediately preceding* specifier's argument** — it isn't a general "go back N arguments" mechanism, so reordering specifiers in a format string can silently change which argument `%<` now refers to; an explicit `n$` index is the more robust choice once a format string gets complex enough that reordering is likely.
 - **An explicit `Formatter` is not thread-safe.** It buffers its output in internal mutable state, so sharing one instance across threads (e.g. caching it in a `static` field to "save resources") corrupts output under concurrent calls. `String.format`/`printf` never hit this because each call constructs its own private `Formatter` internally.

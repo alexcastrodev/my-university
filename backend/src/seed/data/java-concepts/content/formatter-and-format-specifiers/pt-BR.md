@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-24
 title: Formatter e Especificadores de Formato
 summary: "String.format/printf/Formatter compartilham o mesmo motor de conversão — width e precision significam coisas diferentes dependendo da conversão, as flags de vírgula/+/espaço/( cobrem a maioria das necessidades reais de formatação, e a indexação de argumentos n$/< permite reutilizar um argumento em vários especificadores sem repeti-lo."
 ---
@@ -91,7 +91,9 @@ System.out.printf("line one%nline two%n");
 
 - **`Formatter` verifica tipos de forma estrita, o que expõe bugs cedo mas quebra em qualquer incompatibilidade** — passar um `Integer` onde `%f` espera um tipo de ponto flutuante lança imediatamente em vez de formatar errado silenciosamente, o que é mais seguro que o `printf` do C, mas significa que uma string de formato e sua lista de argumentos precisam permanecer exatamente sincronizadas conforme o código evolui; um refactor que muda o tipo de um argumento sem atualizar o especificador falha em tempo de execução, não em tempo de compilação.
 - **Locale importa e é fácil de esquecer.** O caractere de agrupamento de `%,d`, os pontos decimais e a formatação de data/hora dependem do locale ativo — o construtor sem locale de `Formatter` usa o padrão da JVM, que varia entre ambientes; um argumento `Locale` explícito (`String.format(Locale.US, "%,.2f", amount)`) é a única forma de garantir saída idêntica independentemente de onde o código roda. Veja `resource-bundles-and-locale` para o quadro completo de resolução de locale.
-- **Width/precision em `%s` trunca strings silenciosamente** — uma string de exibição mais longa que a precision especificada perde o final sem nenhuma indicação na saída de que houve truncamento, o que é aceitável para uma coluna de relatório de largura fixa e uma fonte real de bugs se a string completa importava.
+- **Nunca use texto do usuário como formato.** `String.format("discount of 10% for " + name)` lança exceção, porque `% f` parece um especificador. Passe o texto como argumento: `String.format("%s", texto)`.
+- **Argumentos a mais são ignorados sem aviso**, e um que falta lança `MissingFormatArgumentException`: `String.format("%s", "a", "b")` dá `a`.
+- **A precision em `%s` corta o texto sem aviso** (`%.7s` mantém 7 caracteres). A width nunca corta, só preenche.
 - **Um `Formatter` construído explicitamente segura um recurso e deve ser fechado** (ele implementa `AutoCloseable`) — especialmente quando apoiado em arquivo, onde um `Formatter` não fechado pode deixar saída em buffer sem descarregar; `String.format`/`printf` nunca expõem essa preocupação porque gerenciam seu próprio `Formatter` interno para você.
 - **Indexação relativa (`%<`) só reutiliza o argumento do especificador *imediatamente anterior*** — não é um mecanismo genérico de "voltar N argumentos", então reordenar especificadores em uma string de formato pode silenciosamente mudar para qual argumento `%<` agora aponta; um índice `n$` explícito é a escolha mais robusta assim que uma string de formato fica complexa o suficiente para que reordenação seja provável.
 - **Um `Formatter` explícito não é thread-safe.** Ele armazena sua saída em estado interno mutável, então compartilhar uma instância entre threads (ex.: colocá-lo em um campo `static` para "economizar recursos") corrompe a saída sob chamadas concorrentes. `String.format`/`printf` nunca sofrem isso porque cada chamada constrói seu próprio `Formatter` privado internamente.

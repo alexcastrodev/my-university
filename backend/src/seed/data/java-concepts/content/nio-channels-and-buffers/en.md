@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-21
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -18,7 +18,7 @@ updatedAt: 2026-08-21
 
 ### Channel vs. Stream: a different mental model, not just a new class name
 
-An `InputStream`/`OutputStream` pair is one-directional: one object reads, a different object writes, and both move raw bytes on demand. A `Channel` is a single object that can be read from *and* written to, and it never hands you a byte directly — it always fills or drains a `ByteBuffer` you provide:
+An `InputStream` only reads, and an `OutputStream` only writes. A `Channel` can do both, if it was opened for that (writing to a `FileChannel` opened with only `READ` throws `NonWritableChannelException`). And it never hands you a byte directly: it always fills or drains a `ByteBuffer` that you provide:
 
 ```java
 // classic stream: pull one array's worth of bytes at a time
@@ -133,6 +133,8 @@ try (FileChannel source = FileChannel.open(Path.of("large-upload.bin"), Standard
 
 The JVM delegates this, where the OS supports it, to a kernel-level operation (e.g. `sendfile` on Linux) — the data never crosses into user-space Java memory, which is what makes it faster than a manual read-into-buffer/write-from-buffer loop for large files.
 
+Careful with this loop: if another program shortens the file in the middle, `transferTo` returns 0 forever, and the loop never ends. Stop when it returns 0 on a blocking channel.
+
 ### Memory-mapped files: treating a file as an array of bytes
 
 `FileChannel.map()` asks the OS to map a region of a file directly into the process's address space, returned as a `MappedByteBuffer`; reading or writing that buffer reads or writes the file, with the OS paging data in on demand instead of the program issuing explicit `read`/`write` calls:
@@ -164,12 +166,20 @@ SocketChannel client = server.accept(); // returns immediately: a SocketChannel,
 SocketChannel channel = SocketChannel.open();
 channel.configureBlocking(false);
 channel.connect(new InetSocketAddress("localhost", 8350)); // returns immediately, connection in progress
+while (!channel.finishConnect()) {
+    // do something else; a real program waits with a Selector
+}
 
 ByteBuffer buf = ByteBuffer.allocate(256);
 int n = channel.read(buf); // returns immediately: 0 if no data is available yet, not a block
 ```
 
 That last line is the key behavioral difference from a blocking socket: `read()` on a non-blocking channel with nothing to read returns `0` right away instead of parking the thread, and `accept()` on a non-blocking server channel returns `null` instead of waiting for a connection. Polling every channel in a loop to see which one has data works but wastes CPU, which is exactly why non-blocking channels are almost always paired with a `Selector` — a single thread that blocks efficiently on *many* channels at once and wakes only when one of them is actually ready. That mechanism (registering channels, selection keys, the event loop) is covered in depth in the `jvm-concepts` module's `nio-servers-and-async` concept; this concept stops at the channel/buffer layer the selector sits on top of.
+
+Two details that break programs:
+
+- **Reading before the connection finishes is an error.** Without the `finishConnect()`, the `read` threw `NotYetConnectedException`.
+- **`write` may write only a part.** Asked to send 50 MB, a non-blocking channel wrote 2.6 MB and returned. Keep the buffer and go on while `buf.hasRemaining()`.
 
 ### Scatter/gather I/O: one call, many buffers
 
@@ -188,7 +198,7 @@ payload.flip();
 channel.write(buffers); // drains header, then payload, in order
 ```
 
-This avoids manually slicing one big buffer into a header region and a payload region — each part of the message gets its own buffer, and the channel handles filling/draining them in sequence.
+Each part of the message has its own buffer, with no manual slicing. But one call may bring only part of the data: when just 5 bytes had arrived, the 16-byte header stayed at position 5. Repeat the read until `header.hasRemaining()` is `false`.
 
 ## Trade-offs
 

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -38,7 +38,7 @@ URI mailto = new URI("mailto:someone@example.com");
 URI isbn   = URI.create("urn:isbn:0-486-27557-4");
 ```
 
-Neither of these can be opened as a stream — there's no `toURL()` for `mailto:` or `urn:` without a registered handler, because "how would you fetch it" isn't a question a URN answers.
+Neither of them is a page to download. `URI.create("urn:isbn:...").toURL()` throws `MalformedURLException: unknown protocol: urn`. For `mailto:`, the JDK does have a handler, so `toURL()` works, but it serves to send mail, and not to read.
 
 ### normalize(), relativize(), resolve()
 
@@ -55,13 +55,23 @@ base.relativize(
 
 `resolve` is what turns a relative link from an HTML page or a `Location` header into an absolute one against the page's own URL; `relativize` is its inverse, useful for printing shorter, relative links when you already know the base every reader is starting from. `normalize` only rewrites `.`/`..` segments — it does not follow redirects, check reachability, or fetch anything; it is pure string manipulation over the parsed components.
 
+**The final slash changes the result, and the argument can change the server:**
+
+```java
+URI.create("https://a.com/v1").resolve("orders/42");     // https://a.com/orders/42
+URI.create("https://a.com/v1/").resolve("orders/42");    // https://a.com/v1/orders/42
+URI.create("https://a.com/v1/").resolve("//evil.com/x"); // https://evil.com/x
+```
+
+If the second part comes from the user, check the `getHost()` of the result before using it. Otherwise your server may be led to call an internal address.
+
 ### Why `new URL(String)` is deprecated (since JDK 20)
 
 ```java
 URL url = new URL("https://example.com/page");   // deprecated since Java 20
 ```
 
-`URL`'s public constructors were deprecated because their syntax checking varied by scheme and was, in places, inconsistent with the RFC — a string that should have been rejected sometimes wasn't, depending on which handler happened to be installed. `URI`'s parsing is uniform RFC 3986 syntax checking regardless of scheme, so the recommended construction path is now URI-first:
+The public constructors of `URL` were deprecated because they check little, and in a different way for each scheme. `URI` checks the syntax in the same way for all of them (it follows RFC 2396, with some differences, and not the newer RFC 3986). So create the `URI` first:
 
 ```java
 URL url = URI.create("https://example.com/page").toURL();
@@ -85,14 +95,16 @@ try (InputStream in = url.openStream()) {
 }
 ```
 
-For anything beyond a GET-and-read-the-body — headers, POST bodies, timeouts, HTTP/2 — reach for `HttpClient` instead of `URLConnection`; `openStream()` remains useful for exactly the "just fetch these bytes" case.
+For almost everything else (headers, POST, HTTP/2), use `HttpClient`. **`openStream()` has no time limit by default**: if the server does not answer, the thread waits forever.
 
 ## Trade-offs
 
 - **A `URI` that parses successfully is not a `URI` that refers to anything real.** `new URI("https://this-domain-does-not-exist.invalid/")` succeeds — syntax validation and reachability are two entirely different questions, and only `toURL()` plus an actual connection attempt answers the second one.
 - **`normalize()` is purely syntactic.** It removes `..` and `.` segments textually; it has no notion of which segments are meaningful to the server (a `..` past the root, or a server that treats query parameters as significant to identity) and cannot substitute for a server-side canonical-URL policy.
 - **The deprecated `URL` constructors still work — they're deprecated, not removed** — existing code compiles today with a warning, not an error, so there's no forcing function to migrate beyond the warning itself; a codebase that never looks at compiler warnings will carry the deprecated form indefinitely.
-- **URN as a concept has essentially no runtime behavior in `java.net`.** There's no `URN` class and no dedicated resolution mechanism — treating something as a URN is purely a modeling choice about what the string *means*, enforced by convention (never calling `toURL()` on it), not by the type system.
+- **Do not compare `URL`s, nor use them in a `Set` or as a key in a `Map`.** `equals` and `hashCode` look up the address of the server on the network: `https://localhost/x` and `https://127.0.0.1/x` came out equal. Besides being slow, the result depends on the DNS. `URI` compares only the text.
+- **`getHost()` may be `null`** in a valid `URI`: it happened with `http://my_host/x`, because of the underscore. Containers and internal services often have names like that.
+- **There is no `URN` class.** A URN is a `URI` like any other, and Java has nothing to resolve it.
 
 ## Documentation Links
 

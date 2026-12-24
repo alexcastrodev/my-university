@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-21
+version: 1.1
+updatedAt: 2026-12-24
 title: "NIO Channels e Buffers: O Modelo de I/O Não Bloqueante"
 summary: Explica o modelo de Channel orientado a buffer em java.nio.channels, cobrindo o estado do ByteBuffer, buffers diretos vs. heap, zero-copy e I/O mapeado em memória do FileChannel, sockets não bloqueantes, e leituras/escritas scatter/gather.
 ---
@@ -20,7 +20,7 @@ summary: Explica o modelo de Channel orientado a buffer em java.nio.channels, co
 
 ### Channel vs. Stream: um modelo mental diferente, não só um novo nome de classe
 
-Um par `InputStream`/`OutputStream` é unidirecional: um objeto lê, outro objeto diferente escreve, e ambos movem bytes brutos sob demanda. Um `Channel` é um único objeto que pode ser lido *e* escrito, e nunca entrega um byte diretamente — ele sempre enche ou esvazia um `ByteBuffer` que você fornece:
+Um `InputStream` só lê, e um `OutputStream` só escreve. Um `Channel` pode fazer os dois, se foi aberto para isso (escrever em um `FileChannel` aberto só com `READ` lança `NonWritableChannelException`). E ele nunca entrega um byte diretamente: sempre enche ou esvazia um `ByteBuffer` que você fornece:
 
 ```java
 // classic stream: pull one array's worth of bytes at a time
@@ -135,6 +135,8 @@ try (FileChannel source = FileChannel.open(Path.of("large-upload.bin"), Standard
 
 A JVM delega isso, onde o SO suporta, a uma operação em nível de kernel (ex.: `sendfile` no Linux) — os dados nunca cruzam para a memória Java em user-space, o que é o que torna isso mais rápido que um loop manual de ler-para-buffer/escrever-de-buffer para arquivos grandes.
 
+Cuidado com este laço: se outro programa encurta o arquivo no meio, `transferTo` retorna 0 para sempre, e o laço nunca termina. Pare quando ele retornar 0 em um channel bloqueante.
+
 ### Arquivos mapeados em memória: tratando um arquivo como um array de bytes
 
 `FileChannel.map()` pede ao SO para mapear uma região de um arquivo diretamente no espaço de endereçamento do processo, retornado como um `MappedByteBuffer`; ler ou escrever nesse buffer lê ou escreve o arquivo, com o SO paginando os dados sob demanda em vez do programa emitir chamadas explícitas de `read`/`write`:
@@ -166,12 +168,20 @@ SocketChannel client = server.accept(); // returns immediately: a SocketChannel,
 SocketChannel channel = SocketChannel.open();
 channel.configureBlocking(false);
 channel.connect(new InetSocketAddress("localhost", 8350)); // returns immediately, connection in progress
+while (!channel.finishConnect()) {
+    // faz outra coisa; um programa real espera com um Selector
+}
 
 ByteBuffer buf = ByteBuffer.allocate(256);
 int n = channel.read(buf); // returns immediately: 0 if no data is available yet, not a block
 ```
 
 Essa última linha é a diferença comportamental chave em relação a um socket bloqueante: `read()` em um channel não bloqueante sem nada para ler retorna `0` imediatamente em vez de estacionar a thread, e `accept()` em um channel de servidor não bloqueante retorna `null` em vez de esperar por uma conexão. Fazer polling de cada channel em um loop para ver qual tem dados funciona, mas desperdiça CPU, motivo exato pelo qual channels não bloqueantes são quase sempre combinados com um `Selector` — uma única thread que bloqueia eficientemente em *muitos* channels ao mesmo tempo e só acorda quando um deles está de fato pronto. Esse mecanismo (registrar channels, selection keys, o event loop) é coberto em profundidade no conceito `nio-servers-and-async` do módulo `jvm-concepts`; este conceito para na camada channel/buffer sobre a qual o selector se apoia.
+
+Dois detalhes que quebram programas:
+
+- **Ler antes de a conexão terminar é um erro.** Sem o `finishConnect()`, o `read` lançou `NotYetConnectedException`.
+- **O `write` pode escrever só uma parte.** Ao mandar 50 MB, um channel não bloqueante escreveu 2,6 MB e retornou. Guarde o buffer e continue enquanto `buf.hasRemaining()`.
 
 ### Scatter/gather I/O: uma chamada, muitos buffers
 
@@ -190,7 +200,7 @@ payload.flip();
 channel.write(buffers); // drains header, then payload, in order
 ```
 
-Isso evita fatiar manualmente um buffer grande em uma região de cabeçalho e uma região de payload — cada parte da mensagem tem seu próprio buffer, e o channel cuida de enchê-los/esvaziá-los em sequência.
+Cada parte da mensagem tem seu buffer, sem fatiar nada à mão. Mas uma chamada pode trazer só parte dos dados: quando só 5 bytes tinham chegado, o cabeçalho de 16 bytes ficou na posição 5. Repita a leitura até `header.hasRemaining()` ser `false`.
 
 ## Trade-offs
 

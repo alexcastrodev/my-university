@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-21
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -99,8 +99,9 @@ class StartJoin {
 
     public static void main(String[] args) throws InterruptedException {
         data = 42;
-        Thread t = new Thread(() -> System.out.println(data)); // sees 42: start() happens-before it
+        Thread t = new Thread(() -> System.out.println(data)); // 42: start() happens-before it
         t.start();
+        t.join();   // without this, t could also print 99, written below
 
         Thread writer = new Thread(() -> data = 99);
         writer.start();
@@ -216,7 +217,8 @@ A thread that receives `this` through that listener callback can run before `val
 
 - **Happens-before is a partial order, not "everything before it in time."** Two actions with no rule connecting them are unordered no matter how many *other* happens-before edges exist elsewhere in the program — an unsynchronized read/write pair on a shared field is a data race even in a heavily-synchronized codebase, if nothing specifically orders that pair.
 - **Each rule only orders what it names.** The monitor lock rule only orders threads that both go through the *same* lock; the volatile rule only orders accesses to that *one* field. Reaching for a broader guarantee (e.g., ordering two independent fields together) needs a rule that actually spans them — a shared lock, or a single `volatile` gate as in the transitivity example above — not an assumption that "some synchronization nearby" is enough.
-- **The break in double-checked locking without `volatile` is invisible in the source and in most test runs.** The code compiles, and on many machines and JIT configurations it appears to work every time, because the reordering the JMM merely *permits* isn't guaranteed to actually happen on a given run:
+- **Double-checked locking without `volatile` passes in almost every test.** It compiles, and the reordering may never happen on your machine. If you only need lazy creation, there is a simpler way, with no `volatile` and no lock: a `static final` field in a nested class (`private static class Holder { static final Singleton INSTANCE = new Singleton(); }`), which the JVM initializes once, on the first use.
+- **A missing `volatile` can also cause an infinite loop.** A thread with `while (!stop) i++;` went on running 3 seconds after another one did `stop = true`: the JIT read the field once and never again.
   ```java
   private static Singleton instance; // missing volatile — compiles fine, races silently
   ```
