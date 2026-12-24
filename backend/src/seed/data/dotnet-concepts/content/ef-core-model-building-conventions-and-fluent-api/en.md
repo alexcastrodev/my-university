@@ -1,235 +1,134 @@
 ---
-version: 1.1
-updatedAt: 2026-11-12
+version: 1.2
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-EF Core builds its model from three sources of configuration: conventions that
-read your classes, data annotations (attributes) on them, and the Fluent API in
-`OnModelCreating`. When two of them disagree, one wins, and the rule is not
-obvious in every case. This concept shows the precedence by inspecting the real
-model and the real migration, how to apply a default to many properties without
-breaking that precedence, how to keep configuration in one class per entity, how
-`HasData` differs from runtime seeding in the generated migration, and when a
-compiled model is worth generating.
+I have this field, with a limit of 50 letters:
+
+```csharp
+[MaxLength(50)]
+public string Nickname { get; set; } = "";
+```
+
+And, in another file, somebody put a general rule: "every text has 200". The result in the model was **200**. My limit was ignored, without a warning.
+
+EF Core needs to know how your tables are. You can say it in three ways, and they give orders to each other, as in a company: whoever is higher up decides.
 
 ## Use Cases
 
-- Deciding where a rule such as "names are at most 100 characters" should live:
-  an attribute, `OnModelCreating`, or a default for every string.
-- Explaining why a `[MaxLength(50)]` on a property seems to be ignored.
-- Splitting a 400-line `OnModelCreating` into something reviewable.
-- Seeding lookup rows so they travel with the migrations.
-- Reducing the first-query latency of an app with a very large model.
+- Understanding why a column came out with another size or name.
+- Organizing the configuration of a system with many tables.
+- Making a search faster with an index.
 
 ## Deep Dive
 
-### Convention, annotation, Fluent API: who wins
+I ran everything on .NET 10.0.16 and 11.0.1, with PostgreSQL 18.
 
-EF Core records how each piece of configuration was made, as a
-`ConfigurationSource`: `Convention`, `DataAnnotation` or `Explicit` (Fluent API).
-A source can only be overridden by an equal or stronger one, so the order is
-Fluent API over data annotation over convention. Take this entity:
+### The three ways
+
+| | Example | Strength |
+|---|---|---|
+| **Convention**: it guesses | `Id` becomes the key | Weak |
+| **Attribute**: a note on the property | `[MaxLength(50)]` | Medium |
+| **Fluent API**: code in the `DbContext` | `.HasMaxLength(100)` | **Strong** |
+
+With an attribute of 50 and a Fluent API of 100 on the same property, the result was 100.
+
+### What it guesses alone
+
+- `Id`, or `CustomerId` in the class `Customer`, is the key;
+- `string` cannot be empty in the database, and `string?` can;
+- `CustomerId` in the class `Order` links to `Customer`, and gets an index.
+
+So start by writing only the class. Configure what is **different**.
+
+### One configuration class for each table
 
 ```csharp
-public class Product
+public class CustomerConfiguration : IEntityTypeConfiguration<Customer>
 {
-    public int Id { get; set; }                  // convention: primary key
-    public string Plain { get; set; } = "";      // convention: required (non-nullable string)
-    [MaxLength(50)]
-    public string Annotated { get; set; } = "";  // data annotation
-    [MaxLength(50)]
-    public string Both { get; set; } = "";       // annotation and Fluent API disagree
-    public string? Optional { get; set; }        // convention: nullable reference type, nullable column
-}
-// OnModelCreating: modelBuilder.Entity<Product>().Property(p => p.Both).HasMaxLength(100);
-```
-
-Reading the design-time model (`IDesignTimeModel`, cast to `IConventionProperty`)
-prints the value and the source of each facet:
-
-```
-property     maxLength  required  maxLength set by
-Id           -          True      -
-Plain        -          True      -
-Annotated    50         True      DataAnnotation
-Both         100        True      Explicit
-Optional     -          False     -
-```
-
-`Both` is 100: the Fluent API beat the attribute. The nullable annotation of the
-C# type (`string?`) decided `Optional`, which is the convention at work.
-
-The Fluent API method you pick also decides what kind of member you get. Since EF Core
-11, `Property(c => c.Tags)` on a `List<string>` always configures a scalar property,
-no longer a primitive collection, so in my run `Tags.Contains("a")` failed with
-`could not be translated` on both SQLite and SQL Server. Let the convention discover
-the collection, or configure it with `PrimitiveCollection(c => c.Tags)`, and the same
-query translates again.
-
-### A default for many properties, without losing precedence
-
-Repeating `HasMaxLength` on every string is noise, so there are two ways to set a
-default. They behave differently, and the difference is a trap. Pre-convention
-configuration in `ConfigureConventions` runs before the conventions, but it counts
-as explicit configuration:
-
-```csharp
-protected override void ConfigureConventions(ModelConfigurationBuilder b)
-    => b.Properties<string>().HaveMaxLength(200);
-```
-
-Running the same entity with it gives:
-
-```
-Annotated    200   Explicit      <- the [MaxLength(50)] lost
-Both         100   Explicit      <- a later Fluent call still wins
-Plain        200   Explicit
-Optional     200   Explicit
-```
-
-The official page says this directly: pre-convention configuration overrides all
-conventions and data annotations. If you want a default that annotations can
-still override, register a model finalizing convention, which uses the convention
-builder and so never overrides an attribute or a Fluent call:
-
-```csharp
-class DefaultLength : IModelFinalizingConvention
-{
-    public void ProcessModelFinalizing(IConventionModelBuilder model, IConventionContext<IConventionModelBuilder> ctx)
+    public void Configure(EntityTypeBuilder<Customer> builder)
     {
-        foreach (var p in model.Metadata.GetEntityTypes()
-                     .SelectMany(e => e.GetDeclaredProperties())
-                     .Where(p => p.ClrType == typeof(string)))
-            p.Builder.HasMaxLength(200);
+        builder.ToTable("customers");
+        builder.Property(c => c.Name).HasMaxLength(100);
+        builder.HasIndex(c => c.Email).IsUnique();
     }
 }
-// ConfigureConventions: b.Conventions.Add(_ => new DefaultLength());
 ```
-
-```
-Annotated    50    DataAnnotation   <- the attribute survives
-Both         100   Explicit
-Plain        200   Convention
-Optional     200   Convention
-```
-
-Use `Properties<T>()` for a rule that must hold everywhere (all `Money` values
-use this converter) and a finalizing convention for a default that exceptions may
-override. Custom conventions arrived in EF Core 7.
-
-One practical trap when experimenting: EF Core builds the model once per context
-type and caches it. My first run, with a single context class switched by a
-constructor argument, printed identical results for every mode. Each variant
-needed its own `DbContext` subclass.
-
-### One configuration class per entity
-
-`IEntityTypeConfiguration<T>` moves the Fluent calls out of `OnModelCreating`,
-and one call finds them all:
 
 ```csharp
-public class ProductConfiguration : IEntityTypeConfiguration<Product>
+protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+    modelBuilder.ApplyConfigurationsFromAssembly(typeof(ShopDb).Assembly);
+```
+
+This line finds all of them. The `DbContext` stays small, and your class stays free from notes about the database.
+
+### The general rule that ignored my limit
+
+```csharp
+protected override void ConfigureConventions(ModelConfigurationBuilder builder) =>
+    builder.Properties<string>().HaveMaxLength(200);
+```
+
+The name says "conventions", but it has the strength of the Fluent API. So it wins over the attributes:
+
+| Property | Without a rule | With `HaveMaxLength(200)` | With a real convention |
+|---|---|---|---|
+| Without anything | no limit | 200 | 200 |
+| `[MaxLength(50)]` | 50 | **200** | 50 |
+| Fluent API with 100 | 100 | 100 | 100 |
+
+If you want a default value that accepts exceptions, make a real convention:
+
+```csharp
+public class DefaultTextLength : IModelFinalizingConvention
 {
-    public void Configure(EntityTypeBuilder<Product> b)
+    public void ProcessModelFinalizing(
+        IConventionModelBuilder modelBuilder,
+        IConventionContext<IConventionModelBuilder> context)
     {
-        b.ToTable("products");
-        b.Property(p => p.Sku).HasMaxLength(20);
-        b.HasIndex(p => p.Sku).IsUnique();
-        b.Property(p => p.Price).HasColumnName("unit_price");
-        b.Property(p => p.Name).HasMaxLength(150);   // Name also has [MaxLength(100)]
+        var texts = modelBuilder.Metadata.GetEntityTypes()
+            .SelectMany(entity => entity.GetDeclaredProperties())
+            .Where(property => property.ClrType == typeof(string));
+
+        foreach (var text in texts)
+            text.Builder.HasMaxLength(200);
     }
 }
-
-protected override void OnModelCreating(ModelBuilder mb)
-    => mb.ApplyConfigurationsFromAssembly(typeof(ShopContext).Assembly);
 ```
-
-Adding a migration with `dotnet ef migrations add Initial` shows the combined
-result of all three sources. The columns below came out of the generated file:
 
 ```csharp
-migrationBuilder.CreateTable(
-    name: "products",                                   // Fluent: ToTable
-    columns: table => new
-    {
-        Id = table.Column<int>(type: "INTEGER", nullable: false)
-            .Annotation("Sqlite:Autoincrement", true),  // convention: int key
-        Name = table.Column<string>(type: "TEXT", maxLength: 150, nullable: false), // Fluent beat [MaxLength(100)]
-        Sku = table.Column<string>(type: "TEXT", maxLength: 20, nullable: false),
-        unit_price = table.Column<decimal>(type: "TEXT", nullable: false),
-        CategoryId = table.Column<int>(type: "INTEGER", nullable: false),           // convention: required FK
-        Note = table.Column<string>(type: "TEXT", nullable: true)
-    },
-    constraints: table =>
-    {
-        table.PrimaryKey("PK_products", x => x.Id);
-        table.ForeignKey("FK_products_Categories_CategoryId", x => x.CategoryId,
-            principalTable: "Categories", principalColumn: "Id",
-            onDelete: ReferentialAction.Cascade);       // convention: required relationship cascades
-    });
+builder.Conventions.Add(_ => new DefaultTextLength());
 ```
 
-Notice two provider facts. A `decimal` is stored as `TEXT` on SQLite, and the
-`maxLength: 80` the model carries for a `[MaxLength(80)]` property never reaches
-the SQLite `CREATE TABLE`, which just says `TEXT`. The model keeps the metadata;
-whether the database enforces it is up to the provider.
+Use `Properties<T>()` for what **has no** exception, and this one for the rest.
 
-### HasData versus runtime seeding, in the migration
+### The index is worth more than all the rest
 
-`HasData` is part of the model, so it lands in the migration. `UseSeeding` is code
-that runs after `Migrate()`, so it does not. Both were configured in the same
-project:
+I searched for a customer among 300,000:
 
-```csharp
-// CategoryConfiguration: b.HasData(new Category { Id = 1, Name = "Books" }, new Category { Id = 2, Name = "Games" });
-// OnConfiguring: UseSeeding(... add Category { Id = 3, Name = "Added at runtime" } if missing ...)
-```
+| Column | Time of each search |
+|---|---|
+| Without an index | 18.3 ms |
+| With an index | **0.4 ms** |
 
-The migration contains `InsertData` for rows 1 and 2 only. After `Migrate()` the
-table held `1 Books`, `2 Games` and `3 Added at runtime`. The CRUD and seeding
-concept covers the trade-off between the two; the model-building angle is that
-`HasData` needs explicit key values and turns every edit to the data into a new
-migration.
+It is the difference between reading the whole book and looking at the index at the end. `HasIndex` creates it. EF Core only does it alone for the columns that link tables. For the ones you use in searches, **you** need to ask.
 
-### Compiled models
+And `IsUnique()` guarantees that there are no repeated ones, even with two people registering together.
 
-`dotnet ef dbcontext optimize` generates C# that builds the model directly
-(five files for the two-entity model here). You opt in with
-`options.UseModel(Shop.CompiledModels.ShopContextModel.Instance)`. With it on, my
-queries ran and `OnModelCreating` was not called. The official guidance is to use
-compiled models only when startup is slow, which means models with hundreds to
-thousands of entity types, and lists limitations: no global query filters, no lazy
-loading or change-tracking proxies, and the model must be regenerated by hand
-whenever its definition changes. In my test `Migrate()` still ran
-`OnModelCreating`, because it needs the design-time model.
+### Always look at the result
+
+The model is only a drawing. What counts is what goes to the database. Read [the migration](ef-core-migrations-workflow) that it generated:
+
+- `decimal` without a precision accepts any size in PostgreSQL. In SQL Server, say it: `.HasPrecision(18, 2)`;
+- a text without a limit becomes `text` in PostgreSQL.
 
 ## Trade-offs
 
-- **Pre-convention defaults silently beat annotations.** A developer adds
-  `[MaxLength(50)]`, the column stays at the global default, and nothing warns.
-  ```csharp
-  b.Properties<string>().HaveMaxLength(200); // [MaxLength(50)] on a property no longer applies
-  ```
-  Prefer a finalizing convention when attributes should keep working.
-- **Annotations put persistence rules on the entity.** `[MaxLength]` and
-  `[Column]` are readable next to the property, but they couple a domain class to
-  EF Core, which matters for the DDD style in the mapping concept. Keep rich
-  models clean and configure them in `IEntityTypeConfiguration<T>`.
-- **Conventions change the database without a visible line of code.** A non-null
-  `int CategoryId` made the relationship required and the delete cascade. Check
-  the generated migration, not just the C#.
-  ```csharp
-  public int? CategoryId { get; set; } // optional: ClientSetNull, no ON DELETE CASCADE in the DDL
-  ```
-- **Several places can configure the same facet.** The last explicit call wins, so
-  a `HasMaxLength` in `OnModelCreating` after `ApplyConfigurationsFromAssembly` can
-  override the configuration class. Keep each facet in one place.
-- **Provider mapping varies.** `decimal` became `TEXT` on SQLite, and lengths are
-  not enforced there. A test on SQLite does not prove the SQL Server column shape.
-- **Compiled models go stale.** Change the model and forget to run
-  `dotnet ef dbcontext optimize`, and the app runs with the old shape. Regenerate
-  in the build, and skip the feature for small models.
+- **Attributes are easier to see**, next to the property. For a small project, they are enough. Choose one way and use it in everything.
+- **Each index makes the writing a little slower**, and takes up space. Create it for the searches you really make.
+- **EF Core builds the model only once.** If the configuration changes for each customer, this does not work without extra care.
 
 ## Lab
 

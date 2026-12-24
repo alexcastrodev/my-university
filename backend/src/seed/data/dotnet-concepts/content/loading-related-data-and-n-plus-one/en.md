@@ -1,162 +1,104 @@
 ---
-version: 1.2
-updatedAt: 2026-11-20
+version: 1.3
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-EF Core does not load related entities unless you ask. How you ask decides
-whether a page needs one query, a handful, or hundreds. The classic failure is
-N+1: one query for a list, then one more per row to fetch something related.
-The opposite failure is a single enormous join that repeats the parent's columns
-for every child and multiplies row counts. Knowing `Include`, split queries,
-projections, and what lazy loading really does lets you pick the shape on
-purpose and prove it by reading the SQL.
+A screen shows 1,000 orders, with the name of the customer and how many items there are. I made it in three ways:
+
+| Way | Queries | Time |
+|---|---|---|
+| Fetching the details inside the `foreach` | **1,201** | 588 ms |
+| `Include` | 1 | 51 ms |
+| `Select` | 1 | **7 ms** |
+
+In the first one, it is as if you went to the market for each item on the list: one trip for the milk, another one for the bread. The market is fast. What tires you is the road.
+
+This has a name: **N+1**. One query for the list, and one more for each line. And my database was next door: with a network in the middle, each trip costs more.
 
 ## Use Cases
 
-- A list of orders that must show each customer's name without one query per
-  row.
-- Loading an order with its lines and each line's product in a single use case.
-- A report that joins two collections and suddenly returns millions of rows.
-- Finding out why an endpoint that was fast in development issues 300 queries
-  against the production data.
+- A list that got slow when the data grew.
+- Showing orders with the customer and the items.
+- Reviewing a code before it goes to production.
 
 ## Deep Dive
 
-### Eager loading with Include
+I ran everything on .NET 10.0.16 and 11.0.1, with PostgreSQL 18: 200 customers, 1,000 orders and 10,000 items. The times are from .NET 10.
 
-`Include` and `ThenInclude` add the related data to the same query as joins,
-and the result is tracked as a graph:
+### How it appears
+
+```csharp
+var orders = await db.Orders.ToListAsync();
+foreach (var order in orders)
+    Console.WriteLine($"{order.Customer.Name}: {order.Lines.Count} items");
+```
+
+There is nothing strange in this code. That is the problem. What happens depends on the configuration:
+
+- **normal**: `order.Customer` is `null`, and you receive a `NullReferenceException`. It is ugly, but honest;
+- **with *lazy loading* turned on**: each access goes to the database, hidden. It works, and you only notice it with a lot of data.
+
+With 3 orders on your machine, nobody sees it. With 1,000 in production, everybody does.
+
+### Solution 1: `Select`, to show
+
+```csharp
+var rows = await db.Orders
+    .Select(o => new OrderRow(o.Id, o.Customer.Name, o.Lines.Count))
+    .ToListAsync();
+```
+
+Ask only for what appears on the screen. The database counts the items by itself, and sends 1,000 short lines. **It is the best one for lists**, and does not need `Include`.
+
+### Solution 2: `Include`, to change
 
 ```csharp
 var order = await db.Orders
+    .Include(o => o.Customer)
     .Include(o => o.Lines)
-        .ThenInclude(l => l.Product)
-    .SingleAsync(o => o.Id == id, ct);
+    .SingleAsync(o => o.Id == id);
 ```
 
-Use a filtered include when you need only part of the collection:
+When you need the whole objects, to change and save. You can filter: `.Include(o => o.Lines.Where(l => l.Price > 10))`.
 
-```csharp
-var orders = await db.Orders
-    .Include(o => o.Lines.Where(l => l.Quantity > 10))
-    .ToListAsync(ct);
-```
+### The trap of two lists
 
-### Cartesian explosion and split queries
+I put two lists in the same `Include`: items (10 for each order) and payments (10 for each order).
 
-Including two collections of the same parent in one query joins both, and the
-database returns every combination: 10 lines times 10 payments is 100 rows per
-order, with the order's own columns repeated on each. `AsSplitQuery` sends one
-query per collection instead:
+| | Lines that came from the database | Time |
+|---|---|---|
+| One query | **100,000** | 287 ms |
+| `AsSplitQuery()` | 21,000 | 43 ms |
+
+To bring them together, the database combines each item with each payment: 10 × 10 = 100 lines for each order. `AsSplitQuery` makes one query for each list:
 
 ```csharp
 var orders = await db.Orders
     .Include(o => o.Lines)
     .Include(o => o.Payments)
     .AsSplitQuery()
-    .ToListAsync(ct);
-// SELECT ... FROM orders
-// SELECT ... FROM lines JOIN orders ...
-// SELECT ... FROM payments JOIN orders ...
+    .ToListAsync();
 ```
 
-A single query gives one consistent snapshot of the data, and a split query
-gives several round trips that can each see different data if rows change in
-between. Wrap it in a serializable or snapshot transaction when that matters
-(which can cost performance of its own), or set
-`UseQuerySplittingBehavior` once for the whole context and override with
-`AsSingleQuery` where a single query is better. Up to EF Core 10, when a concurrent
-change left child rows that could not be matched to their parents, EF silently
-returned an empty collection. EF Core 11
-[throws `DbQueryConcurrencyException` instead](https://learn.microsoft.com/en-us/ef/core/what-is-new/ef-core-11.0/breaking-changes#split-queries-now-throw-when-concurrent-modifications-are-detected)
-("The results of a split query could not be correlated because the data was modified
-concurrently..."), and the documented fix is to retry the query, wrap it in a
-serializable or snapshot transaction, or use a single query. SQLite does not reproduce
-the race, but PostgreSQL 18.7 does. An interceptor inserted a blog with id 2 and a post
-through a second connection right after the first command of
-`Include(...).AsSplitQuery()` ran, when blogs 1 and 3 already existed. EF Core 10 (Npgsql
-10.0.4) returned blog 1 with its post and blog 3 with 0 posts although it has one. EF
-Core 11.0.0 (Npgsql 11.0.0) threw the exception. Deleting the posts between the two
-commands threw on neither: the blog came back with 0 posts, so the exception covers rows
-that cannot be correlated, not every concurrent change.
+It has a price: between one query and the other, somebody can change the data.
 
-### N+1 and lazy loading
+### Seeing the queries
 
-N+1 happens when code loops over a result and touches a navigation that was not
-loaded:
+Do not guess. Turn on the log in development:
 
 ```csharp
-var orders = await db.Orders.ToListAsync(ct);          // 1 query
-foreach (var o in orders)
-    Console.WriteLine(o.Customer.Name);                // +1 query per order, if lazy loading is on
+options.UseNpgsql(connectionString)
+    .LogTo(Console.WriteLine, LogLevel.Information);
 ```
 
-With the lazy loading proxies package, each navigation access triggers a hidden
-query, which makes this bug invisible in the code. Without lazy loading,
-`o.Customer` is simply `null` and you get a different bug. Both are fixed by
-deciding what the use case needs and loading it up front, either with `Include`
-or, better for reads, with a projection.
-
-### Projections load exactly what you show
-
-A `Select` into a DTO builds a query with only the columns used, needs no
-tracking, and makes the join implicit:
-
-```csharp
-var rows = await db.Orders
-    .Select(o => new OrderListItem(
-        o.Id.Value,
-        o.Customer.Name,
-        o.Lines.Count,
-        o.Lines.Sum(l => l.Quantity * l.Price.Amount)))
-    .ToListAsync(ct);
-```
-
-### Read the SQL
-
-You cannot reason about the number of queries without looking at them.
-`ToQueryString()` shows the SQL for a query without running it, and logging
-shows the real traffic:
-
-```csharp
-Console.WriteLine(db.Orders.Include(o => o.Lines).ToQueryString());
-
-// Or log every command during development:
-options.LogTo(Console.WriteLine, LogLevel.Information).EnableSensitiveDataLogging();
-```
-
-Add a test that counts the commands for a key endpoint, so a new `foreach` that
-causes N+1 fails the build instead of the production database.
+Open the screen and count. If the number of queries **grows with the number of lines**, it is N+1. More ways in [the diagnostics of EF Core](ef-core-logging-query-tags-and-diagnostics).
 
 ## Trade-offs
 
-- **`Include` returns more than you need.** It loads every column of every
-  related row, tracks all of it, and still produces a join. For a list screen
-  that shows three fields, a projection does the same job with a fraction of the
-  data.
-- **Split queries trade correctness for size.** Between the first and second
-  query another transaction can commit, so the children may not match the parent
-  you already read.
-  ```csharp
-  // Parent read at T1, lines read at T2: an order can appear with lines that were added after T1.
-  ```
-- **Split queries with paging need a deterministic order.** Each query repeats
-  the `Skip` and `Take`, so without an `OrderBy` on a unique key the database may
-  pick different parents for each query and the children no longer match the
-  page. EF Core 10 made the ordering of the split queries consistent, but the
-  documentation still says to always make the ordering fully unique.
-  ```csharp
-  db.Orders.Include(o => o.Lines).AsSplitQuery()
-      .OrderBy(o => o.CreatedAt).ThenBy(o => o.Id) // unique tie-breaker
-      .Skip(40).Take(20);
-  ```
-- **Lazy loading hides N+1 behind property access.** It is convenient for
-  small tools and dangerous in request handlers, where one innocent loop turns
-  into hundreds of round trips. Prefer explicit loading and keep proxies out of
-  domain models, which need virtual members for them to work.
-- **Counting queries needs tooling.** The SQL log is noisy and the N+1 is only
-  obvious with realistic data volumes, so test with more than three rows.
+- **I do not recommend turning on lazy loading.** It exchanges an error that you see for a slowness that you do not.
+- **`Include` for everything is also bad.** It brings columns that nobody uses. Ask for what you need.
+- **Always use pages.** Even with a good query, bringing 1,000 orders for a screen is a lot.
 
 ## Documentation Links
 

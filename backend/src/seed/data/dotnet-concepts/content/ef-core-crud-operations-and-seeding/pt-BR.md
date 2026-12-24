@@ -1,219 +1,159 @@
 ---
-version: 1.0
-updatedAt: 2026-10-05
+version: 1.1
+updatedAt: 2026-12-24
 title: "Operações CRUD no EF Core e Seeding"
-summary: Modelo, DbContext e registro com SQLite, Add versus SaveChanges, FindAsync e projeção, update e delete em massa, e seeding de dados de referência com UseSeeding e HasData.
+summary: "Adicionei um cliente, nenhum erro apareceu, e o cliente não estava no banco. As quatro operações básicas do EF Core, e a linha que faz o trabalho de verdade."
 ---
 ## Objective
 
-O EF Core troca SQL escrito à mão por objetos C#: você descreve suas tabelas como
-classes, e um `DbContext` transforma o que você faz com esses objetos em
-`INSERT`, `SELECT`, `UPDATE` e `DELETE`. O objetivo é ligar um contexto a um
-banco (SQLite aqui, com o mesmo formato para PostgreSQL), escrever as quatro
-operações de CRUD do jeito que o EF Core espera, saber quais chamadas tocam o
-banco e quais só registram intenção, e semear os dados de referência que uma
-foreign key exige antes de a primeira linha poder ser inserida.
+```csharp
+db.Customers.Add(new Customer { Name = "Zoe", Email = "zoe@shop.com" });
+```
+
+Rodei essa linha e contei os clientes chamados Zoe no banco: **0**. Nenhum erro, nenhum aviso.
+
+O EF Core funciona como uma lista de compras. O `Add` só escreve na lista. Quem vai ao mercado é o `SaveChangesAsync`. Depois de chamá-lo, a contagem deu 1.
+
+Esta lição mostra as quatro operações que todo sistema faz: criar, ler, atualizar e apagar.
 
 ## Use Cases
 
-- Trocar uma `List<T>` em memória por trás de uma API de protótipo por um banco
-  de verdade, sem mudar o contrato dos endpoints.
-- Criar um jogo que referencia um gênero por foreign key, o que só funciona se
-  os gêneros já existirem.
-- Devolver uma tela de lista sem carregar entidades que a tela não mostra.
-- Excluir ou atualizar uma linha por id com um único comando, sem carregá-la
-  antes.
+- Fazer as primeiras telas de um sistema com banco.
+- Mudar muitas linhas sem carregá-las.
+- Pôr os dados iniciais de que o sistema precisa para funcionar.
 
 ## Deep Dive
 
-### Modelo, contexto, registro
+Rodei tudo no .NET 10.0.16 e no 11.0.1, com PostgreSQL 18.
 
-O modelo são classes simples. Cada tabela é uma classe; uma foreign key é uma
-propriedade de id mais uma propriedade de navegação opcional:
+### O modelo
 
 ```csharp
-public class Genre
+public class Customer
 {
     public int Id { get; set; }
-    public required string Name { get; set; }
+    public string Name { get; set; } = "";
+    public string Email { get; set; } = "";
 }
 
-public class Game
+public class ShopDb(DbContextOptions<ShopDb> options) : DbContext(options)
 {
-    public int Id { get; set; }
-    public required string Name { get; set; }
-    public int GenreId { get; set; }       // a coluna da foreign key
-    public Genre? Genre { get; set; }      // navegação, null a menos que carregada
-    public decimal Price { get; set; }
-    public DateOnly ReleaseDate { get; set; }
+    public DbSet<Customer> Customers => Set<Customer>();
 }
 ```
 
-`required` faz o compilador exigir um valor na construção, o que combina com um
-nome que nunca pode ser vazio. `GenreId` não é anulável, então todo jogo precisa
-de um gênero: o relacionamento é obrigatório. Manter `GenreId` e `Genre` juntos
-é um bom hábito: você consegue definir o id sem carregar a linha relacionada.
-
-O contexto lista as tabelas como propriedades `DbSet<T>` e recebe sua
-configuração por `DbContextOptions`:
-
 ```csharp
-public class GameStoreContext(DbContextOptions<GameStoreContext> options) : DbContext(options)
-{
-    public DbSet<Game> Games => Set<Game>();
-    public DbSet<Genre> Genres => Set<Genre>();
-}
+builder.Services.AddDbContext<ShopDb>(options => options.UseNpgsql(connectionString));
 ```
 
-Registre-o no SQLite com uma chamada. Ela registra o contexto como scoped (veja
-o conceito de DI):
+Cada classe é uma tabela, e cada propriedade é uma coluna. O `ShopDb` é a porta para o banco.
+
+### Criar
 
 ```csharp
-var connString = builder.Configuration.GetConnectionString("GameStore");
-builder.Services.AddSqlite<GameStoreContext>(connString);
+var customer = new Customer { Name = "Zoe", Email = "zoe@shop.com" };
+db.Customers.Add(customer);
+await db.SaveChangesAsync();
+
+Console.WriteLine(customer.Id);
 ```
 
-Pacotes: `Microsoft.EntityFrameworkCore.Sqlite` para o provider e
-`Microsoft.EntityFrameworkCore.Design` para as ferramentas do `dotnet ef`. Para
-mirar o PostgreSQL depois, o modelo continua e só mudam o pacote do provider e a
-chamada `UseNpgsql`.
+Depois de salvar, o `Id` que o banco escolheu já está no objeto.
 
-### Create: `Add` registra intenção, `SaveChangesAsync` grava
+Você pode pôr várias coisas na lista e chamar o `SaveChangesAsync` uma vez só. Elas vão juntas: **ou tudo é salvo, ou nada é**.
 
-```csharp
-var game = new Game { Name = dto.Name, GenreId = dto.GenreId, Price = dto.Price, ReleaseDate = dto.ReleaseDate };
-db.Games.Add(game);          // rastreado como Added; nada enviado ao banco ainda
-await db.SaveChangesAsync(); // INSERT; game.Id agora é o valor gerado
-```
-
-`Add` só registra a entidade no change tracker. O banco é tocado no
-`SaveChangesAsync`, que traduz todas as mudanças pendentes em SQL, numa única
-transação. Esquecê-lo é um bug clássico: o endpoint responde `201` e nada foi
-gravado. Depois da chamada, a entidade guarda o id que o banco gerou, que é o
-que você coloca no header `Location`.
-
-### Read: `FindAsync`, queries e projeção
-
-`FindAsync(id)` busca pela chave primária, olhando primeiro o change tracker e
-depois o banco, e devolve `null` quando não há linha:
+### Ler
 
 ```csharp
-var game = await db.Games.FindAsync(id);
-```
+var one = await db.Customers.FindAsync(id);
 
-Para listas, escreva uma query LINQ e projete no formato que você vai devolver.
-O EF Core traduz o join e seleciona só as colunas usadas, então `Include` não é
-necessário, e `AsNoTracking` pula o change tracking porque nada será modificado:
-
-```csharp
-var games = await db.Games
-    .Select(g => new GameSummaryDto(g.Id, g.Name, g.Genre!.Name, g.Price, g.ReleaseDate))
-    .AsNoTracking()
+var list = await db.Customers
+    .Where(c => c.Name.StartsWith("A"))
+    .OrderBy(c => c.Name)
+    .Select(c => new { c.Id, c.Name })
+    .Take(20)
     .ToListAsync();
 ```
 
-O `!` depois de `Genre` diz ao compilador que a navegação não é nula dentro
-desta query; o EF Core resolve isso no SQL. A query só roda no `ToListAsync`; até
-lá é uma descrição. Se você carrega entidades em vez de projetar e depois lê
-`game.Genre.Name`, precisa de `.Include(g => g.Genre)` ou `Genre` será `null`.
+- `FindAsync` busca pela chave, e devolve `null` se não existe.
+- A consulta só vai ao banco no `ToListAsync`. Antes dele, você só está montando o pedido.
+- O `Select` traz só o que você vai mostrar. O `Take` te protege de uma tabela que cresceu.
 
-### Update: carregar, alterar, salvar
-
-O change tracker lembra os valores originais do que carregou, então uma
-atualização é só atribuir propriedades e salvar:
+### Atualizar
 
 ```csharp
-var game = await db.Games.FindAsync(id);
-if (game is null) return Results.NotFound();
+var customer = await db.Customers.FindAsync(id);
+if (customer is null) return Results.NotFound();
 
-game.Name = dto.Name;
-game.Price = dto.Price;
-await db.SaveChangesAsync();     // UPDATE só das colunas que mudaram
+customer.Name = "Zoe Silva";
+await db.SaveChangesAsync();
 ```
 
-Para uma mudança de uma linha que não precisa de leitura antes, uma atualização
-em massa roda um único comando e pula o tracker:
+Não há um comando `Update` aqui. O EF Core [percebe o que mudou](dbcontext-lifetime-and-change-tracking), e manda só aquela coluna.
+
+### Apagar
 
 ```csharp
-await db.Games.Where(g => g.Id == id)
-    .ExecuteUpdateAsync(s => s.SetProperty(g => g.Price, newPrice));
+db.Customers.Remove(customer);
+await db.SaveChangesAsync();
 ```
 
-### Delete: `Remove` ou exclusão em massa
+Olhe antes o que vai junto: apagar um cliente pode [apagar os pedidos](relationships-keys-and-delete-behavior).
+
+### Muitas linhas de uma vez
+
+Para dobrar o preço de 10.000 linhas:
+
+| Jeito | Tempo |
+|---|---|
+| Carregar todas, mudar e salvar | 372 ms |
+| `ExecuteUpdateAsync` | **83 ms** |
 
 ```csharp
-db.Games.Remove(game);
-await db.SaveChangesAsync();                       // carrega, depois exclui
+await db.Lines.ExecuteUpdateAsync(set =>
+    set.SetProperty(line => line.Price, line => line.Price * 2));
 
-await db.Games.Where(g => g.Id == id).ExecuteDeleteAsync();  // um comando, sem carregar
+await db.Lines.Where(line => line.Price == 0).ExecuteDeleteAsync();
 ```
 
-`ExecuteDeleteAsync` executa na hora e não precisa de `SaveChanges`. É eficiente
-e idempotente (zero linhas afetadas quando o id já sumiu), o que combina com um
-endpoint de `DELETE`.
+Ele faz a mudança dentro do banco, sem trazer nada. Mas cuidado: **vai na hora**, sem `SaveChangesAsync`. E um `Where` esquecido muda a tabela inteira.
 
-### Seeding de dados de referência
+### O banco é o último guarda
 
-Um jogo tem `GenreId` obrigatório, então inserir um jogo com a tabela `Genres`
-vazia falha na foreign key. Os dados de referência precisam existir antes. O EF
-Core tem dois mecanismos:
+Tentei um pedido para um cliente que não existe, e um e-mail que já estava cadastrado:
 
-- **`HasData`** no `OnModelCreating` declara as linhas como parte do modelo,
-  então elas entram nas migrations. Bom para valores fixos com ids explícitos.
-- **`UseSeeding` e `UseAsyncSeeding`** (EF Core 9 em diante) rodam código depois
-  que o banco é criado ou migrado. Bom para lógica e para dados que não valem
-  ser codificados numa migration.
+```text
+23503: insert or update on table "Orders" violates foreign key constraint
+23505: duplicate key value violates unique constraint "IX_Customers_Email"
+```
+
+Eles chegam como `DbUpdateException`. Conferir antes com um `Any` é bom para dar uma mensagem bonita. Mas duas pessoas podem se cadastrar no mesmo instante. Só o banco garante.
+
+### Dados iniciais
 
 ```csharp
-builder.Services.AddSqlite<GameStoreContext>(connString, optionsAction: options => options
+options.UseNpgsql(connectionString)
     .UseSeeding((context, _) =>
     {
-        if (!context.Set<Genre>().Any())
-        {
-            context.Set<Genre>().AddRange(
-                new Genre { Name = "Fighting" }, new Genre { Name = "Roleplaying" });
-            context.SaveChanges();
-        }
+        if (context.Set<Category>().Any()) return;
+        context.Set<Category>().Add(new Category { Name = "Books" });
+        context.SaveChanges();
     })
     .UseAsyncSeeding(async (context, _, ct) =>
     {
-        if (!await context.Set<Genre>().AnyAsync(ct))
-        {
-            context.Set<Genre>().AddRange(
-                new Genre { Name = "Fighting" }, new Genre { Name = "Roleplaying" });
-            await context.SaveChangesAsync(ct);
-        }
-    }));
+        if (await context.Set<Category>().AnyAsync(ct)) return;
+        context.Set<Category>().Add(new Category { Name = "Books" });
+        await context.SaveChangesAsync(ct);
+    });
 ```
 
-Os dois são configurados porque `Migrate()` roda o síncrono e `MigrateAsync()` o
-assíncrono. A guarda `Any()` torna o seed idempotente: ele roda a cada migrate,
-não só na primeira vez. Num teste com um arquivo SQLite novo, chamar
-`Database.Migrate()` na inicialização criou o schema e inseriu os gêneros de uma
-vez.
+A pergunta no começo ("já tem algo?") é necessária, porque isso roda a **cada** migration. Escreva as duas versões: a ferramenta de linha de comando usa a que não tem `Async`.
 
 ## Trade-offs
 
-- **`SaveChanges` é fácil de esquecer e fácil de usar demais.** `Add` nunca
-  grava, e chamar `SaveChanges` depois de cada mudança transforma uma unit of
-  work em vários round trips. Faça as mudanças e salve uma vez.
-  ```csharp
-  db.Games.Add(game);          // esqueceu o SaveChangesAsync: 201 devolvido, linha nunca gravada
-  ```
-- **Tracking custa memória e tempo.** O change tracker vale para
-  carregar-alterar-salvar e é desperdício em endpoints só de leitura. Use
-  `AsNoTracking` ou uma projeção para leituras.
-- **`ExecuteUpdate` e `ExecuteDelete` em massa ignoram o tracker.** Entidades já
-  carregadas no mesmo contexto ficam desatualizadas, e qualquer lógica C#
-  pendurada no `SaveChanges` (interceptors, campos de auditoria) não roda.
-- **A lógica de seed roda a cada migrate.** Um seed sem checagem de existência
-  insere duplicatas na segunda inicialização. Prefira `HasData` para lookups
-  pequenos e fixos com ids estáveis, e `UseSeeding` onde precisa de lógica
-  condicional.
-- **Propriedades de navegação convidam a suposições preguiçosas.** `game.Genre`
-  é `null` a menos que a query o tenha carregado, e `Genre!` silencia o aviso,
-  não a `NullReferenceException`. Projete em DTOs para que o formato da query e
-  o formato do resultado sejam a mesma coisa.
+- **Um `SaveChangesAsync` para cada linha em um laço é lento.** Ponha tudo na lista, e salve no fim.
+- **Não entregue a classe da tabela direto na API.** Use outra classe, com só o que pode sair: veja [DTOs](dtos-and-the-api-contract).
+- **O `ExecuteUpdateAsync` não avisa os objetos já carregados.** Eles ficam com o valor antigo.
 
 ## Lab
 
