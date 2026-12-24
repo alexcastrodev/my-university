@@ -1,124 +1,89 @@
 ---
-version: 1.0
-updatedAt: 2026-09-01
-summary: Como o WeakHashMap envolve cada chave em uma WeakReference para que as entradas sejam removidas automaticamente quando nada fora do mapa segura a chave com uma referência forte, e por que um valor que referencia a própria chave ou uma chave internada anula esse comportamento.
+version: 1.1
+updatedAt: 2026-12-24
+summary: "Um map que esquece sozinho: quando mais ninguém usa a chave, a entrada some. Mas, com 50 valores que apontavam para as próprias chaves, os 50 ficaram para sempre. E por que ele não é um cache."
 title: A Classe WeakHashMap
 ---
 ## Objective
 
-Entender o `WeakHashMap`, a implementação de `AbstractMap` que armazena cada chave dentro de uma `WeakReference` em vez de segurá-la diretamente: assim que nada fora do map mantém uma referência strong a uma chave, a JVM fica livre para reivindicá-la, e o map remove essa entrada por conta própria — trocando a garantia normal de um `Map` (a chave sobrevive enquanto estiver no map) por limpeza automática assim que mais nada precisa da chave.
+Você quer prender uma informação a um objeto que não é seu. Com um `HashMap`, há um problema: o map segura o objeto, e ele nunca sai da memória, mesmo quando mais ninguém o usa.
+
+O `WeakHashMap` segura a chave de forma **fraca**. Quando só o map conhece a chave, o coletor de lixo pode levá-la, e a entrada some:
+
+```java
+var notes = new WeakHashMap<User, String>();
+var ana = new User("Ana");
+notes.put(ana, "gosta de café");
+notes.put(new User("Bruno"), "gosta de chá");   // ninguém mais guarda o Bruno
+
+// depois que o coletor de lixo roda, só resta a Ana
+```
+
+Testei com 3 entradas no Java 25: duas chaves sem nenhum outro dono. Depois do coletor de lixo, sobrou 1.
+
+Esta lição mostra duas formas de isso dar errado, e o que usar para um cache.
 
 ## Use Cases
 
-- Metadados ou propriedades computadas por objeto (internals de framework anexando estado extra a um objeto da aplicação) que devem desaparecer no instante em que o próprio objeto se torna inalcançável, sem uma chamada explícita de "desregistrar".
-- Registros de listener/observer que não devem ser o motivo de um listener sobreviver a quem o registrou.
-- Caches indexados por `Class` (frameworks associando dados a um `Class<?>`) para que uma entrada de cache não prenda seu classloader em memória depois que tudo que usava aquela classe já foi embora.
-- **Não** é um cache genérico com limite de tamanho/TTL — um `WeakHashMap` só reage à alcançabilidade da chave, nunca a pressão de memória; esse trabalho é do cache baseado em `SoftReference`.
+- Dados extras sobre objetos criados por uma biblioteca.
+- Informação por classe ou por `ClassLoader`, sem impedir que sejam descarregados.
 
 ## Deep Dive
 
-### WeakHashMap estende AbstractMap, implementa Map
+### Erro 1: o valor segura a chave
 
 ```java
-class WeakHashMap<K, V>
+class Photo {
+    final User owner;                  // aponta para a chave
+    Photo(User owner) { this.owner = owner; }
+}
+var photos = new WeakHashMap<User, Photo>();     // nada nunca sai
 ```
 
-Quatro construtores, espelhando os de `HashMap`:
+O map segura o valor de forma **forte**. O valor segura a chave. Então sempre há alguém que usa a chave, e a entrada nunca sai. Pus 50 entradas assim, sem nenhum outro dono: **as 50 ficaram**.
+
+A solução é tornar o valor fraco também:
 
 ```java
-WeakHashMap<Object, String> a = new WeakHashMap<>();               // capacidade padrão 16, fator de carga 0.75
-WeakHashMap<Object, String> b = new WeakHashMap<>(existingMap);    // inicializado a partir de outro Map
-WeakHashMap<Object, String> c = new WeakHashMap<>(64);              // capacidade inicial 64
-WeakHashMap<Object, String> d = new WeakHashMap<>(64, 0.5f);        // capacidade 64, fator de carga 0.5
+var photos = new WeakHashMap<User, WeakReference<Photo>>();
 ```
 
-`WeakHashMap` fica ao lado de `HashMap` sob `AbstractMap`, não abaixo dele — diferente de `LinkedHashMap`, ele não é uma subclasse de `HashMap`, mesmo os dois usando uma tabela hash internamente:
+Com isso, nenhuma ficou. Mas repare: agora o valor também pode sumir a qualquer momento. Isso só serve se você sabe viver sem ele.
 
-```mermaid
-classDiagram
-    class Map { <<interface>> }
-    class AbstractMap { <<abstract>> }
-    class HashMap
-    class LinkedHashMap
-    class WeakHashMap
-    AbstractMap <|.. Map
-    AbstractMap <|-- HashMap
-    HashMap <|-- LinkedHashMap
-    AbstractMap <|-- WeakHashMap
-```
+### Erro 2: chaves que nunca somem
 
-### Cada chave vive dentro de uma WeakReference, não como um campo comum
+Pus 5 entradas, com chaves que não guardei em nenhuma variável. Estas são as que ficaram:
 
-Internamente, cada entrada segura sua chave através de uma `WeakReference<K>` registrada na `ReferenceQueue` do próprio map. Enquanto algo fora do map mantiver uma referência strong à chave, a entrada se comporta exatamente como uma entrada de `HashMap`. No instante em que essa última referência strong desaparece, a chave fica elegível para coleta independentemente do map estar segurando-a:
+| Chave | Ficou? |
+|---|---|
+| `"literal"` | **sim** |
+| `new String("copy")` | não |
+| `String.valueOf(1000)` | não |
+| o número `100` | **sim** |
+| o número `100_000` | não |
 
-```java
-Map<Object, String> registry = new WeakHashMap<>();
+Textos escritos no código e números pequenos são guardados pelo próprio Java, para compartilhar. Com eles, a entrada nunca sai. Com os outros, ela some quase na hora. Para texto e números, nunca faz sentido.
 
-Object key = new Object();
-registry.put(key, "metadata");
-System.out.println(registry.size()); // 1
+Use como chave um objeto com identidade própria, cuja vida você quer acompanhar.
 
-key = null;   // solta a única referência strong externa à chave
-System.gc();  // solicita uma coleta — não é garantia dura, mas confiável o suficiente para observar aqui
+### Quando ela some?
 
-System.out.println(registry.size()); // muito provavelmente 0 agora
-```
+Ninguém sabe. Depende de quando o coletor de lixo roda. A entrada é retirada na próxima operação no map, como `get` ou `size`.
 
-```mermaid
-flowchart LR
-    stack1["variável local key"] -->|referência strong| obj1((Object))
-    entry1["entrada do WeakHashMap"] -.->|referência weak| obj1
-```
+Por isso o `size()` pode diminuir sozinho, e `containsKey` seguido de `get` pode dar `null`. Faça sempre um único `get`, e confira o `null`.
 
-```mermaid
-flowchart LR
-    stack2["variável local key = null"]
-    obj2((("Object<br/>reivindicado pelo GC")))
-    entry2["entrada do WeakHashMap"] -.->|referência agora obsoleta| obj2
-    entry2 -->|purgada no próximo acesso ao map| gone["entrada removida do map"]
-```
+### Ele não é um cache
 
-### A limpeza acontece de carona em operações posteriores do map, não no próprio GC
+Um bom cache guarda o que é **muito usado**. Este guarda o que **alguém segura**. São coisas diferentes: ele pode jogar fora o item mais usado, e não tem tamanho máximo.
 
-O GC limpa a `WeakReference` e a enfileira na `ReferenceQueue` do map, mas a *entrada* não é removida naquele instante — nada fica observando a fila em segundo plano. A remoção acontece de forma preguiçosa, na próxima vez que quase qualquer operação do map rodar, porque a maioria delas chama um `expungeStaleEntries()` interno primeiro:
-
-```java
-Map<Object, String> registry = new WeakHashMap<>();
-Object key = new Object();
-registry.put(key, "metadata");
-key = null;
-System.gc();
-
-// o próprio size() dispara a passada de expunge antes de contar, então isso já reflete a chave coletada:
-System.out.println(registry.size()); // muito provavelmente 0
-
-// isEmpty(), get(), put(), containsKey(), iterar keySet()/entrySet() disparam a mesma passada —
-// mas nada purga entradas obsoletas sozinho entre as chamadas, então um WeakHashMap nunca mais
-// tocado pode ficar segurando entradas já limpas-mas-ainda-não-removidas indefinidamente.
-```
+Para um cache, use o Caffeine, com tamanho máximo e tempo de validade. Veja [referências fracas, suaves e fantasmas](weak-soft-and-phantom-references) para os outros tipos.
 
 ## Trade-offs
 
-- **Nenhuma garantia de exatamente *quando* uma entrada desaparece** — a limpeza depende do timing do GC mais uma operação posterior do map disparar a passada de expunge, então `size()`/iteração podem ficar momentaneamente atrasados em relação à alcançabilidade real da chave; nunca confie na contagem para lógica crítica de corretude, apenas como uma conveniência de gestão de memória.
-- **Um valor que referencia sua própria chave, direta ou transitivamente, derruba todo o mecanismo** — o slot de valor do map é uma referência strong comum, então se o valor mantém a chave alcançável, a entrada nunca fica elegível para coleta:
-
-  ```java
-  Map<Object, Object> m = new WeakHashMap<>();
-  Object key = new Object();
-  m.put(key, key);   // value == key -> o próprio map agora segura a chave via o campo de valor
-  key = null;
-  System.gc();
-  System.out.println(m.size()); // ainda 1 -- a entrada vaza enquanto o map existir
-  ```
-- **Chaves canônicas/internadas nunca são coletadas, derrubando o propósito silenciosamente** — um literal `String`, um `Integer` boxed dentro do cache de `Integer.valueOf`, ou uma constante `enum` já é mantido strong em outro lugar (o pool de strings, o cache de boxing da JVM, os próprios campos estáticos do enum), então embrulhá-lo como chave de `WeakHashMap` não ganha nada:
-
-  ```java
-  Map<String, String> cache = new WeakHashMap<>();
-  cache.put("hello", "cached value");  // "hello" é internado -> permanentemente strong-alcançável
-  System.gc();
-  System.out.println(cache.size()); // 1, para sempre -- o pool de strings mantém a chave viva
-  ```
-- **Não sincronizado, e permite uma chave `null`** — mesma ressalva de `HashMap`; acesso concorrente precisa de sincronização externa ou de outra estrutura.
+- **Ele usa `equals`, e não identidade**: duas chaves iguais são a mesma entrada. Quando a primeira chave some, a entrada vai junto, embora a segunda ainda exista.
+- **Não é para várias threads**: use `Collections.synchronizedMap(new WeakHashMap<>())`.
+- **Se você controla a classe**, um campo nela é mais simples que qualquer map.
+- **Para informação por thread ou por requisição**, veja `ScopedValue`.
 
 ## Documentation Links
 

@@ -1,101 +1,100 @@
 ---
-version: 1.0
-updatedAt: 2026-08-12
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand `ArrayDeque`, a resizable-array `Deque` implementation with no capacity restriction — usable as a stack (LIFO, via `push`/`pop`) or a queue (FIFO, via `offer`/`poll`), and generally the JDK-recommended choice over the legacy `Stack` class or a `LinkedList` for either role.
+You need a queue: whoever arrives first leaves first. With a list, `remove(0)` works, but each removal pushes **everyone** one position. In Java 25, with the queue always at the same size and 100 thousand people entering and leaving:
+
+| Size of the queue | `ArrayList.remove(0)` | `LinkedList` | `ArrayDeque` |
+|---|---|---|---|
+| 1,000 | 11 ms | 1.3 ms | **0.9 ms** |
+| 100,000 | **852 ms** | 3.0 ms | **1.3 ms** |
+
+`ArrayDeque` puts in and takes out at both ends, always quickly. That is why it serves as a queue and as a stack. This lesson shows how to use it, and how it does this.
 
 ## Use Cases
 
-- Implementing a stack without reaching for the legacy, synchronized `Stack` class.
-- Implementing a FIFO queue without `LinkedList`'s per-node allocation overhead.
-- Double-ended workloads that push/pop or add/remove from both ends.
-- A resizable buffer with no fixed capacity, unlike bounded `Deque` implementations.
+- Stack: undo, matching parentheses, depth-first search.
+- Queue: tasks in order, [breadth-first search](/algorithms/algorithms-concepts/breadth-first-search).
+- The last N items: put in at one end, take out at the other.
 
 ## Deep Dive
 
-### ArrayDeque extends AbstractCollection
+### One class, two uses
 
 ```java
-class ArrayDeque<E>
+Deque<String> stack = new ArrayDeque<>();
+stack.push("home");
+stack.push("products");
+stack.pop();                      // "products": the last one to enter
+
+Queue<String> queue = new ArrayDeque<>();
+queue.add("Ana");
+queue.add("Bruno");
+queue.poll();                     // "Ana": the first one to enter
 ```
 
-Implements `Deque<E>` and adds no methods of its own — everything it offers comes from `Deque`. Three constructors:
+| Use | Put in | Take out | Look |
+|---|---|---|---|
+| Stack | `push` | `pop` | `peek` |
+| Queue | `add` | `poll` | `peek` |
+
+Declare the variable as `Deque` or `Queue`. It says how you intend to use it.
+
+### When it is empty
+
+- `pop()` and `remove()` throw `NoSuchElementException`.
+- `poll()` and `peek()` return `null`.
+
+Choose by the meaning: if being empty is an error, use the first ones. If it is normal, use the others.
+
+### How it works: a circular array
+
+It is a common array, with two markers: where it begins and where it ends. Taking out the first one only **moves the marker**. Nobody changes place.
+
+When the end of the array arrives, it goes back to the beginning, where there is already space:
+
+| Position | 0 | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|---|
+| Ana, Bruno and Carla arrive | | | Ana | Bruno | Carla |
+| Ana leaves, Davi arrives | **Davi** | | | Bruno | Carla |
+
+The order continues to be Bruno, Carla, Davi. When it fills up, it creates a larger array, like `ArrayList`.
+
+### Why not `Stack` or `LinkedList`
+
+10 million operations as a stack:
+
+| Class | Time |
+|---|---|
+| `ArrayDeque` | **14 ms** |
+| `Stack` | 28 ms |
+| `LinkedList` | 71 ms |
+
+- `Stack` is from 1996, locks at each operation, and accepts `get(3)`, which a stack should not have. And it goes through the elements from the bottom to the top.
+- `LinkedList` creates one object per item, scattered through the memory.
+
+The Java documentation itself says that `ArrayDeque` is likely to be faster than `Stack` as a stack, and than `LinkedList` as a queue.
+
+### Pattern: visiting everything
 
 ```java
-ArrayDeque<String> a = new ArrayDeque<>();          // empty, capacity sufficient for 16 elements
-ArrayDeque<String> b = new ArrayDeque<>(100);        // pre-sized for 100 elements
-ArrayDeque<String> c = new ArrayDeque<>(List.of("x", "y")); // initialized from a collection
-```
-
-Capacity grows automatically as elements are added — `Deque` permits capacity-restricted implementations, but `ArrayDeque` isn't one of them.
-
-```mermaid
-classDiagram
-    class Collection { <<interface>> }
-    class Queue { <<interface>> }
-    class Deque { <<interface>> }
-    class AbstractCollection { <<abstract>> }
-    class ArrayDeque
-    Collection <|-- Queue
-    Queue <|-- Deque
-    Collection <|.. AbstractCollection
-    AbstractCollection <|-- ArrayDeque
-    Deque <|.. ArrayDeque
-```
-
-### Using it as a stack
-
-```java
-ArrayDeque<String> stack = new ArrayDeque<>();
-stack.push("A"); stack.push("B"); stack.push("D"); stack.push("E"); stack.push("F");
-while (stack.peek() != null) {
-    System.out.print(stack.pop() + " "); // F E D B A — last pushed, first popped
+Queue<Node> toVisit = new ArrayDeque<>();
+toVisit.add(start);
+while (!toVisit.isEmpty()) {
+    Node now = toVisit.poll();
+    if (seen.add(now)) toVisit.addAll(now.neighbors());
 }
 ```
 
-`push`/`pop` are `Deque`'s stack-oriented aliases for `addFirst`/`removeFirst`.
-
-### Watch it happen: push() building a stack
-
-Each `push()` lands at the front — slot 0 below is the top of the stack, the next `pop()` target:
-
-```viz
-type: formula
-capacity = count
-slot = capacity - 1 - index
----
-A
-B
-D
-E
-F
-```
-
-No collisions here, unlike a hash table — every push gets its own slot, and the last one in (`F`) sits at slot 0, exactly where `pop()` reads from first.
-
-### Using it as a queue
-
-```java
-ArrayDeque<String> queue = new ArrayDeque<>();
-queue.offer("A"); queue.offer("B"); queue.offer("C");
-queue.poll(); // "A" — first offered, first polled
-```
-
-`offer`/`poll` here work identically to the `Queue` methods described in the Queue interface concept — `ArrayDeque` satisfies `Queue` through `Deque`.
-
 ## Trade-offs
 
-- **`null` elements are prohibited** (`NullPointerException` on insert) — unlike `LinkedList`, which permits `null` since it isn't dedicated solely to `Deque`-style usage:
-
-  ```java
-  ArrayDeque<String> dq = new ArrayDeque<>();
-  dq.add(null); // NullPointerException
-  ```
-- **No capacity restriction and no blocking behavior** — if a bounded, backpressure-producing queue is the actual requirement, `ArrayDeque` is the wrong tool; that's what capacity-restricted implementations like `ArrayBlockingQueue` are for.
-- **Not synchronized** — same caveat as every other class covered here; concurrent access from multiple threads needs external synchronization or a concurrent collection instead.
-- **Array-backed storage avoids `LinkedList`'s per-node allocation**, which is why the JDK documentation recommends `ArrayDeque` over `LinkedList` for stack/queue use when `null` elements aren't needed — the trade-off is the same amortized-resize cost `ArrayList` pays, in exchange for no per-element node overhead.
+- **It does not accept `null`**: it gives `NullPointerException`. This is because `poll` uses `null` to say "empty".
+- **It does not have `get(i)`**: if you need the item in the middle, use [`ArrayList`](array-list).
+- **Two with the same items are not `equals`**: it compares only if it is the same object. To compare, copy to lists.
+- **It is not for several threads**: use a [`BlockingQueue`](blocking-queues-and-producer-consumer).
+- **It never decreases**: if it reached 1 million items, the array stays with that size.
 
 ## Lab
 

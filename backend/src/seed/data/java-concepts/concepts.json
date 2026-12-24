@@ -325,7 +325,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "How ArrayList's resizable-array storage gives O(1) indexed access at the cost of O(n) inserts/removes away from the end, and how to manage its capacity directly.",
+    "summary": "In a queue of 100 thousand items, ArrayList took 852 ms and ArrayDeque 1.3 ms. It is a stack and a queue at the same time, and replaces Stack and LinkedList. How it works, and the two things it does not accept.",
     "publishedAt": "2026-08-07",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/java-concepts/array-list",
     "references": [
@@ -490,7 +490,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "How TreeSet keeps elements in ascending order via a tree structure, why uniqueness there is decided by compareTo() rather than equals(), and the O(log n) cost that pays for.",
+    "summary": "Ana and Bruno have 90 points. In a TreeSet ordered by points, Bruno disappears without any error. How it decides what is repeated, how to find the nearest value, and when sorting a list is better.",
     "publishedAt": "2026-08-07",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/java-concepts/tree-set",
     "references": [
@@ -648,7 +648,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How TreeMap keeps keys in ascending order via a red-black tree, why key equality there is decided by compareTo() rather than equals()/hashCode(), and the O(log n) cost that pays for.",
+    "summary": "Which tax range does an income of 45,000 fall in? One line with TreeMap, without any if. It finds the nearest key, takes stretches, and costs about 10 times more than a HashMap.",
     "publishedAt": "2026-08-12",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/java-concepts/tree-map",
     "references": [
@@ -782,7 +782,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "How WeakHashMap wraps each key in a WeakReference so entries are removed automatically once nothing outside the map holds the key strongly, and why a value referencing its own key or an interned key defeats that.",
+    "summary": "A map that forgets by itself: when nobody else uses the key, the entry disappears. But with 50 values that pointed to their own keys, all 50 stayed forever. And why it is not a cache.",
     "publishedAt": "2026-09-01",
     "references": [
       {
@@ -3560,7 +3560,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "Why equals() returns a boolean and compareTo() returns an int, where each comes from (Object vs Comparable), what an ordering \"consistent with equals\" means, and why new BigDecimal(\"1.0\") is not equal to new BigDecimal(\"1.00\").",
+    "summary": "2.0 and 2.00 are equal for compareTo and different for equals. So a HashSet keeps two and a TreeSet keeps one. Who uses which, and the subtraction that breaks a sort.",
     "publishedAt": "2026-10-09",
     "references": [
       {

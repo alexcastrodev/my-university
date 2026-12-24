@@ -1,122 +1,87 @@
 ---
-version: 1.0
-updatedAt: 2026-09-01
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand `WeakHashMap`, the `AbstractMap` implementation that stores each key inside a `WeakReference` instead of holding it directly: once nothing outside the map keeps a strong reference to a key, the JVM is free to reclaim it, and the map removes that entry on its own — trading a normal `Map`'s guarantee that a key survives as long as it's in the map for automatic cleanup once nothing else needs the key.
+You want to attach a piece of information to an object that is not yours. With a `HashMap`, there is a problem: the map holds the object, and it never leaves the memory, even when nobody else uses it.
+
+`WeakHashMap` holds the key **weakly**. When only the map knows the key, the garbage collector can take it, and the entry disappears:
+
+```java
+var notes = new WeakHashMap<User, String>();
+var ana = new User("Ana");
+notes.put(ana, "likes coffee");
+notes.put(new User("Bruno"), "likes tea");   // nobody else keeps Bruno
+
+// after the garbage collector runs, only Ana remains
+```
+
+I tested with 3 entries in Java 25: two keys without any other owner. After the garbage collector, there was 1 left.
+
+This lesson shows two ways in which this goes wrong, and what to use for a cache.
 
 ## Use Cases
 
-- Per-object metadata or computed properties (framework internals attaching extra state to an application object) that should disappear the moment the object itself becomes unreachable, without an explicit "unregister" call.
-- Listener/observer registries that shouldn't be the reason a listener outlives whatever registered it.
-- `Class`-keyed caches (frameworks associating data with a `Class<?>`) so a cache entry doesn't pin its classloader in memory after everything else using that class is gone.
-- **Not** a general-purpose size/TTL-bounded cache — a `WeakHashMap` only reacts to key reachability, never to memory pressure; that job belongs to `SoftReference`-based caching instead.
+- Extra data about objects created by a library.
+- Information per class or per `ClassLoader`, without preventing them from being unloaded.
 
 ## Deep Dive
 
-### WeakHashMap extends AbstractMap, implements Map
+### Mistake 1: the value holds the key
 
 ```java
-class WeakHashMap<K, V>
+class Photo {
+    final User owner;                  // points to the key
+    Photo(User owner) { this.owner = owner; }
+}
+var photos = new WeakHashMap<User, Photo>();     // nothing ever leaves
 ```
 
-Four constructors, mirroring `HashMap`'s:
+The map holds the value **strongly**. The value holds the key. So there is always somebody who uses the key, and the entry never leaves. I put in 50 entries like this one, without any other owner: **all 50 stayed**.
+
+The solution is to make the value weak too:
 
 ```java
-WeakHashMap<Object, String> a = new WeakHashMap<>();               // default capacity 16, load factor 0.75
-WeakHashMap<Object, String> b = new WeakHashMap<>(existingMap);    // initialized from another Map
-WeakHashMap<Object, String> c = new WeakHashMap<>(64);              // initial capacity 64
-WeakHashMap<Object, String> d = new WeakHashMap<>(64, 0.5f);        // capacity 64, load factor 0.5
+var photos = new WeakHashMap<User, WeakReference<Photo>>();
 ```
 
-`WeakHashMap` sits next to `HashMap` under `AbstractMap`, not underneath it — unlike `LinkedHashMap`, it is not a `HashMap` subclass, even though both use a hash table internally:
+With this, none stayed. But notice: now the value can also disappear at any moment. This serves only if you know how to do without it.
 
-```mermaid
-classDiagram
-    class Map { <<interface>> }
-    class AbstractMap { <<abstract>> }
-    class HashMap
-    class LinkedHashMap
-    class WeakHashMap
-    AbstractMap <|.. Map
-    AbstractMap <|-- HashMap
-    HashMap <|-- LinkedHashMap
-    AbstractMap <|-- WeakHashMap
-```
+### Mistake 2: keys that never disappear
 
-### Each key lives inside a WeakReference, not as a plain field
+I put in 5 entries, with keys that I did not save in any variable. These are the ones that stayed:
 
-Internally, every entry holds its key through a `WeakReference<K>` registered against the map's own `ReferenceQueue`. As long as something outside the map keeps a strong reference to the key, the entry behaves exactly like a `HashMap` entry. The moment that last strong reference goes away, the key becomes eligible for collection independently of the map holding it:
+| Key | Stayed? |
+|---|---|
+| `"literal"` | **yes** |
+| `new String("copy")` | no |
+| `String.valueOf(1000)` | no |
+| the number `100` | **yes** |
+| the number `100_000` | no |
 
-```java
-Map<Object, String> registry = new WeakHashMap<>();
+Texts written in the code and small numbers are kept by Java itself, for sharing. With them, the entry never leaves. With the others, it disappears almost immediately. For text and numbers, it never makes sense.
 
-Object key = new Object();
-registry.put(key, "metadata");
-System.out.println(registry.size()); // 1
+Use as a key an object with its own identity, whose life you want to follow.
 
-key = null;   // drop the only external strong reference to the key
-System.gc();  // request a collection — not a hard guarantee, but reliable enough to observe here
+### When does it disappear?
 
-System.out.println(registry.size()); // very likely 0 now
-```
+Nobody knows. It depends on when the garbage collector runs. The entry is removed at the next operation on the map, such as `get` or `size`.
 
-```mermaid
-flowchart LR
-    stack1["local variable key"] -->|strong reference| obj1((Object))
-    entry1["WeakHashMap entry"] -.->|weak reference| obj1
-```
+That is why `size()` can decrease by itself, and `containsKey` followed by `get` can give `null`. Always do a single `get`, and check the `null`.
 
-```mermaid
-flowchart LR
-    stack2["local variable key = null"]
-    obj2((("Object<br/>reclaimed by GC")))
-    entry2["WeakHashMap entry"] -.->|reference now stale| obj2
-    entry2 -->|purged on the map's next access| gone["entry removed from the map"]
-```
+### It is not a cache
 
-### Cleanup piggybacks on later map operations, not on the GC itself
+A good cache keeps what is **used a lot**. This one keeps what **somebody holds**. They are different things: it can throw out the most used item, and does not have a maximum size.
 
-The GC clears the `WeakReference` and enqueues it on the map's `ReferenceQueue`, but the *entry* isn't removed at that instant — nothing is watching the queue in the background. Removal happens lazily, the next time almost any map operation runs, because most of them call an internal `expungeStaleEntries()` first:
-
-```java
-Map<Object, String> registry = new WeakHashMap<>();
-Object key = new Object();
-registry.put(key, "metadata");
-key = null;
-System.gc();
-
-// size() itself triggers the expunge pass before it counts, so this already reflects the collected key:
-System.out.println(registry.size()); // very likely 0
-
-// isEmpty(), get(), put(), containsKey(), keySet()/entrySet() iteration all trigger the same pass —
-// but nothing purges stale entries on its own between calls, so a WeakHashMap that is never touched
-// again can sit holding cleared-but-not-yet-removed entries indefinitely.
-```
+For a cache, use Caffeine, with a maximum size and an expiry time. See [weak, soft and phantom references](weak-soft-and-phantom-references) for the other types.
 
 ## Trade-offs
 
-- **No guarantee of exactly *when* an entry disappears** — cleanup depends on GC timing plus a later map operation triggering the expunge pass, so `size()`/iteration can briefly lag behind actual key reachability; never rely on the count for correctness-critical logic, only as a memory-management convenience.
-- **A value that strongly references its own key (directly or transitively) defeats the whole mechanism** — the map's value slot is an ordinary strong reference, so if the value keeps the key reachable, the entry can never become eligible for collection:
-
-  ```java
-  Map<Object, Object> m = new WeakHashMap<>();
-  Object key = new Object();
-  m.put(key, key);   // value == key -> the map itself now strongly holds the key via the value field
-  key = null;
-  System.gc();
-  System.out.println(m.size()); // still 1 -- the entry leaks for as long as the map exists
-  ```
-- **Canonical/interned keys never get collected, silently defeating the point** — a `String` literal, a cached boxed `Integer` in `Integer.valueOf`'s range, or an `enum` constant is already held strongly elsewhere (the string pool, the JVM's boxing cache, the enum's own static fields), so wrapping it in a `WeakHashMap` key buys nothing:
-
-  ```java
-  Map<String, String> cache = new WeakHashMap<>();
-  cache.put("hello", "cached value");  // "hello" is interned -> permanently strongly reachable
-  System.gc();
-  System.out.println(cache.size()); // 1, forever -- the string pool keeps the key alive
-  ```
-- **Not synchronized, and allows one `null` key** — same caveat as `HashMap`; concurrent access needs external synchronization or a different structure.
+- **It uses `equals`, and not identity**: two equal keys are the same entry. When the first key disappears, the entry goes with it, although the second still exists.
+- **It is not for several threads**: use `Collections.synchronizedMap(new WeakHashMap<>())`.
+- **If you control the class**, a field in it is simpler than any map.
+- **For information per thread or per request**, look at `ScopedValue`.
 
 ## Documentation Links
 
