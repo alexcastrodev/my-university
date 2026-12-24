@@ -1,86 +1,103 @@
 ---
-version: 1.0
-updatedAt: 2026-08-22
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Jakarta Data is a standard, vendor-neutral repository abstraction: instead of writing DAO boilerplate or hand-rolled query methods, you declare an interface extending a built-in repository contract like `CrudRepository`, and the persistence provider (Hibernate ORM, in Quarkus) generates the implementation at build time. Query methods can be derived from their name, or written explicitly with `@Query`/`@Find`, and Quarkus wires the whole thing into CDI and, optionally, security.
+You write only the interface, and the code is generated when compiling:
+
+```java
+@Repository                                   // jakarta.data.repository
+public interface Library extends CrudRepository<Book, Long> {
+
+    @Find
+    Optional<Book> byTitle(String title);
+
+    @Query("where pages > :min order by pages")
+    List<Book> biggerThan(int min);
+
+    @Query("delete from Book where pages < :min")
+    long removeSmall(int min);
+}
+```
+
+The best part is what happens when you make a mistake:
+
+| Mistake | When it appears |
+|---|---|
+| `byTitle(String titel)` | When **compiling**: `no matching field named 'titel'` |
+| `where pagess > :min` | When **compiling**: `Could not interpret path expression 'pagess'` |
+| The same in Panache | Only when running |
+
+But it works in a different way from the JPA you know, and there are two surprises to learn before using it.
 
 ## Use Cases
 
-- Replacing repeated `EntityManager` boilerplate (find-by-id, save, delete, list-all) with a single interface declaration.
-- Exposing custom finder methods without writing JPQL by hand, when the query is simple enough to derive from the method signature.
-- Securing data access at the method or repository level using the same annotations used elsewhere in a Quarkus app (`@RolesAllowed`, `@Authenticated`).
-- Targeting a specific persistence unit in a multi-persistence-unit application from within a repository interface.
+- Repositories with fixed queries, checked by the compiler.
+- Those who come from Spring Data and want something similar.
+- Avoiding automatic saves that nobody asked for.
 
 ## Deep Dive
 
-### Declaring a repository
+I ran everything with Quarkus 4.0. You need the `jakarta.data-api` dependency, and the `hibernate-processor` [declared in the build](static-metamodel-with-hibernate-processor).
 
-A Jakarta Data repository is just an interface extending one of the standard built-in contracts, most commonly `CrudRepository<EntityType, IdType>`:
+Do not forget `@Repository`. Without it, the application did not even build: `Unsatisfied dependency for type Library`.
+
+### Surprise 1: changing the object does not save
+
+In normal JPA, changing a field inside a transaction is enough. Here it is not:
 
 ```java
-public interface MyEntityRepository extends CrudRepository<MyEntity, Integer> {
+@Transactional
+void change() {
+    Book book = library.byTitle("t5").orElseThrow();
+    book.pages = 777;
+    library.update(book);      // without this line, nothing is saved
 }
 ```
 
-Hibernate ORM's Jakarta Data implementation generates the backing class at build time and Quarkus makes it injectable like any other CDI bean — no `@ApplicationScoped` or manual wiring needed on the interface itself.
+| | Pages afterwards |
+|---|---|
+| Without `update` | 50, the old value |
+| With `update` | 777 |
 
-### Custom query methods
+These repositories use a session **without memory** (stateless). It is simpler to understand: only what you ask for goes to the database.
 
-Beyond the inherited CRUD operations, a repository interface can declare additional methods backed by an explicit query:
+### Surprise 2: `@Delete` without a parameter
 
-```java
-public interface MyEntityRepository extends CrudRepository<MyEntity, Integer> {
-
-    @Query("select e from MyEntity e where e.name = :name")
-    List<MyEntity> findByCustomCriteria(String name);
-
-    @Find
-    MyEntity findByName(String name);
-
-    @Delete
-    void removeExpired();
-}
-```
-
-`@Query` takes an explicit JPQL-like query string when the operation is more than a simple lookup. `@Find` and `@Delete` mark methods that Hibernate ORM's provider maps to find/delete operations based on parameter names and method conventions, without requiring a query string to be written out.
-
-### Targeting a non-default persistence unit
-
-In an application with multiple persistence units, a repository is pinned to one of them via `@Repository`:
+What does this method do?
 
 ```java
-@Repository(dataStore = "other")
-public interface OtherEntityRepository extends CrudRepository<OtherEntity, Long> {
-}
+@Delete
+void removeExpired();
 ```
 
-`dataStore` matches the persistence unit's configured name — without it, a repository is assumed to belong to the default persistence unit.
-
-### Securing repository methods
-
-Because generated repository implementations are ordinary CDI beans, standard Quarkus security annotations apply directly to them, at either the method or the class level:
+The name says "expired", but nobody reads the name. Without a parameter, there is no filter: it **erased all 61 books** of my table. Give a parameter, or write the query:
 
 ```java
-public interface AdminRepository extends CrudRepository<Account, Long> {
-
-    @RolesAllowed("admin")
-    void deleteAll();
-}
+@Delete
+long byPages(int pages);       // only those with this number of pages
 ```
 
-A class-level `@Authenticated` restricts every method on the repository to authenticated callers. One caveat called out in the guide: generic methods with type variables in their signature can't be reliably secured this way, since the security interceptor needs a concrete method signature to check against.
+### Not finding
+
+If the method returns `Book` and there is none, it throws `NoResultException`. Use `Optional<Book>` when it is normal not to find.
+
+### Another persistence unit
+
+```java
+@Repository(dataStore = "users")
+public interface Clients extends CrudRepository<Client, Long> { }
+```
+
+I did not run this one. The name is that of the [persistence unit](multiple-persistence-units-in-quarkus).
 
 ## Trade-offs
 
-- **Standard, but young** — Jakarta Data is a newer Jakarta EE specification; it buys you portability across compliant providers in principle, but the ecosystem of examples and tooling is thinner than for hand-written JPQL or Panache.
-- **Derived/annotation-based queries have a ceiling** — `@Find` and name-derived methods handle straightforward lookups well, but anything with real query complexity (joins, aggregations, dynamic predicates) is better expressed with an explicit `@Query`, or falls back to `CriteriaBuilder`/JPQL entirely.
-- **Generic methods can't be secured** — a repository method whose signature includes a type variable can't have `@RolesAllowed` reliably enforced on it, which constrains how generic base interfaces can be shared across secured repositories.
-- **Multi-persistence-unit wiring is implicit unless declared** — forgetting `@Repository(dataStore = "...")` silently binds a repository to the default persistence unit rather than failing loudly, which can be a confusing bug in multi-unit setups.
-  ```java
-  @Repository(dataStore = "other")
-  ```
+- **It is not the same as Spring Data**: here the name of the method does not create the query. What counts are the parameters and the annotations.
+- **Without a session, there is no lazy loading as in JPA**: search for the related data in the query itself, with `join fetch`.
+- **Filters that change do not fit**: for a search screen, use the Criteria API.
+- **Choose one style per project**: mixing it with Panache makes some changes save on their own, and others not.
 
 ## Documentation Links
 

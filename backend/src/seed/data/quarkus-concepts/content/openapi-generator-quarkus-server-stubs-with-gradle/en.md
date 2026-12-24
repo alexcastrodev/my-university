@@ -1,84 +1,145 @@
 ---
-version: 1.0
-updatedAt: 2026-08-24
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-The OpenAPI Generator Gradle plugin generates JAX-RS resource stubs for a Quarkus server from an OpenAPI spec — using the `jaxrs-spec` generator with `library=quarkus` — so the REST layer's shape (paths, DTOs, parameter binding) comes from the contract instead of being written by hand and drifting from the published spec.
+The documentation of the API says one thing, and the code does another. It happens when the two are written separately. The solution: write the **contract** (an OpenAPI file), and generate the Java interface from it.
+
+You only implement:
+
+```java
+public class ProductResource implements ProductsApi {
+    @Override
+    public Product getProduct(Long id) { return new Product().id(id).name("pen"); }
+
+    @Override
+    public void createProduct(Product product) { }
+}
+```
+
+Then I added a parameter `currency` to the contract, without touching the Java:
+
+```text
+error: ProductResource is not abstract and does not override
+abstract method getProduct(Long,String) in ProductsApi
+```
+
+The code did not compile until I solved it. This lesson assembles this project.
 
 ## Use Cases
 
-- Bootstrapping a new Quarkus service from an OpenAPI spec that was designed first (API-first), generating the JAX-RS resource interfaces and MicroProfile OpenAPI-annotated DTOs up front.
-- Keeping a Quarkus service's request/response shapes provably in sync with a spec shared with API consumers, regenerating on every spec change instead of manually updating DTOs.
-- Generating reactive-friendly signatures (SmallRye Mutiny `Uni`/`Multi`) directly from the spec for a Quarkus service already built on Mutiny elsewhere.
-- Running the same OpenAPI spec through both this Gradle target (a Quarkus server) and a separate Maven target (a Spring client or server) so two services built on different stacks stay contractually identical — the exact pairing this concept and [[openapi-generator-contract-first-code-generation-with-maven]] cover.
+- Agreeing on the API with another team before programming.
+- Preventing the documentation from becoming old.
+- Generating the validations that are already in the contract.
 
 ## Deep Dive
 
-### Wiring the plugin into the Gradle build
+I ran everything with Quarkus 4.0, Gradle 9 and OpenAPI Generator 7.24.
+
+### The contract
+
+```yaml
+paths:
+  /products/{id}:
+    get:
+      operationId: getProduct        # becomes the name of the method
+      tags: [Products]               # becomes ProductsApi
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Product"}
+components:
+  schemas:
+    Product:
+      type: object
+      required: [name]
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string, minLength: 2}
+        price: {type: number, minimum: 0}
+```
+
+### The build
 
 ```gradle
-buildscript {
-  repositories {
-    mavenCentral()
-  }
-  dependencies {
-    classpath "org.openapitools:openapi-generator-gradle-plugin:7.24.0"
-  }
+plugins {
+    id 'java'
+    id 'io.quarkus' version '4.0.2'
+    id 'org.openapi.generator' version '7.24.0'
 }
-apply plugin: 'org.openapi.generator'
+
+repositories { mavenCentral() }
+
+dependencies {
+    implementation enforcedPlatform('io.quarkus.platform:quarkus-bom:4.0.2')
+    implementation 'io.quarkus:quarkus-rest-jackson'
+    implementation 'io.quarkus:quarkus-hibernate-validator'
+}
 
 openApiGenerate {
-  generatorName.set("jaxrs-spec")
-  library.set("quarkus")
-  inputSpec.set("$rootDir/specs/api.yaml")
-  outputDir.set("$buildDir/generated")
-  apiPackage.set("com.example.api")
-  modelPackage.set("com.example.model")
-  configOptions.set([
-    interfaceOnly: "true",
-    useJakartaEe: "true"
-  ])
+    generatorName = 'jaxrs-spec'
+    library = 'quarkus'
+    inputSpec = file('specs/api.yaml').path
+    outputDir = layout.buildDirectory.dir('generated').get().asFile.path
+    apiPackage = 'com.example.api'
+    modelPackage = 'com.example.model'
+    configOptions = [
+        interfaceOnly        : 'true',
+        returnResponse       : 'false',
+        useJakartaEe         : 'true',
+        useSwaggerAnnotations: 'false',
+        openApiNullable      : 'false'
+    ]
 }
 
-compileJava.dependsOn tasks.named("openApiGenerate")
+sourceSets.main.java.srcDir layout.buildDirectory.dir('generated/src/gen/java')
+compileJava.dependsOn 'openApiGenerate'
 ```
 
-`openApiGenerate` is one of four tasks the plugin registers — `openApiGenerators` lists every generator available, `openApiValidate` checks a spec document without generating anything, and `openApiMeta` scaffolds a brand-new custom generator.
+Two details that are easy to forget: `library = 'quarkus'` does not work alone, since the generator is called `jaxrs-spec`. And without the last two lines, the code is generated but nobody compiles it.
 
-### Selecting Quarkus: `generatorName` + `library`
-
-Quarkus isn't its own top-level generator — it's a `library` option on the general-purpose `jaxrs-spec` generator, alongside `thorntail`, `openliberty`, `helidon`, and `kumuluzee`. Setting `library=quarkus` changes the generated `pom.xml`/build metadata and resource annotations to target Quarkus specifically, while the JAX-RS resource shape stays the same across all `jaxrs-spec` targets.
-
-### `interfaceOnly` and Jakarta EE
-
-Just like the Spring generator, `interfaceOnly=true` produces resource interfaces only — you implement them yourself in a `@Path`-annotated class, so regenerating the spec never overwrites hand-written logic:
+### What came out
 
 ```java
-// generated: PetApi.java interface (JAX-RS annotations, no implementation)
-public interface PetApi {
+@Path("/products")
+public interface ProductsApi {
     @GET
-    @Path("/pet/{petId}")
-    Response getPetById(@PathParam("petId") Long petId);
+    @Path("/{id}")
+    @Produces({ "application/json" })
+    @ResponseStatus(200)
+    Product getProduct(@PathParam("id") Long id);
 }
 ```
 
-`useJakartaEe=true` generates `jakarta.ws.rs.*` imports instead of `javax.ws.rs.*` — required for any current Quarkus version, which has been on the Jakarta EE namespace since Quarkus 3.
+The rules of the contract became validation, without me writing anything. I sent a name with one letter and a negative price:
 
-### Quarkus-specific generation knobs
+```text
+400 Constraint Violation
+  price: must be greater than or equal to 0
+  name: size must be between 2 and 2147483647
+```
 
-Two `configOptions` only apply when `library=quarkus`:
+### The options that change the most
 
-- `useMicroProfileOpenAPIAnnotations` — annotates generated resources with MicroProfile OpenAPI (`@Operation`, `@APIResponse`) instead of Swagger's own annotation set, matching what Quarkus's built-in OpenAPI support (SmallRye OpenAPI) already expects.
-- `useMutiny` — generates method return types as SmallRye Mutiny's `Uni<T>`/`Multi<T>` instead of `CompletionStage<T>`, so generated signatures match a reactive Quarkus codebase without a manual wrapping layer.
-- `useJakartaSecurityAnnotations` — generates Jakarta security annotations on resource methods; only available when `useJakartaEe=true` and `library=quarkus`.
+| Option | Result |
+|---|---|
+| `interfaceOnly: 'true'` | Only interfaces. **Always use it** |
+| Without it | Classes with `return Response.ok().entity("magic!")`, and your code inside a generated file |
+| `returnResponse: 'false'` | Returns `Product`, which the compiler checks |
+| `returnResponse: 'true'` | Returns `Response`, which accepts anything |
+| `supportAsync` and `useMutiny` | Returns `Uni<Product>`. `useMutiny` alone changed nothing |
 
 ## Trade-offs
 
-- **`jaxrs-spec` targets a *family* of servers, not Quarkus specifically** — most of the generated shape (JAX-RS annotations, method signatures) is identical whether `library` is `quarkus`, `helidon`, or `thorntail`; only a handful of options (`useMicroProfileOpenAPIAnnotations`, `useMutiny`, the generated build files) are Quarkus-aware. Don't expect Quarkus-idiomatic extras like Panache entities or REST Client interfaces to come out of this generator — it stops at the JAX-RS resource layer.
-- **`useMutiny` commits generated signatures to a reactive style project-wide** — flipping it on changes every generated method's return type from `CompletionStage` to `Uni`/`Multi`; mixing that with a blocking implementation defeats the purpose and reintroduces the exact blocking-on-the-event-loop problem reactive Quarkus is designed to avoid.
-- **`interfaceOnly=true` is the only safe default for a service you'll actually maintain** — without it, regenerating after a spec change can silently discard hand-written resource logic; the discipline is identical to the Spring generator's delegate pattern, just enforced through JAX-RS interfaces instead of Spring MVC ones.
-- **Gradle's task-based model is more explicit but more manual than Maven's phase binding** — `openApiGenerate` doesn't run automatically; wiring `compileJava.dependsOn` (or an equivalent for each source set) is a step Maven's `generate-sources` binding does for free, and forgetting it means compiling against stale generated sources.
+- **The generated code is not yours**: do not edit it nor commit it. It is created again at each build.
+- **The contract becomes a source file**: a mistake in it breaks the build. Review it as code.
+- **It checks the shape, and not the content**: you can implement everything and return the wrong product. Tests are still necessary.
+- **The opposite path also exists**: Quarkus generates the OpenAPI file from the Java. If only your team uses the API, it is simpler.
 
 ## Documentation Links
 

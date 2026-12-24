@@ -1,75 +1,101 @@
 ---
-version: 1.0
-updatedAt: 2026-08-22
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-The static metamodel is Hibernate's way of turning entity field names into compile-time-checked symbols instead of error-prone string literals. The `hibernate-processor` annotation processor scans your `@Entity` classes at compile time and generates a companion class per entity (conventionally suffixed `_`), whose static fields mirror the entity's persistent attributes — so a Criteria API query can reference `MyEntity_.name` instead of the string `"name"`, and a typo becomes a compile error instead of a runtime `IllegalArgumentException`.
+A search screen has optional filters, and the query is assembled in pieces. In this type of code, the name of the field is usually a text:
+
+```java
+book.get("titel")      // it should be "title"
+```
+
+It compiles. The mistake only appears when somebody uses that filter. Hibernate can generate a class, `Book_`, with the names of the fields:
+
+```java
+book.get(Book_.titel)  // does not compile
+```
+
+| Mistake | With text | With `Book_` |
+|---|---|---|
+| Wrong name | `Could not resolve attribute 'titel'`, when running | **Does not compile** |
+| Comparing a number with a text | Not checked by the compiler | **Does not compile** |
+
+This lesson shows how to turn it on, and when it is worth it.
 
 ## Use Cases
 
-- Building `CriteriaBuilder` queries where attribute names need to survive refactors — rename a field, get a compile error at every query that referenced it, instead of a silent runtime failure.
-- Any codebase with more than a handful of Criteria API queries, where string-based attribute references become a maintenance liability.
-- Teams that want IDE autocomplete for entity attributes when constructing dynamic, programmatically-built queries.
+- Search screens with filters that may or may not come.
+- Renaming a field and having the compiler show what broke.
+- Projects that already use the Criteria API.
 
 ## Deep Dive
 
-### Enabling the processor in the build
+I ran everything with Quarkus 4.0.
 
-The metamodel isn't generated automatically just because Hibernate ORM is on the classpath — `hibernate-processor` has to be registered explicitly as an annotation processor. For Maven, it's added to the `maven-compiler-plugin` configuration, with dependency management enforced so the processor version tracks the Hibernate ORM version Quarkus manages:
+### Turning it on
+
+Hibernate already comes with Quarkus, but the generator needs to be declared. In Maven:
 
 ```xml
 <plugin>
     <artifactId>maven-compiler-plugin</artifactId>
     <configuration>
+        <annotationProcessorPathsUseDepMgmt>true</annotationProcessorPathsUseDepMgmt>
         <annotationProcessorPaths>
             <path>
                 <groupId>org.hibernate.orm</groupId>
                 <artifactId>hibernate-processor</artifactId>
             </path>
         </annotationProcessorPaths>
-        <annotationProcessorPathsUseDepMgmt>true</annotationProcessorPathsUseDepMgmt>
     </configuration>
 </plugin>
 ```
 
-For Gradle, the equivalent is declaring the processor as an `annotationProcessor` dependency, with the version pinned via an enforced platform so it matches the Hibernate ORM BOM Quarkus already manages:
+The line `UseDepMgmt` uses the same version of Hibernate that Quarkus uses. In Gradle:
 
 ```gradle
-annotationProcessor enforcedPlatform("${quarkusPlatformGroupId}:quarkus-bom:${quarkusPlatformVersion}")
+annotationProcessor enforcedPlatform("io.quarkus.platform:quarkus-bom:4.0.2")
 annotationProcessor 'org.hibernate.orm:hibernate-processor'
 ```
 
-### What gets generated
+I tested the Maven version. When compiling, a class `Book_` appears for each entity `Book`.
 
-For an entity `MyEntity`, the processor emits a class `MyEntity_` in the same package, with one static field per persistent attribute. These fields are typed against Hibernate's metamodel attribute types, which is what lets the Criteria API type-check attribute access instead of accepting an arbitrary string.
-
-### Using the metamodel with CriteriaBuilder
-
-The generated class is consumed directly wherever you'd otherwise pass a string attribute name to the Criteria API:
+### Using it
 
 ```java
-var builder = session.getCriteriaBuilder();
-var criteria = builder.createQuery(MyEntity.class);
-var e = criteria.from(MyEntity_.class);
-criteria.where(e.get(MyEntity_.name).equalTo(name));
+List<Book> search(String title, Integer minPages) {
+    var cb = em.getCriteriaBuilder();
+    var query = cb.createQuery(Book.class);
+    var book = query.from(Book.class);
+
+    var filters = new ArrayList<Predicate>();
+    if (title != null)    filters.add(cb.equal(book.get(Book_.title), title));
+    if (minPages != null) filters.add(cb.greaterThan(book.get(Book_.pages), minPages));
+
+    query.where(filters.toArray(new Predicate[0]));
+    return em.createQuery(query).getResultList();
+}
 ```
 
-`e.get(MyEntity_.name)` resolves to a strongly-typed path expression for the `name` attribute — the compiler verifies both that `name` exists on `MyEntity` and that the value passed to `equalTo` is assignment-compatible with its type.
+Notice: `from` receives `Book.class`, the entity. `Book_` only enters in `get`. If you write `from(Book_.class)`, it does not compile.
 
-### Where this fits relative to other query styles
+### What else this generator does
 
-The static metamodel only matters if you're writing Criteria API queries directly — it's a compile-time safety net for that specific style of dynamic query construction. It's orthogonal to (and can coexist with) higher-level data-access styles: Panache's simplified query strings and Jakarta Data's declarative repository methods don't need or use the generated `_` classes, since they don't ask you to reference attributes by name in Java code the way `CriteriaBuilder` does.
+The same dependency also creates the [Jakarta Data repositories](jakarta-data-repositories), and there it checks even the text of the queries. If your queries are fixed, prefer that path: it is much shorter than the Criteria API.
+
+### Which one to use
+
+| Query | Use |
+|---|---|
+| Fixed | JPQL, Panache or Jakarta Data |
+| With filters that change | Criteria API with `Book_` |
 
 ## Trade-offs
 
-- **Build-time cost, not runtime cost** — the processor adds a compilation step and generated sources to review/ignore in version control, but has zero runtime overhead once compiled.
-- **Only pays off with real Criteria API usage** — if a codebase mostly uses JPQL strings, Panache finders, or Jakarta Data repositories, standing up the metamodel processor for one or two dynamic queries is likely not worth the build config.
-- **Version alignment matters** — `hibernate-processor` must track the same Hibernate ORM version as the runtime, which is why the recommended setup pins it through Quarkus's own dependency management (`annotationProcessorPathsUseDepMgmt` / the enforced BOM) rather than a hardcoded version.
-  ```xml
-  <annotationProcessorPathsUseDepMgmt>true</annotationProcessorPathsUseDepMgmt>
-  ```
-- **Generated classes are compile artifacts** — they need to be excluded from manual edits and typically from source-control diffs review, since they regenerate on every build from the entity source of truth.
+- **The Criteria API is long**: what takes ten lines here takes one in JPQL. Use it only when the query really changes.
+- **Do not edit nor commit `Book_`**: it is created again at each compilation, inside `target`.
+- **The IDE may complain at first**: compile once, so that the classes exist.
 
 ## Documentation Links
 
