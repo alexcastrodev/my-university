@@ -5472,7 +5472,7 @@
       },
       {
         "label": "Spring Batch API — ChunkOrientedStepBuilder",
-        "url": "https://docs.spring.io/spring-batch/docs/6.0.0-M2/api/org/springframework/batch/core/step/builder/ChunkOrientedStepBuilder.html",
+        "url": "https://docs.spring.io/spring-batch/reference/api/org/springframework/batch/core/step/builder/ChunkOrientedStepBuilder.html",
         "type": "doc"
       },
       {
@@ -5511,7 +5511,7 @@
         "feature": "jvm-concepts"
       }
     ],
-    "summary": "How the book's <batch:job-repository> XML attributes (data-source, transaction-manager, isolation-level-for-create, table-prefix, max-varchar-length, lob-handler) configure the one JobRepository implementation Spring Batch ships, SimpleJobRepository, and how the same attributes map onto today's @EnableJdbcJobRepository — including why isolation-level-for-create defaults to SERIALIZABLE as a safeguard against launching the same job instance twice from different nodes.",
+    "summary": "How to configure the Spring Batch JobRepository, why a restart on two servers at the same time can run the job twice even with SERIALIZABLE, and how a database lock prevents it.",
     "publishedAt": "2026-08-03",
     "references": [
       {
@@ -5560,7 +5560,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How Spring Batch's custom StepScope bean scope delays bean instantiation until a step actually starts, and how SpEL expressions against jobParameters/jobExecutionContext/stepExecutionContext let a reader, writer, or tasklet pull in a value — like an input filename — that's only known at launch time instead of being hardcoded in configuration.",
+    "summary": "How @StepScope creates a reader or tasklet only when the step starts, how it receives job parameters and values from earlier steps, and why the method must return the concrete class.",
     "publishedAt": "2026-08-03",
     "references": [
       {
@@ -5609,7 +5609,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How JobExecutionListener/StepExecutionListener/ChunkListener and the per-item ItemReadListener/ItemProcessListener/ItemWriteListener/SkipListener interfaces let you plug notification and error-handling logic into a batch job's lifecycle without touching the job's own reader/processor/writer code, and how @BeforeStep/@AfterStep-style annotations offer the same hooks on a plain POJO instead of an interface implementation.",
+    "summary": "How to send alerts and record skipped items with Spring Batch listeners, why an old ChunkListener is never called in the current step, and how to really stop a job from afterStep.",
     "publishedAt": "2026-08-04",
     "references": [
       {
@@ -5658,7 +5658,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How Spring Batch's XML vocabulary reuses plain Spring's abstract/parent bean-inheritance mechanism to let a job or step definition inherit and override another's attributes, how the merge=\"true\" flag combines rather than replaces a parent's listener list, and why Java configuration has no direct equivalent — reuse there is achieved by extracting shared configuration into ordinary Java methods instead of a dedicated inheritance keyword.",
+    "summary": "How to share configuration between Spring Batch steps with a Java method, how abstract and parent did it in XML, and how to convert one to the other without losing or gaining a listener.",
     "publishedAt": "2026-08-04",
     "references": [
       {

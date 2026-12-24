@@ -1,303 +1,122 @@
 ---
-version: 1.0
-updatedAt: 2026-08-04
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-A batch job's reader/processor/writer configuration describes what data moves
-and how it's transformed — it says nothing about notifying an external system
-when the job fails, recording which items got skipped, or running cleanup
-logic after a step finishes. Spring Batch's listeners fill that gap: a
-family of interfaces (and their annotation-based equivalents) that hook into
-job, step, chunk, and per-item lifecycle events without requiring any change
-to the reader, processor, or writer itself.
+A listener is code that Spring Batch calls at certain moments: when the job ends, when an item is skipped, when a chunk is written. With it, you send alerts and record problems without changing the reader or the writer. This lesson also shows two cases in which the listener does not do what it seems to do.
 
 ## Use Cases
 
-- Notifying an external monitoring system when a job completes or fails, by
-  reacting to `afterJob`'s `BatchStatus` rather than polling job state from
-  outside.
-- Recording exactly which items got skipped during processing (and why) for
-  a downstream review, using `SkipListener` instead of hunting through logs.
-- Running setup/teardown logic scoped to a single step — opening a resource
-  in `beforeStep`, releasing it in `afterStep` — without folding that
-  concern into the step's own reader or writer.
-- Reacting to a retry being exhausted (all attempts failed) to log or alert,
-  instead of only seeing the final propagated exception with no visibility
-  into how many attempts preceded it.
+- Send an alert when a job fails.
+- Record each skipped item, so that somebody can correct it.
+- Make a step fail when the file was empty.
 
 ## Deep Dive
 
-```mermaid
-flowchart TD
-    subgraph JobLevel["Job"]
-        BJ["beforeJob"]
-        subgraph StepLevel["each Step"]
-            BS["beforeStep"]
-            subgraph ChunkLevel["each chunk"]
-                BC["beforeChunk"]
-                subgraph ItemLevel["each item"]
-                    R["beforeRead / afterRead / onReadError"]
-                    P["beforeProcess / afterProcess / onProcessError"]
-                    W["beforeWrite / afterWrite / onWriteError"]
-                end
-                AC["afterChunk"]
-            end
-            AS["afterStep"]
-        end
-        AJ["afterJob"]
-    end
-    BJ --> BS --> BC --> R --> P --> W --> AC --> AS --> AJ
-```
+I tested everything with Spring Batch 6.1.
 
-### Job listeners: before/after the whole job
+### Which one to use
+
+| Listener | When it is called |
+|---|---|
+| `JobExecutionListener` | before and after the job |
+| `StepExecutionListener` | before and after the step |
+| `ChunkListener` | before and after each chunk |
+| `ItemReadListener`, `ItemProcessListener`, `ItemWriteListener` | at each item or write |
+| `SkipListener` | when an item is skipped |
+
+All the methods have an empty implementation. Write only those that you need.
+
+### Alert when a job fails
 
 ```java
-public interface JobExecutionListener {
-  void beforeJob(JobExecution jobExecution);
-  void afterJob(JobExecution jobExecution);
-}
-```
+class NotifyOnFailure implements JobExecutionListener {
 
-`beforeJob` runs once, right before the job starts; `afterJob` runs once,
-after the job ends, regardless of whether it succeeded or failed —
-`JobExecution.getStatus()` (a `BatchStatus` constant) is how the listener
-tells the two cases apart:
-
-```java
-public class ImportProductsJobListener implements JobExecutionListener {
-  public void beforeJob(JobExecution jobExecution) {
-    // called when the job starts
-  }
-
-  public void afterJob(JobExecution jobExecution) {
-    if (jobExecution.getStatus() == BatchStatus.COMPLETED) {
-      // called when the job ends successfully
-    } else if (jobExecution.getStatus() == BatchStatus.FAILED) {
-      // called when the job ends in failure
+  @Override
+  public void afterJob(JobExecution execution) {
+    if (execution.getStatus() == BatchStatus.FAILED) {
+      alerts.send(execution.getJobInstance().getJobName(), execution.getAllFailureExceptions());
     }
   }
 }
 ```
 
-The book's XML registers a listener as a child of the `job` element:
+Register it with `.listener(...)` in the `JobBuilder`. `afterJob` runs after success and after failure, so check the status.
 
-```xml
-<batch:job id="importProductsJob">
-  <batch:listeners>
-    <batch:listener ref="importProductsJobListener"/>
-  </batch:listeners>
-</batch:job>
-
-<bean id="importProductsJobListener" class="ImportProductsJobListener"/>
-```
-
-### Skipping the interface: annotation-based listeners
-
-A plain POJO can act as a listener too, without implementing
-`JobExecutionListener` at all — `@BeforeJob`/`@AfterJob` mark which methods
-Spring Batch should call:
+### Record the skipped items
 
 ```java
-public class AnnotatedImportProductsJobListener {
-  @BeforeJob
-  public void executeBeforeJob(JobExecution jobExecution) {
-    // notifying when the job starts
+class SkipLogger implements SkipListener<Product, Product> {
+
+  @Override
+  public void onSkipInRead(Throwable t) {
+    log.warn("line skipped: {}", t.getMessage());
   }
 
-  @AfterJob
-  public void executeAfterJob(JobExecution jobExecution) {
-    if (jobExecution.getStatus() == BatchStatus.COMPLETED) {
-      // notifying on success
-    } else if (jobExecution.getStatus() == BatchStatus.FAILED) {
-      // notifying on failure
-    }
+  @Override
+  public void onSkipInProcess(Product item, Throwable t) {
+    log.warn("{} skipped in the processor", item.id(), t);
+  }
+
+  @Override
+  public void onSkipInWrite(Product item, Throwable t) {
+    log.warn("{} skipped in the writer", item.id(), t);
   }
 }
 ```
 
-Same two hooks, no interface to implement — useful when a class already has
-an unrelated superclass, or when only one of the two lifecycle events is
-actually needed.
+Register it with `.skipListener(...)` or `.listener(...)` in the step.
 
-### Step listeners: `StepExecutionListener` and `ChunkListener`
-
-Every step-level listener extends the marker interface `StepListener`.
-`StepExecutionListener` brackets the whole step:
+### With annotations, without an interface
 
 ```java
-public interface StepExecutionListener extends StepListener {
-  void beforeStep(StepExecution stepExecution);
-  ExitStatus afterStep(StepExecution stepExecution);
+class ProductAudit {
+
+  @AfterWrite
+  void written(Chunk<? extends Product> chunk) { ... }
+
+  @OnSkipInProcess
+  void skipped(Product item, Throwable t) { ... }
 }
 ```
 
-`afterStep` is notably not `void` — its return value can override the
-step's own exit status, which is how a listener can turn a technically
-successful step into a different outcome (or vice versa) based on
-conditions the step itself doesn't check. `ChunkListener` brackets each
-individual chunk instead of the whole step, with no parameters at all:
+Give the object to `.listener(new ProductAudit())`. It works in the same way.
+
+### Old `ChunkListener`: compiles, but is never called
+
+The interface has two versions of the same methods. The old ones receive a `ChunkContext`. The current ones receive the `Chunk`:
+
+| Method written | In the old step, `chunk(n, tm)` | In the current step, `chunk(n)` |
+|---|---|---|
+| `beforeChunk(ChunkContext)` | called | **never called** |
+| `beforeChunk(Chunk)` | not used | called |
+
+When you move a step to the current API, change the listener too. The compiler does not give an error.
+
+### Returning `FAILED` does not stop the job
+
+`afterStep` can change the final result of the step. But I returned only `ExitStatus.FAILED`, and **the next step ran, and the job finished as `COMPLETED`.** To stop it, change the status too:
 
 ```java
-public interface ChunkListener extends StepListener {
-  void beforeChunk();
-  void afterChunk();
-}
-```
-
-### Item-level listeners: read, process, write, and skip
-
-Three generic interfaces mirror the three stages of chunk-oriented
-processing, each with a before/after/on-error triple:
-
-```java
-public interface ItemReadListener<T> extends StepListener {
-  void beforeRead();
-  void afterRead(T item);
-  void onReadError(Exception ex);
-}
-
-public interface ItemProcessListener<T, S> extends StepListener {
-  void beforeProcess(T item);
-  void afterProcess(T item, S result);
-  void onProcessError(T item, Exception e);
-}
-
-public interface ItemWriteListener<S> extends StepListener {
-  void beforeWrite(List<? extends S> items);
-  void afterWrite(List<? extends S> items);
-  void onWriteError(Exception exception, List<? extends S> items);
-}
-```
-
-A fourth interface, `SkipListener`, is distinct from the three above — it
-fires specifically when an item is skipped (per the skip-limit mechanism
-covered elsewhere in this chapter), with one method per stage the skip
-happened in:
-
-```java
-public interface SkipListener<T, S> extends StepListener {
-  void onSkipInRead(Throwable t);
-  void onSkipInProcess(T item, Throwable t);
-  void onSkipInWrite(S item, Throwable t);
-}
-```
-
-Annotations exist for every method on every interface in this section —
-`@BeforeStep`/`@AfterStep`, `@BeforeRead`/`@AfterRead`/`@OnReadError`, and so
-on — following the exact same POJO pattern shown for job listeners:
-
-```java
-public class ImportProductsExecutionListener {
-  @BeforeStep
-  public void handlingBeforeStep(StepExecution stepExecution) {
-    // ...
+@Override
+public ExitStatus afterStep(StepExecution execution) {
+  if (execution.getReadCount() == 0) {
+    execution.setStatus(BatchStatus.FAILED);     // this stops the job
+    return ExitStatus.FAILED;
   }
-
-  @AfterStep
-  public ExitStatus afterStep(StepExecution stepExecution) {
-    // ...
-    return ExitStatus.FINISHED;
-  }
+  return null;                                   // does not change the result
 }
 ```
 
-Registration is a `listeners` child of the `tasklet` element (several
-listeners can be registered at once):
-
-```xml
-<batch:job id="importProductsJob">
-  <batch:step id="decompress" next="readWrite">
-    <batch:tasklet ref="decompressTasklet">
-      <batch:listeners>
-        <batch:listener ref="stepListener"/>
-      </batch:listeners>
-    </batch:tasklet>
-  </batch:step>
-</batch:job>
-```
-
-### Repeat and retry listeners: robustness, not lifecycle
-
-A separate pair of listener interfaces targets *robustness* mechanisms —
-repeat and retry — rather than the job/step/item lifecycle above:
-
-```java
-public interface RepeatListener {
-  void before(RepeatContext context);
-  void after(RepeatContext context, RepeatStatus result);
-  void open(RepeatContext context);
-  void onError(RepeatContext context, Throwable e);
-  void close(RepeatContext context);
-}
-
-public interface RetryListener {
-  <T> void open(RetryContext context, RetryCallback<T> callback);
-  <T> void onError(RetryContext context,
-             RetryCallback<T> callback, Throwable e);
-  <T> void close(RetryContext context,
-             RetryCallback<T> callback, Throwable e);
-}
-```
-
-`open`/`close` bracket the entire retry or repeat sequence for an item;
-`onError` fires on every unsuccessful attempt. Registration follows the same
-`listeners` child element used for step listeners.
+With `setStatus`, the job ended as `FAILED`, and the next step did not run.
 
 ## Trade-offs
 
-- **`afterStep`'s return value can silently override the step's real
-  outcome.** Returning a different `ExitStatus` than the step actually
-  produced is a legitimate, documented capability — but it also means a
-  step's success/failure isn't fully determined by the step's own logic
-  once a listener is in the picture, which is easy to forget when debugging
-  an unexpected job outcome.
-- **`SkipListener` is a distinct interface from the read/process/write
-  listeners, not a fourth method bolted onto them.** It's easy to assume
-  `onReadError`/`onProcessError`/`onWriteError` already cover skips — they
-  don't; those fire on *every* error during that stage, while
-  `SkipListener` fires specifically when the skip-limit mechanism accepts
-  the error and moves on rather than failing the step.
-- **Annotation-based listeners avoid an interface but hide the contract.**
-  A POJO annotated with `@BeforeStep` reads as "just a method," but it's
-  still bound by the same signature rules as the interface method it stands
-  in for (parameter type, return type for `@AfterStep`) — a mismatched
-  signature fails at startup, not at compile time, the same category of
-  risk noted for derived Spring Data query methods elsewhere in this
-  workflow.
-- **Repeat and retry listeners solve a narrower problem than they sound
-  like.** They don't observe the job or step lifecycle at all — only the
-  internal retry/repeat loop around a single item — so reaching for
-  `RetryListener` to log step-level progress is the wrong tool; that's what
-  `StepExecutionListener`/`ChunkListener` are for.
-- **Book vs. today: listener registration in Java configuration is a
-  builder method, not an XML child element.** The book's
-  `<batch:listeners><batch:listener ref="..."/></batch:listeners>` maps
-  onto `.listener(...)` on the step/job builder in current Java
-  configuration — functionally equivalent, just invoked as a method call
-  instead of nested XML, matching the same XML→Java migration already
-  documented for other Spring Batch concepts in this workflow. The
-  annotation set itself (`@BeforeStep`/`@AfterStep`,
-  `@BeforeRead`/`@AfterRead`/`@OnReadError`, etc.) is unchanged.
-- **Book vs. today: `RepeatListenerSupport` (a no-op base class for
-  `RepeatListener`) was deprecated in Spring Batch 5.0 and removed in
-  6.0** — `RepeatListener` itself gained default (no-op) methods instead,
-  so the support class became redundant rather than the interface being
-  replaced; existing code extending `RepeatListenerSupport` needs to
-  implement `RepeatListener` directly. Confirmed via the current Spring
-  Batch deprecated-list.
-- **Book vs. today: `RetryListener`'s entire package and method set
-  changed, not just its location.** Since Spring Batch 6.0, retry is no
-  longer built on the separate Spring Retry library the book describes
-  (`org.springframework.batch.retry.RetryListener`, with
-  `open`/`onError`/`close`) — it's built on Spring Framework's own core
-  retry feature (`org.springframework.core.retry.RetryListener`), whose
-  methods don't map one-to-one onto the book's three: `beforeRetry()`,
-  `onRetrySuccess()`, `onRetryFailure()`, `onRetryPolicyExhaustion()`,
-  `onRetryPolicyInterruption()`, and `onRetryPolicyTimeout()` replace the
-  book's `open`/`onError`/`close` trio with a more granular set of
-  callbacks specific to each retry outcome. Confirmed via the current
-  Spring Framework API docs.
+- **An exception in the listener has a different effect in each place.** In `beforeJob`, the job failed. In `afterJob` and `afterStep`, the error only went to the log, and the job finished as `COMPLETED`. Do not put a mandatory check in them by throwing an exception.
+- **An alert in `afterJob` does not cover a process that was killed.** Nobody calls the listener in this case. Also monitor, from outside, whether the job finished on time.
+- **A listener for each item runs millions of times.** Prefer one for each chunk or step.
+- **`onReadError` is not `onSkipInRead`.** The first is called at each error. The second, only when the item was really ignored.
 
 ## Documentation Links
 
