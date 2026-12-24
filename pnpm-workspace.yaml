@@ -21,9 +21,8 @@ overrides:
   'ws@>=8.0.0 <8.23.0': '^8.23.0'
   'qs@>=2.2.5 <6.16.1': '^6.16.1'
   'source-map-js@>=1.0.0 <1.2.2': '^1.2.2'
-  # GHSA-238p-pmpm-9mq7: the fix is katex 0.18.2, and the app pins 0.18.10. Not the newest 0.18, which
-  # was published by accident with breaking changes (0.18.11, deprecated on npm); 0.18.10 is the last good one.
-  'katex@<0.18.2': '0.18.10'
+  # GHSA-238p-pmpm-9mq7: the fix is katex 0.18.2. Same version the app pins, so only one copy is installed.
+  'katex@<0.18.2': '0.19.1'
   # @angular/build 22.2 pins an exact vite 8.3; the fixes are in 8.3.7, same minor.
   'vite@>=8.3.0 <8.3.7': '~8.3.7'
   # css-what, domutils and parse5 reach the SSR image through @angular/ssr > beasties.
