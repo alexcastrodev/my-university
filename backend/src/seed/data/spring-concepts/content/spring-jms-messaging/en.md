@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -254,6 +254,8 @@ The pull model earns its keep when the consumer sets the pace — a kitchen
 screen where a cook presses "next order" and *then* a message is pulled is the
 canonical example.
 
+**Set a time limit.** By default these methods wait forever, and the thread stays stuck if no message arrives. With `spring.jms.template.receive-timeout: 2s`, they return `null` after that time, so check for `null`.
+
 ### Receiving, push model: `@JmsListener`
 
 The push model inverts control: the container polls the broker, and your method
@@ -309,10 +311,12 @@ sequenceDiagram
     C-->>B: acknowledge / delete
 ```
 
-The listener container acknowledges only after the method returns normally. A
-thrown exception means no acknowledgement, so the broker redelivers — which is
-why listener methods must be idempotent, and why an unhandled bug becomes an
-infinite redelivery loop unless the broker's dead-letter policy catches it.
+The broker only removes the message when the method ends without an error. If it throws an exception, the broker delivers the message again, so the method must be able to receive the same message twice.
+
+On Artemis with the default configuration, a method that always failed was called 10 times, with only 2 to 3 ms between the first two calls, and then the message went to the `DLQ` queue. Two consequences:
+
+- If the cause was a database restart, the 10 attempts end before it comes back. Set `redelivery-delay` for the address in the broker.
+- Nobody is told that a message went to the `DLQ`. Create an alert for its size.
 
 > **Book vs. today.** Two things moved since 2019. First, the broker: the book
 > presents "Apache ActiveMQ or the newer Apache ActiveMQ Artemis" as an open

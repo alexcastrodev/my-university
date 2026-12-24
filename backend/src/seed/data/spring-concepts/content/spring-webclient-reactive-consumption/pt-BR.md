@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: WebClient: Consumindo APIs REST de Forma Reativa
 summary: O cliente HTTP não bloqueante do Spring: retrieve()/bodyToMono/bodyToFlux, corpos de requisição reativos, tratamento de erros com onStatus, o exchangeToMono que substitui o exchange() propenso a vazamentos, e o Spring Security reativo com SecurityWebFilterChain.
 ---
@@ -123,8 +123,9 @@ handler WebFlux retornando o publisher — não um serviço intermediário.
 Assinar dentro de um método de serviço joga fora a composabilidade que
 tornava a chamada reativa.
 
-Para uma instância configurada via builder (timeouts, headers padrão,
-filtros), o Spring Boot autoconfigura um bean `WebClient.Builder`:
+Para definir headers, filtros e timeouts, use o `WebClient.Builder` do Spring Boot. No
+Spring Boot 4 ele vem do `spring-boot-starter-webclient`: só com o starter do WebFlux,
+a aplicação não iniciou, porque o bean não existia.
 
 ```java
 @Bean
@@ -155,8 +156,18 @@ ingredients
         e -> { /* handle timeout / error */ });
 ```
 
-Isso generaliza: `retry`, `retryWhen`, `onErrorResume` e `defaultIfEmpty`
-funcionam todos em uma resposta de `WebClient` pelo mesmo motivo.
+`retry`, `retryWhen`, `onErrorResume` e `defaultIfEmpty` funcionam do mesmo jeito.
+
+Há também um limite para a aplicação inteira, que protege as chamadas em que alguém esqueceu o `timeout()`. E há um limite de tamanho: uma resposta de 300 KB lida com `bodyToMono` falhou com `DataBufferLimitException`, porque o padrão é 256 KB. Os dois são propriedades:
+
+```yaml
+spring:
+  http:
+    clients:
+      read-timeout: 5s
+    codecs:
+      max-in-memory-size: 1MB   # era spring.codec.max-in-memory-size antes do Boot 4
+```
 
 ### Enviando dados: `body()` para publishers, `bodyValue()` para objetos
 
@@ -246,13 +257,14 @@ encadeado quantas vezes forem os casos a distinguir:
           response -> Mono.just(new UnknownIngredientException()))
 .onStatus(HttpStatusCode::is5xxServerError,
           response -> response.bodyToMono(String.class)
+                              .defaultIfEmpty("")
                               .map(IngredientServiceDownException::new))
 .bodyToMono(Ingredient.class);
 ```
 
-Repare que o segundo handler consome o body da resposta para construir sua
-exceção — `onStatus()` dá acesso ao `ClientResponse` inteiro, não só ao
-código. Downstream, um sinal de erro é tratado com os próprios operadores do
+O segundo handler lê o body para criar a exceção. **O `defaultIfEmpty("")` é
+necessário:** sem ele, um 503 com o corpo vazio não gerou exceção, e a chamada terminou
+sem erro e sem valor. Downstream, um sinal de erro é tratado com os próprios operadores do
 Reactor em vez de try/catch:
 
 ```java
@@ -262,8 +274,13 @@ webClient.get().uri("/ingredients/{id}", id)
               r -> Mono.just(new UnknownIngredientException()))
     .bodyToMono(Ingredient.class)
     .onErrorResume(UnknownIngredientException.class, e -> Mono.empty())
-    .retryWhen(Retry.backoff(3, Duration.ofMillis(200)));
+    .retryWhen(Retry.backoff(3, Duration.ofMillis(200))
+        .filter(e -> e instanceof WebClientRequestException            // sem conexão, read-timeout
+            || e instanceof WebClientResponseException r
+                && r.getStatusCode().is5xxServerError()));
 ```
+
+**Mantenha o `filter`.** Sem ele, uma requisição que respondeu 400 foi enviada quatro vezes, sempre com o mesmo erro. E só repita um `POST` se o servidor puder receber a mesma requisição duas vezes sem criar dois registros.
 
 ### Quando `retrieve()` não é suficiente: `exchangeToMono()` / `exchangeToFlux()`
 

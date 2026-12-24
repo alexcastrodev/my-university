@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: Mensageria Assíncrona com JMS
 summary: Desacoplando um produtor de um consumidor por meio de um broker JMS: send/convertAndSend do JmsTemplate, message converters e post-processors, e os modelos pull (receive) e push (@JmsListener) de consumo.
 ---
@@ -262,6 +262,8 @@ mais simples. O modelo pull ganha seu valor quando o consumidor dita o ritmo —
 uma tela de cozinha onde um cozinheiro aperta "próximo pedido" e *então* uma
 mensagem é puxada é o exemplo canônico.
 
+**Defina um tempo limite.** Por padrão esses métodos esperam para sempre, e a thread fica presa se nenhuma mensagem chegar. Com `spring.jms.template.receive-timeout: 2s`, eles retornam `null` depois desse tempo, então confira se é `null`.
+
 ### Recebendo, modelo push: `@JmsListener`
 
 O modelo push inverte o controle: o container faz polling no broker, e seu
@@ -318,11 +320,12 @@ sequenceDiagram
     C-->>B: acknowledge / delete
 ```
 
-O container do listener confirma (acknowledge) somente depois que o método
-retorna normalmente. Uma exceção lançada significa nenhuma confirmação, então
-o broker reentrega — motivo pelo qual métodos de listener precisam ser
-idempotentes, e por que um bug não tratado vira um loop infinito de
-reentrega, a menos que a política de dead-letter do broker o capture.
+O broker só remove a mensagem quando o método termina sem erro. Se ele lança uma exceção, o broker entrega a mensagem de novo, então o método precisa poder receber a mesma mensagem duas vezes.
+
+No Artemis com a configuração padrão, um método que sempre falhava foi chamado 10 vezes, com só 2 a 3 ms entre as duas primeiras chamadas, e depois a mensagem foi para a fila `DLQ`. Duas consequências:
+
+- Se a causa era o banco reiniciando, as 10 tentativas acabam antes de ele voltar. Defina `redelivery-delay` para o endereço no broker.
+- Ninguém é avisado de que uma mensagem foi para a `DLQ`. Crie um alerta para o tamanho dela.
 
 > **Livro vs. hoje.** Duas coisas mudaram desde 2019. Primeiro, o broker: o
 > livro apresenta "Apache ActiveMQ ou o mais novo Apache ActiveMQ Artemis"

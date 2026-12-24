@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -119,8 +119,9 @@ handler returning the publisher — not an intermediate service. Subscribing
 inside a service method throws away the composability that made the call
 reactive.
 
-For a builder-configured instance (timeouts, default headers, filters), Spring
-Boot auto-configures a `WebClient.Builder` bean:
+To set headers, filters and timeouts, use the `WebClient.Builder` of Spring Boot. In
+Spring Boot 4 it comes from `spring-boot-starter-webclient`: with only the WebFlux
+starter, the application did not start, because the bean did not exist.
 
 ```java
 @Bean
@@ -151,8 +152,18 @@ ingredients
         e -> { /* handle timeout / error */ });
 ```
 
-This generalizes: `retry`, `retryWhen`, `onErrorResume`, and
-`defaultIfEmpty` all work on a `WebClient` response for the same reason.
+`retry`, `retryWhen`, `onErrorResume` and `defaultIfEmpty` work in the same way.
+
+There is also a limit for the whole application, which protects the calls where someone forgot the `timeout()`. And there is a size limit: a 300 KB response read with `bodyToMono` failed with `DataBufferLimitException`, because the default is 256 KB. Both are properties:
+
+```yaml
+spring:
+  http:
+    clients:
+      read-timeout: 5s
+    codecs:
+      max-in-memory-size: 1MB   # was spring.codec.max-in-memory-size before Boot 4
+```
 
 ### Sending data: `body()` for publishers, `bodyValue()` for objects
 
@@ -240,12 +251,14 @@ many times as there are cases to distinguish:
           response -> Mono.just(new UnknownIngredientException()))
 .onStatus(HttpStatusCode::is5xxServerError,
           response -> response.bodyToMono(String.class)
+                              .defaultIfEmpty("")
                               .map(IngredientServiceDownException::new))
 .bodyToMono(Ingredient.class);
 ```
 
-Note the second handler consumes the response body to build its exception —
-`onStatus()` gives access to the whole `ClientResponse`, not just the code.
+The second handler reads the body to build the exception. **The `defaultIfEmpty("")` is
+needed:** without it, a 503 with an empty body produced no exception, and the call ended
+without an error and without a value.
 Downstream, an error signal is handled with Reactor's own operators rather than
 try/catch:
 
@@ -256,8 +269,13 @@ webClient.get().uri("/ingredients/{id}", id)
               r -> Mono.just(new UnknownIngredientException()))
     .bodyToMono(Ingredient.class)
     .onErrorResume(UnknownIngredientException.class, e -> Mono.empty())
-    .retryWhen(Retry.backoff(3, Duration.ofMillis(200)));
+    .retryWhen(Retry.backoff(3, Duration.ofMillis(200))
+        .filter(e -> e instanceof WebClientRequestException            // no connection, read-timeout
+            || e instanceof WebClientResponseException r
+                && r.getStatusCode().is5xxServerError()));
 ```
+
+**Keep the `filter`.** Without it, a request that answered 400 was sent four times, always with the same error. And only repeat a `POST` if the server can receive the same request twice without creating two records.
 
 ### When `retrieve()` isn't enough: `exchangeToMono()` / `exchangeToFlux()`
 

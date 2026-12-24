@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -55,8 +55,8 @@ flowchart TB
     RF["Router functions<br/>RouterFunction + HandlerFunction"] --> WF
     MVC["Spring MVC"] --> S["Servlet API"]
     WF["Spring WebFlux"] --> R["Reactive HTTP"]
-    S --> C["Tomcat, Jetty, Undertow<br/>(servlet container required)"]
-    R --> N["Netty (Boot default), Undertow,<br/>Tomcat, Jetty, Servlet 3.1+"]
+    S --> C["Tomcat, Jetty<br/>(servlet container required)"]
+    R --> N["Netty (Boot default),<br/>Tomcat, Jetty"]
 ```
 
 The most consequential decision is made in the build file, not in the code — which
@@ -66,7 +66,7 @@ starter you pull in selects which stack you get:
 <!-- Spring MVC: servlet stack, Tomcat by default -->
 <dependency>
   <groupId>org.springframework.boot</groupId>
-  <artifactId>spring-boot-starter-web</artifactId>
+  <artifactId>spring-boot-starter-webmvc</artifactId>
 </dependency>
 
 <!-- Spring WebFlux: reactive stack, Netty by default -->
@@ -76,9 +76,7 @@ starter you pull in selects which stack you get:
 </dependency>
 ```
 
-Add both and Spring Boot picks Spring MVC — a common surprise when a WebFlux service
-transitively drags in `spring-boot-starter-web` and quietly starts on Tomcat with a
-servlet dispatcher.
+With both starters, Spring Boot chooses Spring MVC. This surprises people when another library brings `spring-boot-starter-webmvc` along, and the WebFlux service starts on Tomcat.
 
 ### Annotated reactive controllers
 
@@ -159,10 +157,20 @@ public Mono<Taco> tacoById(@PathVariable("id") Long id) {
 }
 ```
 
-An empty `Mono` becomes a 404 without an `if` in sight. Reactor types are the natural
-choice, but WebFlux is not tied to them: RxJava's `Observable`, `Flowable`, `Single`,
-and `Completable` (equivalent to `Mono<Void>`) all work as return types, and Kotlin
-coroutines' `suspend` functions and `Flow` are first-class as well.
+**An empty `Mono` does not become a 404.** For an ID that does not exist, the method above answered 200 with an empty body. Say what the empty case means:
+
+```java
+@GetMapping("/{id}")
+public Mono<ResponseEntity<Taco>> tacoById(@PathVariable("id") Long id) {
+    return tacoRepo.findById(id)
+        .map(ResponseEntity::ok)
+        .defaultIfEmpty(ResponseEntity.notFound().build());   // 404
+}
+```
+
+Another way is `.switchIfEmpty(Mono.error(new ResponseStatusException(HttpStatus.NOT_FOUND)))`, which also gives the standard error body.
+
+WebFlux also accepts the types of RxJava and, in Kotlin, `suspend` functions and `Flow`.
 
 ### Accepting reactive input
 
@@ -402,6 +410,7 @@ already pointed at it:
 
 ```java
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+@AutoConfigureWebTestClient   // required since Spring Boot 4
 public class DesignTacoControllerWebTest {
 
     @Autowired
@@ -504,6 +513,8 @@ the fully external case.
   of `RestTemplate`, and reactive equivalents of every other integration — or explicit
   `subscribeOn(Schedulers.boundedElastic())` offloading, which works but reintroduces
   a thread per blocking call.
+- **I measured the cost of blocking.** On a machine with 14 cores, there were 14 server threads. With 56 requests at once to a method with `Thread.sleep(1000)`, the total was 5.1 s. With the same work in `Mono.fromCallable(...).subscribeOn(Schedulers.boundedElastic())`, it was 1.1 s.
+- **An error in the middle of a `Flux` arrives after the 200.** When the second item failed, the client had already received status 200 and a JSON array that never closed. For small lists, `collectList()` makes the error arrive as 500.
 - **Virtual threads have narrowed the case for adopting WebFlux at all.** For a
   conventional request/response service that is slow only because it waits on I/O,
   Java 21+ virtual threads with `spring.threads.virtual.enabled=true` on Spring MVC

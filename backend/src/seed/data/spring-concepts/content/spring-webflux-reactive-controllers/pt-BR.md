@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: Spring WebFlux: Controladores Reativos e Endpoints Funcionais
 summary: Construa uma camada web não bloqueante com Spring WebFlux: as mesmas anotações @RestController do Spring MVC, mas retornando Mono e Flux, a alternativa sem anotações com RouterFunction/HandlerFunction, e o WebTestClient para testar os dois contra mocks ou um servidor Netty real.
 ---
@@ -64,8 +64,8 @@ flowchart TB
     RF["Router functions<br/>RouterFunction + HandlerFunction"] --> WF
     MVC["Spring MVC"] --> S["Servlet API"]
     WF["Spring WebFlux"] --> R["Reactive HTTP"]
-    S --> C["Tomcat, Jetty, Undertow<br/>(servlet container required)"]
-    R --> N["Netty (Boot default), Undertow,<br/>Tomcat, Jetty, Servlet 3.1+"]
+    S --> C["Tomcat, Jetty<br/>(servlet container required)"]
+    R --> N["Netty (Boot default),<br/>Tomcat, Jetty"]
 ```
 
 A decisão mais consequente é tomada no arquivo de build, não no código — qual
@@ -75,7 +75,7 @@ starter você adiciona seleciona qual stack você recebe:
 <!-- Spring MVC: servlet stack, Tomcat by default -->
 <dependency>
   <groupId>org.springframework.boot</groupId>
-  <artifactId>spring-boot-starter-web</artifactId>
+  <artifactId>spring-boot-starter-webmvc</artifactId>
 </dependency>
 
 <!-- Spring WebFlux: reactive stack, Netty by default -->
@@ -85,9 +85,7 @@ starter você adiciona seleciona qual stack você recebe:
 </dependency>
 ```
 
-Adicione os dois e o Spring Boot escolhe o Spring MVC — uma surpresa comum
-quando um serviço WebFlux traz transitivamente o `spring-boot-starter-web` e
-silenciosamente sobe no Tomcat com um dispatcher servlet.
+Com os dois starters, o Spring Boot escolhe o Spring MVC. Isso surpreende quando outra biblioteca traz o `spring-boot-starter-webmvc` junto, e o serviço WebFlux sobe no Tomcat.
 
 ### Controladores reativos anotados
 
@@ -171,11 +169,20 @@ public Mono<Taco> tacoById(@PathVariable("id") Long id) {
 }
 ```
 
-Um `Mono` vazio vira um 404 sem nenhum `if` à vista. Tipos do Reactor são a
-escolha natural, mas o WebFlux não está preso a eles: `Observable`,
-`Flowable`, `Single` e `Completable` (equivalente a `Mono<Void>`) do RxJava
-funcionam como tipos de retorno, e funções `suspend` e `Flow` do Kotlin
-coroutines também são cidadãs de primeira classe.
+**Um `Mono` vazio não vira 404.** Para um ID que não existe, o método acima respondeu 200 com o corpo vazio. Diga o que o caso vazio significa:
+
+```java
+@GetMapping("/{id}")
+public Mono<ResponseEntity<Taco>> tacoById(@PathVariable("id") Long id) {
+    return tacoRepo.findById(id)
+        .map(ResponseEntity::ok)
+        .defaultIfEmpty(ResponseEntity.notFound().build());   // 404
+}
+```
+
+Outra forma é `.switchIfEmpty(Mono.error(new ResponseStatusException(HttpStatus.NOT_FOUND)))`, que também dá o corpo de erro padrão.
+
+O WebFlux também aceita os tipos do RxJava e, em Kotlin, funções `suspend` e `Flow`.
 
 ### Aceitando entrada reativa
 
@@ -425,6 +432,7 @@ ela:
 
 ```java
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+@AutoConfigureWebTestClient   // obrigatório desde o Spring Boot 4
 public class DesignTacoControllerWebTest {
 
     @Autowired
@@ -533,6 +541,8 @@ cobre o caso totalmente externo.
   integração — ou offloading explícito com
   `subscribeOn(Schedulers.boundedElastic())`, que funciona mas reintroduz uma
   thread por chamada bloqueante.
+- **Medi o custo de bloquear.** Em uma máquina com 14 núcleos, havia 14 threads no servidor. Com 56 requisições ao mesmo tempo em um método com `Thread.sleep(1000)`, o total foi de 5,1 s. Com o mesmo trabalho em `Mono.fromCallable(...).subscribeOn(Schedulers.boundedElastic())`, foi de 1,1 s.
+- **Um erro no meio de um `Flux` chega depois do 200.** Quando o segundo item falhou, o cliente já tinha recebido o status 200 e um array JSON que nunca fechou. Para listas pequenas, `collectList()` faz o erro chegar como 500.
 - **Threads virtuais reduziram o argumento para adotar o WebFlux de
   qualquer jeito.** Para um serviço request/response convencional que é
   lento apenas porque espera por I/O, threads virtuais do Java 21+ com

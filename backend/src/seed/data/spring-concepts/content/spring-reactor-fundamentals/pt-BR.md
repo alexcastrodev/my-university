@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Fundamentos do Reactor: Reactive Streams, Mono e Flux"
 summary: Por que a programação reativa existe (o problema da thread bloqueada criado por código de I/O imperativo), o contrato de quatro interfaces do Reactive Streams que faz o backpressure funcionar, e os dois tipos centrais de publisher do Reactor: Mono para 0 ou 1 resultado e Flux para sequências de 0 a N.
 ---
@@ -209,6 +209,15 @@ sequência de sinais, não num valor de retorno:
 </dependency>
 ```
 
+**O argumento de `Mono.just()` roda na hora.** Só o que está dentro de um lambda espera a inscrição:
+
+```java
+Mono<Integer> a = Mono.just(counter.incrementAndGet());          // roda agora, mesmo sem subscribe
+Mono<Integer> b = Mono.fromSupplier(counter::incrementAndGet);   // roda a cada subscribe
+```
+
+Para trabalho que bloqueia, use `Mono.fromCallable(...)` com `subscribeOn(Schedulers.boundedElastic())`. Outro detalhe: um `map()` que retorna `null` lança `NullPointerException`. Para dizer "sem valor", use `Mono.empty()` em um `flatMap()`, ou `mapNotNull()`.
+
 ### Lendo diagramas de marbles
 
 O Javadoc do Reactor documenta quase todo operador com um *marble diagram*,
@@ -247,7 +256,7 @@ para o catálogo: `just`, `fromIterable`, `range`, `interval` para criação;
 > `java.util.concurrent.Flow`, descrito pela spec como "1:1 semanticamente
 > equivalente"; o Reactor faz a ponte entre os dois com
 > `JdkFlowAdapter.flowPublisherToFlux(...)` e
-> `publisherToFlowPublisher(...)`. O próprio Reactor está na versão 3.8.x, e
+> `publisherToFlowPublisher(...)`. O próprio Reactor está na versão 3.9.x, e
 > seu guia de referência ainda define `Flux<T>` como "um `Publisher<T>`
 > padrão que representa uma sequência assíncrona de 0 a N itens emitidos". A
 > coordenada BOM da release train do livro (`Bismuth-RELEASE`) é o único

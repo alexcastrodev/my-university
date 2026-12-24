@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Operadores do Reactor: Criando, Combinando e Transformando Streams"
 summary: O vocabulário de operadores de Flux e Mono: criar streams a partir de dados, combinar dois com zip ou mergeWith, transformar com map ou flatMap, filtrar e reduzir um stream a um único resultado lógico.
 ---
@@ -128,6 +128,8 @@ garantido), e `Flux.firstWithSignal()` faz uma corrida entre dois publishers
 e repassa só os valores de quem sinaliza primeiro, ignorando o perdedor
 completamente.
 
+Dois resultados que surpreendem. `zip()` para na fonte mais curta: três números com uma letra deram um único par, e os outros dois números se perderam sem erro. E `mergeWith()` com duas fontes já prontas deu `1, 3, 5, 2, 4`: a primeira entregou tudo antes de a segunda começar. O diagrama abaixo mostra fontes que emitem ao longo do tempo.
+
 ```mermaid
 flowchart LR
     A["Flux A: 1, 3, 5"] --> M{{"mergeWith"}}
@@ -202,6 +204,8 @@ um dos jogadores esperados. Essa perda de ordenação é o preço de
 `flatMap()` + `subscribeOn()`; se você precisa da ordem de volta,
 `concatMap()` é a variante sequencial.
 
+**Defina quantos rodam ao mesmo tempo.** Por padrão, `flatMap()` inicia até 256 publishers internos de uma vez. Se cada um chama outro serviço, são 256 chamadas simultâneas. O segundo argumento limita: `flatMap(id -> client.find(id), 10)`.
+
 `subscribeOn()` não é `subscribe()`: `subscribe()` é o verbo que inicia o
 fluxo, enquanto `subscribeOn()` apenas *descreve* em qual worker de
 `Schedulers` a subscription deveria acontecer — `immediate()`, `single()`,
@@ -272,7 +276,7 @@ coisa — o equivalente reativo de `!list.isEmpty()`).
 > `mergeWith()`, `zip()`, `map()`, `flatMap()`, `filter()`, `take()`,
 > `skip()`, `distinct()`, `buffer()`, `collectList()`, `collectMap()`,
 > `all()`, e `any()` todos existem hoje, inalterados em assinatura e
-> semântica, em `Flux` no reactor-core atual (3.8.x). Dois nomes nas bordas
+> semântica, em `Flux` no reactor-core atual (3.9.x). Dois nomes nas bordas
 > se moveram. `Flux.first(...)` foi deprecated no Reactor 3.4 em favor do
 > mais claro `firstWithSignal(...)` (primeira fonte a sinalizar *qualquer
 > coisa*, incluindo um erro ou uma conclusão vazia) e `firstWithValue(...)`

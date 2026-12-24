@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -121,6 +121,8 @@ only if both sources happen to emit at similar rates — it is *not* a guarantee
 back-and-forth), and `Flux.firstWithSignal()` races two publishers and forwards
 only the values of whichever one signals first, ignoring the loser entirely.
 
+Two results that surprise. `zip()` stops at the shorter source: three numbers with one letter gave a single pair, and the other two numbers were lost without an error. And `mergeWith()` with two sources that are ready at once gave `1, 3, 5, 2, 4`: the first one delivered everything before the second started. The diagram below shows sources that emit over time.
+
 ```mermaid
 flowchart LR
     A["Flux A: 1, 3, 5"] --> M{{"mergeWith"}}
@@ -193,6 +195,8 @@ assert an *order* — only that three items arrive and each is one of the expect
 players. That loss of ordering is the price of `flatMap()` + `subscribeOn()`; if
 you need order back, `concatMap()` is the sequential variant.
 
+**Set how many run at once.** By default, `flatMap()` starts up to 256 inner publishers at the same time. If each one calls another service, that is 256 simultaneous calls. The second argument limits it: `flatMap(id -> client.find(id), 10)`.
+
 `subscribeOn()` is not `subscribe()`: `subscribe()` is the verb that starts the
 flow, while `subscribeOn()` merely *describes* which `Schedulers` worker the
 subscription should happen on — `immediate()`, `single()`, `newSingle()`,
@@ -263,7 +267,7 @@ least one item matches, short-circuiting on the first hit) and `hasElements()`
 > `map()`, `flatMap()`, `filter()`, `take()`, `skip()`, `distinct()`,
 > `buffer()`, `collectList()`, `collectMap()`, `all()`, and `any()` all exist
 > today, unchanged in signature and semantics, on `Flux` in current reactor-core
-> (3.8.x). Two names around the edges did move. `Flux.first(...)` was deprecated
+> (3.9.x). Two names around the edges did move. `Flux.first(...)` was deprecated
 > in Reactor 3.4 in favour of the clearer `firstWithSignal(...)` (first source to
 > signal *anything*, including an error or empty completion) and
 > `firstWithValue(...)` (first source to actually emit a value), and is gone from
