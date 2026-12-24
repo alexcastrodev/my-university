@@ -45,7 +45,7 @@
     "slug": "multithreaded-algorithms-work-span-analysis",
     "category": "Fundamentals",
     "title": "Fork-Join Parallelism: Work, Span, and the Limits of Speedup",
-    "summary": "The formal cost-analysis framework behind fork-join parallelism: model a computation as a DAG of strands, measure its work (T1) and span (T∞), and use the work law and span law to derive the provable ceiling TP >= max(T1/P, T∞) on how much speedup adding processors can ever buy.",
+    "summary": "With 4 processors, a calculation went from 113 to 27 ms. Dividing the work too much, it went up to 185. And adding numbers in parallel was slower than in a line. How to know beforehand if it is worth dividing.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -61,7 +61,7 @@
     "slug": "online-algorithms-caching-and-competitive-ratio",
     "category": "Fundamentals",
     "title": "Online Algorithms: Competitive Ratio, Move-to-Front, and Caching",
-    "summary": "How to evaluate an algorithm that must commit before seeing the rest of its input — the competitive ratio, defined against an algorithm that knows the future, applied to the elevator-versus-stairs decision, the 4-competitive MOVE-TO-FRONT list heuristic, and online caching, where LRU and FIFO are Theta(k), LIFO and LFU are unbounded, every deterministic policy is stuck at Omega(k), and RANDOMIZED-MARKING reaches O(lg k) against an oblivious adversary.",
+    "summary": "With 100 spaces and 101 items in rotation, an LRU cache got 0% right. Choosing at random, 98%. In common use, LRU wins. How to decide without knowing the future, and how to measure how far you are from the best.",
     "publishedAt": "2026-08-17",
     "references": [
       {
@@ -260,7 +260,7 @@
     "slug": "number-theoretic-algorithms-gcd-modular-exponentiation",
     "category": "Fundamentals",
     "title": "GCD, Modular Arithmetic, and Fast Modular Exponentiation",
-    "summary": "Euclid's algorithm for the GCD and its extended form for computing Bezout coefficients and modular multiplicative inverses, the congruence properties that keep modular arithmetic bounded, and modular exponentiation via repeated squaring — the O(β) recursion, versus a naive O(2^β), that both RSA and Diffie-Hellman run to raise large numbers to large powers mod a large prime.",
+    "summary": "Raising 7 to the power of 1 billion, one multiplication at a time, took 3.7 seconds. By squaring, 0.0002 ms. It is this calculation that makes the encryption of a website possible.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -281,7 +281,7 @@
     "slug": "fast-fourier-transform-and-polynomial-multiplication",
     "category": "Fundamentals",
     "title": "The FFT and Polynomial Multiplication in Θ(n lg n)",
-    "summary": "Why multiplying polynomials in coefficient form costs Θ(n²) but only Θ(n) in point-value form, and how the FFT's even/odd divide-and-conquer split over the complex roots of unity makes converting between the two representations — and therefore the whole multiplication — Θ(n lg n).",
+    "summary": "Multiplying two sequences of 100 thousand numbers went from 3 seconds to 88 ms with the FFT. The same algorithm found the two notes hidden in a noisy sound. What it does, and when the result comes out wrong.",
     "publishedAt": "2026-08-17",
     "references": [
       {
@@ -459,7 +459,7 @@
     "slug": "b-trees-disk-based-search",
     "category": "Data Structures",
     "title": "B-Trees: Balancing for Disk, Not Memory",
-    "summary": "B-trees are search trees purpose-built for disk-backed storage: fat, sorted nodes and a proactive split-on-the-way-down insertion keep the tree's height tiny relative to a binary search tree, minimizing the number of expensive disk accesses per operation.",
+    "summary": "In 10 million rows of PostgreSQL, the index found one by reading 3 of its 27 thousand pages. Without it, 54 thousand were read. How a tree with hundreds of keys per node stays so low.",
     "publishedAt": "2026-08-13",
     "references": [
       {
