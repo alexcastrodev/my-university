@@ -6748,7 +6748,7 @@
     "category": "Blazor",
     "title": "Blazor Render Modes and Hosting Models",
     "topic": "Blazor Fundamentals",
-    "summary": "Static SSR, Interactive Server, WebAssembly and Auto, what the server sends for each, the double render of prerendering, and the cost in latency, circuits and download size.",
+    "summary": "The button appeared on the screen, but clicking it did nothing, and there was no error. In Blazor, each component chooses where it runs. What each render mode does, what it costs, and why your code can run twice.",
     "publishedAt": "2026-10-15",
     "requires": [
       "middleware-pipeline-and-program-cs"
@@ -6814,7 +6814,7 @@
     "category": "Blazor",
     "title": "Blazor Static SSR and Enhanced Navigation",
     "topic": "Blazor Fundamentals",
-    "summary": "Pages rendered on the server without a circuit, enhanced navigation and forms, SupplyParameterFromForm with antiforgery, and streaming rendering, observed on the wire.",
+    "summary": "A page that took 2 seconds to appear began to appear in 0.03, with the same query. Three tricks of Blazor that make a static page look like an application, without an open connection and without downloading .NET.",
     "publishedAt": "2026-10-15",
     "requires": [
       "blazor-render-modes-and-hosting-models"
@@ -6881,7 +6881,7 @@
     "category": "Blazor",
     "title": "Blazor Routing, Layouts and Navigation",
     "topic": "Blazor Fundamentals",
-    "summary": "Route templates and constraints, query string binding, NavigationManager, NavLink matching, nested layouts and the .NET 10 NotFound handling, observed in a running app.",
+    "summary": "Somebody typed ?page=abc in the address, and the site gave an error 500. How Blazor chooses the page by the address, how to receive values without breaking, and how to say that something does not exist.",
     "publishedAt": "2026-10-15",
     "requires": [
       "blazor-static-ssr-and-enhanced-navigation"
@@ -6947,7 +6947,7 @@
     "category": "Blazor",
     "title": "Razor Syntax and Component Compilation",
     "topic": "Blazor Fundamentals",
-    "summary": "How a .razor file becomes a C# class (EmitCompilerGeneratedFiles), what each directive generates, what BuildRenderTree does with markup, the rules of @, the RZ10012 warning, and Razor versus Razor Pages versus Blazor.",
+    "summary": "A comment written by a user changed the title of my page, because of one word in the code. How Razor mixes C# with HTML, what protects you, and the traps that the compiler only warns about.",
     "publishedAt": "2026-10-15",
     "requires": [
       "blazor-static-ssr-and-enhanced-navigation"

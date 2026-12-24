@@ -1,211 +1,124 @@
 ---
-version: 1.1
-updatedAt: 2026-11-11
+version: 1.2
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Static server-side rendering (static SSR) is the Blazor mode with no circuit and
-no WebAssembly: a request comes in, the Razor component tree renders to HTML, the
-response goes out and the server forgets the page. It is the right default for
-most pages, and with three additions it feels much less like the 2005 version of
-the web: enhanced navigation (links that do not reload the page), enhanced forms
-(posts that do not reload the page) and streaming rendering (a page that shows
-placeholders now and the real data when it is ready). This concept explains how
-each of the three works on the wire, what the antiforgery token has to do with
-form binding, and which mistakes produce a silent `400`.
+In a good restaurant, the waiter brings the bread and the water before the dish is ready. You are not left looking at an empty table. A page can do the same. My query takes 2 seconds:
+
+| Page | Something appears in | Ready in |
+|---|---|---|
+| Common | 2.02 s | 2.02 s |
+| With `[StreamRendering]` | **0.03 s** | 2.04 s |
+
+It is one of three tricks that work in the **static** mode of Blazor, in which the server only sends the ready page:
+
+1. sending the page in pieces;
+2. changing pages without reloading everything;
+3. sending a form without reloading everything.
 
 ## Use Cases
 
-- Building a content, admin or CRUD site as server-rendered pages with
-  `EditForm`, without shipping a WebAssembly runtime or holding a circuit open.
-- Making page-to-page navigation feel instant without turning every page
-  interactive.
-- Showing a page shell immediately while a slow query or API call finishes, using
-  `[StreamRendering]`.
-- Debugging a form that posts but never binds, or a post that returns
-  `400 Bad Request` with no stack trace.
+- A site, a store or a system of registrations, without the cost of the [interactive modes](blazor-render-modes-and-hosting-models).
+- A page with one slow part.
+- A form that returns error 400, or that arrives empty.
 
 ## Deep Dive
 
-### What static SSR needs
+I ran everything on .NET 10.0.16 and 11.0.1, with a real browser.
 
-The project created with `dotnet new blazor -int None` (SDK 10.0.100) shows the
-whole setup. There is no `AddInteractiveServerComponents` and no
-`AddInteractiveWebAssemblyComponents`:
-
-```csharp
-builder.Services.AddRazorComponents();
-// ...
-app.UseAntiforgery();
-app.MapStaticAssets();
-app.MapRazorComponents<App>();
-```
-
-`@page` components become endpoints, a request runs the component tree once, and
-the output is HTML. `UseAntiforgery()` is part of the pipeline because forms are
-a first-class feature here, and the template places it right before the
-endpoints. Events like `@onclick`
-do nothing on a static page, because nothing is listening in the browser.
-
-The .NET 11 template is different: `dotnet new blazor -int None` on SDK 11.0.100
-no longer writes `app.UseAntiforgery()`. Per the
-[breaking change page](https://learn.microsoft.com/en-us/aspnet/core/breaking-changes/11/blazor-server-side-rendering-deferred-cross-site-request-forgery-protection),
-`WebApplication.CreateBuilder` now injects a CSRF middleware that judges
-requests by the `Sec-Fetch-Site` and `Origin` headers, static SSR endpoints
-trust that verdict, and antiforgery tokens are generated only when
-`UseAntiforgery()` is in the pipeline. Everything below about tokens describes
-an app that keeps the call, which still works the same way.
-
-### Enhanced navigation
-
-`blazor.web.js` intercepts a click on an in-app link and runs a `fetch` for the
-target instead of letting the browser load a new document. The server returns the
-complete page, and the script patches the differences into the current DOM. I
-confirmed it in a browser on two pages that link to each other:
-
-| Check after clicking the link | Enhanced link | Link with `data-enhance-nav="false"` |
-|---|---|---|
-| URL changed | yes | yes |
-| Content updated (a render timestamp) | yes | yes |
-| A `window` variable set before the click | still there | gone |
-| An expando property on the `<h1>` element | still there (same element) | gone (new element) |
-| Network | one `GET` for the page | page, CSS, scripts and favicon requested again |
-
-The request carries `Accept: text/html; blazor-enhanced-nav=on`, and the response
-has a `blazor-enhanced-nav: allow` header (plus an `ssr-framing` header). A
-`curl` of the same URL with and without that `Accept` returns the same page: a
-`diff` of the two shows only the render timestamp and a trailing HTML comment
-with the Blazor initializers, which the enhanced response leaves out (8156 against
-8367 bytes). So enhanced navigation is a client-side optimization over normal
-server rendering, and without the header the page still works with a full load.
-
-Opt out per link or per subtree with `data-enhance-nav="false"`. According to the
-documentation, a destination that is not a Blazor endpoint makes the script retry
-as a normal page load, and a hand-built DOM change that the server does not
-render can be protected from patching with `data-permanent`.
-`NavigationManager.NavigateTo` behaves the same way: with `forceLoad: false` it
-uses enhanced navigation when available, and `Refresh()` re-fetches the current
-page through the same path.
-
-### Forms: binding and the antiforgery token
-
-An `EditForm` on a static page needs a name, a model that is bound from the
-posted fields, and `Enhance` if you want the no-reload behavior:
+### 1. In pieces
 
 ```razor
-@page "/ssr/form"
-<EditForm Model="Model" FormName="contact" OnValidSubmit="Submit" Enhance>
-    <DataAnnotationsValidator />
-    <InputText @bind-Value="Model.Name" />
-    <ValidationMessage For="() => Model.Name" />
-    <button type="submit">Send</button>
-</EditForm>
+@page "/report"
+@attribute [StreamRendering]
+@inject ReportService Reports
+
+<h1>Sales</h1>
+<p>@(total ?? "Loading...")</p>
 
 @code {
-    [SupplyParameterFromForm] private Contact? Model { get; set; }
-    protected override void OnInitialized() => Model ??= new();
-    private string? result;
-    private void Submit() => result = $"Hello {Model!.Name}";
+    private string? total;
+
+    protected override async Task OnInitializedAsync() => total = await Reports.TotalAsync();
 }
 ```
 
-`[SupplyParameterFromForm]` is empty on the first GET and filled from the request
-body on the POST, which is why the `??=` is needed. The markup the server
-produced shows what makes a post work:
+The page goes out with "Loading...", and the total arrives after, in the same request.
 
-```text
-<form method="post" data-enhance="" action="/ssr/form">
-  <input type="hidden" name="_handler" value="contact" />
-  <input type="hidden" name="__RequestVerificationToken" value="..." />
-  <input name="Model.Name" class="valid" />
-```
+There is one care: when the first piece leaves, the status 200 has already gone. If the query fails afterwards, you can no longer answer 404 or 500.
 
-`_handler` is the `FormName`, `__RequestVerificationToken` is the antiforgery
-token (with a matching cookie), and the field name `Model.Name` is the property
-path used for binding. Posting to that URL with `curl` gave:
+### 2. Changing pages
 
-| POST | Status | Outcome |
+You do not need to do anything. When clicking on a link of the site, the script of Blazor fetches the new page and changes only what is different:
+
+| | Enhanced link | Common link |
 |---|---|---|
-| Token and cookie, `Name=Ana` | 200 | `Hello Ana` rendered |
-| Token and cookie, `Name=A` | 200 | validation message, no result |
-| No token field | 400 | "A valid antiforgery token was not provided with the request" |
-| Token but no cookie | 400 | same message |
-| Unknown `_handler` | 400 | "Cannot submit the form 'other' because no form on the page currently has that name." |
+| Requests | 1 | 5 |
+| JavaScript variables | continue | are lost |
 
-`EditForm` renders the token for you. A plain `<form method="post">` does not:
-it needs `<AntiforgeryToken />` inside it and `@formname` on it, otherwise the
-post is rejected with the same `400`. On a second test page a post to the form
-with `<AntiforgeryToken />` bound `Q=hello`, and a post to the form without it
-failed with `400`.
+And that is the trap: since the page did not reload, a script that runs "when the page loads" runs only **once**. The map of the second page does not appear. The solution:
 
-### Enhanced forms and redirects
-
-With `Enhance` (or `data-enhance` on a plain `<form>`) the script posts with
-`fetch` and patches the response. In the browser an invalid submit and then a
-valid one kept the same `<input>` element and a `window` variable, left the URL
-at `/ssr/form`, and updated the validation message and the result in place.
-Setting `data-enhance` on a wrapper element does not enable it for the form
-inside, the documentation says it must be on the form.
-
-The usual post-redirect-get works through `NavigationManager.NavigateTo`. In my
-run a handler that called `NavigateTo("/ssr/nav/a")` answered the post with
-`302 Found` and a `Location` header, and with the enhanced header the response
-also carried `blazor-enhanced-nav: allow`. In .NET 10 the Blazor Web App template
-sets `BlazorDisableThrowNavigationException` to true in the `.csproj`, which the
-documentation says changes static SSR redirects so that code after `NavigateTo`
-now keeps running. Put the `NavigateTo` last, or `return` after it.
-
-### Streaming rendering
-
-Normally the response is sent after `OnInitializedAsync` finishes. With
-`@attribute [StreamRendering]` (`[StreamRendering(true)]` in .NET 8) the first
-render, with placeholders, is flushed first and the finished render follows on
-the same response. Two pages with `await Task.Delay(2000)` and a chunk log from
-`curl -N`:
-
-```text
-/ssr/nostream   +2.0s  8100 bytes  "Loaded ok"
-/ssr/stream     +0.0s  5696 bytes  "Loading..."
-                +2.0s   145 bytes  <blazor-ssr><template blazor-component-id="16">
-                                   <h1>Stream</h1><p id="data">Loaded ok</p></template>...
+```javascript
+Blazor.addEventListener("enhancedload", () => startMap());
 ```
 
-The second chunk is a `<template>` that `blazor.web.js` moves into place. So the
-page shell arrives immediately, and the cost is that the status code and headers
-were already sent: an error after the first flush can no longer become a
-different status. The documentation adds that the host must not buffer the
-output, and that where a proxy buffers, the page degrades gracefully to a normal
-load.
+To turn this off on a link, use `data-enhance-nav="false"`.
+
+### 3. Forms
+
+```razor
+@page "/contact"
+@using System.ComponentModel.DataAnnotations
+
+<EditForm Model="Input" FormName="contact" OnValidSubmit="Send" Enhance>
+    <DataAnnotationsValidator />
+    <InputText @bind-Value="Input!.Name" />
+    <ValidationMessage For="() => Input!.Name" />
+    <button type="submit">Send</button>
+</EditForm>
+<p>@message</p>
+
+@code {
+    [SupplyParameterFromForm] private ContactInput? Input { get; set; }
+    private string? message;
+
+    protected override void OnInitialized() => Input ??= new();
+    private void Send() => message = $"Thank you, {Input!.Name}!";
+
+    public class ContactInput
+    {
+        [Required, MinLength(2)] public string Name { get; set; } = "";
+    }
+}
+```
+
+- `FormName`: which form of the page was sent;
+- `[SupplyParameterFromForm]`: fills the object with what came. The `??=` is necessary, because on the first visit nothing came;
+- `Enhance`: sends without reloading. I typed one letter, saw the error message, corrected it, and the page never reloaded.
+
+The validation runs on the **server**. It is slower than JavaScript, but nobody can skip it.
+
+After saving something, send the person to another page, with `NavigationManager.NavigateTo("/thanks")`. Without this, an F5 sends the form again. Leave this line for last: since .NET 10, new projects continue running what comes after it.
+
+### The error 400
+
+Another site can try to send a form in the name of your user. Blazor refuses, with **400**. What changed is how it finds out:
+
+| Request | .NET 10 | .NET 11 |
+|---|---|---|
+| Without the hidden token | 400 | 200 |
+| Coming from another site | 400 | 400 |
+
+In .NET 10, each form carries a hidden token. `EditForm` puts it alone. In a `<form>` written by hand, you need to put `<AntiforgeryToken />`, or you receive 400.
+
+In .NET 11, new projects look at the header in which the browser says where the request came from. If your project still has `app.UseAntiforgery()`, it continues with the token.
 
 ## Trade-offs
 
-- **Static SSR gives up in-page state.** Every interaction is a post and a
-  render, so a widget with local state (a live filter, a counter) needs an
-  interactive island.
-  ```razor
-  <Counter @rendermode="InteractiveServer" /> @* one island on an otherwise static page *@
-  ```
-- **Enhanced navigation can hide stale state.** The script and the DOM survive
-  a click, so a script that initialises on page load runs once, not per page.
-  Use `data-enhance-nav="false"` on links to pages that need a clean load.
-- **A binding mismatch fails quietly.** If the property name or `FormName` does
-  not match the posted fields, the model stays empty and you see a blank form or
-  a `400`, not an exception in your code.
-  ```razor
-  <EditForm Model="Model" FormName="contact" Enhance> @* the name must be unique on the page *@
-  ```
-- **Antiforgery depends on a cookie.** Posts from another origin, or from a
-  client that drops cookies, fail with `400`. That is the protection working, but
-  it surprises API-style clients that post to a page.
-- **Streaming trades layout stability for speed.** Placeholders shift when the
-  real content arrives, which is why the attribute is opt-in, and error handling
-  after the first chunk is limited to what you can render into the page.
-- **`NavigateTo` in a handler used to throw.** Code that relied on the
-  exception to stop execution changes behavior when the new property is true.
-  ```csharp
-  Nav.NavigateTo("/done");
-  return; // do not rely on an exception to end the handler
-  ```
+- **There is no memory between two requests.** Each click is a new page. For a live filter, use an interactive piece.
+- **Pieces make the page jump** when the data arrives. Reserve the space with CSS.
+- **A proxy can hold the pieces** and deliver everything at the end. In nginx, look at `proxy_buffering`.
 
 ## Lab
 

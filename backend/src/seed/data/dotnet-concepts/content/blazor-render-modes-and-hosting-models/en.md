@@ -1,203 +1,116 @@
 ---
-version: 1.0
-updatedAt: 2026-10-15
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Before .NET 8 you picked a Blazor hosting model for the whole app: Blazor Server
-or Blazor WebAssembly. A Blazor Web App in .NET 8 and later drops that choice
-and asks a smaller, per-component question instead: where does this component
-render, and is it interactive? The answer is its render mode. Getting it wrong
-produces symptoms that look unrelated: a button that does nothing, data that
-loads twice, a flicker on first paint, a service that "cannot be resolved" only
-on the first request, or a server that holds state for every open tab. This
-concept shows what the server actually sends for each mode, so you can reason
-from the output instead of from the names.
+With Blazor, you make web pages in C#, instead of JavaScript. But where does this C# run? You choose, for each component. If you do not choose, the server sends only the ready page, like a printed photo. A button in a photo does not work: that is why the click does nothing.
+
+I opened the same page with one button in each mode:
+
+| Mode | Downloaded | Does the button work? | Who runs the click |
+|---|---|---|---|
+| Static (the default) | 63 KB | **No** | nobody |
+| `InteractiveServer` | 59 KB | Yes | the server |
+| `InteractiveWebAssembly` | **2,216 KB** | Yes | the browser |
+| `InteractiveAuto` | 2,209 KB | Yes | the server now, the browser on the next visit |
 
 ## Use Cases
 
-- Deciding between a content page that needs no interactivity (static SSR) and
-  a dashboard that reacts to every click (Interactive Server).
-- Seeing why a component's `OnInitialized` ran twice and how to stop the second
-  run from replacing prerendered data.
-- Choosing WebAssembly or Auto for a public site where holding a server circuit
-  per visitor is too expensive.
-- Reading the HTML comments Blazor emits to debug why a component is not
-  interactive.
+- Understanding why a button does not answer.
+- Choosing the mode of each page of your site.
+- Discovering why a query to the database is done twice.
 
 ## Deep Dive
 
-### Four modes, one default
+I ran everything on .NET 10.0.16 and 11.0.1, with a real browser. The sizes are of an almost empty application, on .NET 10.
 
-A component has no render mode unless you give it one, and then it is rendered
-once, on the server, to HTML. That is static server-side rendering (static SSR).
-The other three modes are chosen with the `@rendermode` directive:
-
-| Mode | Where it runs | What the browser keeps |
-|---|---|---|
-| Static (default) | Server, once per request | Nothing, the page is plain HTML |
-| `InteractiveServer` | Server, over a SignalR connection | A circuit on the server |
-| `InteractiveWebAssembly` | Browser, on the .NET WebAssembly runtime | The runtime and your assemblies |
-| `InteractiveAuto` | Server first, then the browser | A circuit, then a cached download |
-
-Everything below comes from one project created with
-`dotnet new blazor -int Auto` (SDK 10.0.100), which gives a server project and a
-`.Client` project, plus five probe pages. Each page renders the same component,
-which records where and in which renderer `OnInitialized` ran:
+### Choosing the mode
 
 ```razor
+@page "/counter"
+@rendermode InteractiveServer
+
+<button @onclick="() => count++">Clicks: @count</button>
+
 @code {
-    protected override void OnInitialized() =>
-        Console.WriteLine($"{(OperatingSystem.IsBrowser() ? "BROWSER" : "SERVER")}, " +
-                          $"renderer={RendererInfo.Name}, interactive={RendererInfo.IsInteractive}");
+    private int count;
 }
 ```
 
-A component that must run in the browser has to live in the `.Client` project,
-because that is the assembly the WebAssembly runtime downloads.
+The line `@rendermode` is what brings the button to life.
 
-### What the server sends
+- **Static**: texts, articles, a product page. Fast, and good for Google. Forms work.
+- **Server**: each click travels to the server by an open connection, and only the change comes back. Good for internal systems.
+- **WebAssembly**: the browser downloads .NET and runs everything there. Good for whoever stays a long time on the page, or offline.
+- **Auto**: uses the server on the first visit, while it downloads the rest. On the second, it ran in the browser.
 
-`curl` on the static page returns the finished markup, and the button has no
-event wiring:
+Start with static, and turn on interactivity **only in the component** that needs it. A static page can have an interactive piece inside it:
 
-```text
-$ curl -s localhost:5320/m-static
-... <section data-probe="m-static"><p id="init">OnInitialized ran on SERVER, renderer=Static, interactive=False</p>
-    <button>clicks: 0</button></section> ...
+```razor
+<LikeButton @rendermode="InteractiveServer" />
 ```
 
-For an interactive mode, the same markup arrives wrapped in a pair of comments.
-The first one describes how to start the component, the second closes the
-region that will be replaced:
+Choose in only one place: if `LikeButton.razor` already has the `@rendermode` line, this does not compile (`RZ10024`).
+
+The contrary does not work: inside an interactive component, everything is interactive.
+
+### Your code runs twice
+
+In the interactive modes, the server first sends a photo, so the screen does not stay blank. Then the component is born again, now alive. I drew a number in `OnInitialized`:
 
 ```text
-<!--Blazor:{"type":"server","prerenderId":"884d...","sequence":0,"descriptor":"CfDJ8..."}-->
-  <h1>m-server</h1> ... <button>clicks: 0</button>
-<!--Blazor:{"prerenderId":"884d..."}-->
+in the photo       96269
+now alive          43110
 ```
 
-The marker for `InteractiveWebAssembly` has `"type":"webassembly"` and carries
-the `assembly` and `typeName` to load (`auto.Client`,
-`auto.Client.Pages.MWasm`). `InteractiveAuto` has `"type":"auto"` and carries
-both a server descriptor and the assembly and type name, because the client
-decides later. With prerendering turned off
-(`@rendermode @(new InteractiveServerRenderMode(prerender: false))`), only the
-opening marker is sent and the region is empty: the user sees nothing until the
-circuit is up.
+The number changed in front of the user. If it were a query to the database, there would be two.
 
-### Prerendering runs your component twice
+The solution is to pass the value from the photo to the living component:
 
-Interactive modes prerender by default, so the first response already has
-content. Watching the server log for the Interactive Server page shows both
-renders:
+```razor
+@page "/products"
+@rendermode InteractiveServer
+@inject ProductService Catalog
 
-```text
-[m-server] OnInitialized ran on SERVER, renderer=Static, interactive=False
-[m-server] OnInitialized ran on SERVER, renderer=Server, interactive=True
-[m-server] OnAfterRender(first) on SERVER
+@foreach (var product in Items ?? [])
+{
+    <p>@product</p>
+}
+
+@code {
+    [PersistentState] public List<string>? Items { get; set; }
+
+    protected override async Task OnInitializedAsync() =>
+        Items ??= await Catalog.ListAsync();
+}
 ```
 
-The first line is the prerender, with `RendererInfo.IsInteractive` false. The
-second is the new component instance created when the circuit starts. Note that
-`OnAfterRender` fired only once, after interactivity: it never runs during
-prerendering. For the WebAssembly page the story is the same except that the
-second `OnInitialized` prints to the browser console, with `BROWSER` and
-`renderer=WebAssembly`. With `prerender: false` the log shows only the
-interactive line.
+With `[PersistentState]`, the number was the same in the two: `12166` and `12166`.
 
-The second instance starts from scratch, so anything generated in
-`OnInitialized` changes under the user's eyes. A component that draws a random
-number and also marks a property with `[PersistentState]` (confirmed in the
-ASP.NET Core 10 release notes) shows the difference. Reading the DOM at
-`DOMContentLoaded` and again two seconds later:
+Do not use this attribute in a component placed on a page without a mode: I received an **error 500** (`The registered callback PersistProperty must be associated with a component or define an explicit render mode`).
 
-```text
-first paint : plain: 7185   persisted: 9050
-interactive : plain: 7403   persisted: 9050
-```
+Another way out is to turn off the photo, with `@rendermode @(new InteractiveServerRenderMode(prerender: false))`. Then the code runs only once, but the page begins blank.
 
-`[PersistentState]` serializes the value during prerendering and restores it in
-the interactive instance, so the expensive query or the random id is not redone.
-The details of that attribute belong to the data-access side of Blazor.
+### In WebAssembly, the browser is not the server
 
-### What the browser does in each mode
+The code goes to the computer of the customer. So:
 
-Using a real browser against the same app:
+- never put passwords or keys in it: anybody can read them;
+- it does not reach your database. It asks for the data by an API;
+- the component stays in the `.Client` project, which is the one the browser downloads.
 
-- `InteractiveServer`: the page loads `blazor.web.js`, which posts to
-  `/_blazor/negotiate` and opens the SignalR connection. A click sends the event
-  to the server and the server sends back a diff. The click counter went from 0
-  to 1 through the circuit.
-- `InteractiveWebAssembly`: no `/_blazor` request at all. The browser downloads
-  the runtime and assemblies and runs the component locally.
-- `InteractiveAuto`: on a fresh browser profile the first visit opened a circuit
-  (the log shows `renderer=Server`) while the WebAssembly assets downloaded in
-  the background. After a reload in the same profile the component ran with
-  `renderer=WebAssembly` and no circuit. The documentation adds that Auto never
-  moves a component already on the page from one mode to the other, and that it
-  prefers a mode that matches interactive components already present.
+And because of the photo, the same component also runs **once on the server**. A service registered only in `.Client` gives an error there. Register it in the two projects.
 
-### Where to put `@rendermode`
+### In Server, each tab has a cost
 
-The directive can go on a component definition (the page file), on a component
-instance (`<Counter @rendermode="InteractiveServer" />`), or on `<Routes>` in
-`App.razor` to make the whole app interactive. Render modes propagate down the
-tree, so a child inherits its parent's mode, and a prerender setting on a child
-is ignored when a parent already chose a mode. A child cannot opt out of an interactive
-parent, but a static page can contain interactive components, which is the cheap
-way to keep most of a site as plain HTML.
-
-Prerendering a component that lives in `.Client` runs it on the server too, so a
-service registered only in the browser project fails to resolve on the first
-request. Register it on the server as well, make it optional, or turn
-prerendering off for that component.
-
-### What each choice costs
-
-Latency: with Interactive Server every event goes to the server and back, so the
-documentation lists higher latency and no offline support. It also states that
-each browser screen needs its own circuit and its own component state, and that
-a circuit ends when no interactive server component remains on the page.
-
-Download size: a Release publish of the default Auto template on SDK 10.0.100
-produced, for the files a client needs (the 32 assemblies, `dotnet.native.wasm`,
-the runtime scripts, `blazor.web.js` and one ICU data file), 6.7 MiB uncompressed
-and 2.1 MiB with the pre-compressed Brotli copies the publish generates. A static
-or Interactive Server page needs only the Blazor script itself, `blazor.web.js`,
-47.5 KB with Brotli in the same publish. These are numbers for an empty app: your assemblies add to them.
-Memory per circuit depends entirely on what your components hold, so measure it
-for your app, the documentation gives no fixed figure.
+Each open tab keeps a connection and the data of the screen in the memory of the server. If the connection drops for a long time, this data can be lost. Save what matters in the database, and not in a variable.
 
 ## Trade-offs
 
-- **Static SSR is the cheapest and the least interactive.** No circuit, no
-  download, great for SEO, but buttons do nothing until you add a form post or an
-  interactive island.
-  ```razor
-  <button @onclick="Save">Save</button> @* inert on a static page *@
-  ```
-- **Interactive Server keeps state on the server for each open screen.** Simple
-  to write and gives direct access to the database, but capacity is bounded by
-  circuits, and the documentation warns that user state is often lost when a dropped
-  connection is re-established, unless you save it.
-- **WebAssembly moves work to the client at the cost of the first download.**
-  Offline-capable and cheap to host, but the code is visible to users and the
-  component cannot reach server resources except through an API.
-- **Auto hides the download cost on the first visit and doubles the surface.**
-  Components must run correctly on both the server and the browser, so any
-  server-only dependency in a `.Client` component is a bug waiting for the
-  second visit.
-- **Prerendering buys a fast first paint and charges a double run.** Side
-  effects in `OnInitialized` (an insert, a counter) happen twice unless you
-  guard them.
-  ```csharp
-  protected override async Task OnInitializedAsync() =>
-      items ??= await Service.LoadAsync(); // with [PersistentState] the second run reuses the first
-  ```
-- **A global `@rendermode` on `<Routes>` is convenient and makes everything
-  interactive.** You pay for a circuit or a download on pages that never needed
-  one; per-page modes keep the static pages static.
+- **Server is the simplest to write**, but it does not work without internet, and each click waits for the trip to the server.
+- **WebAssembly takes the weight off your server**, and puts it on the first visit: 2 MB in an empty application.
+- **Auto joins the two, and also the two problems**: the component has to work in both places. Use it only if you need it.
 
 ## Documentation Links
 
