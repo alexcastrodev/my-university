@@ -3534,7 +3534,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Cassandra data modeling runs conceptual model to application queries to logical model to physical model to a sizing pass, producing one denormalized table per query rather than one normalized table per entity — worked end to end on the book's hotel/reservation example, from Q1-Q9 through partition-size and disk-size arithmetic to the final CQL schema.",
+    "summary": "How to design Cassandra tables in five steps: one table per search, with partitions of a good size.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -4266,7 +4266,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Cassandra separates the replication factor, set once per keyspace by SimpleStrategy or the production-recommended NetworkTopologyStrategy, from the consistency level chosen per query by the client, so a coordinator node forwards each read or write to the replicas that own the partition and returns as soon as ONE, QUORUM (floor(RF/2 + 1)), or ALL of them answer — with R + W > RF the formula for strong consistency, and hinted handoff plus repair covering the replicas that did not answer.",
+    "summary": "How many copies need to answer in Cassandra, and what works with one or two nodes down.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -4330,7 +4330,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "A Cassandra write is fast because the coordinator only waits for the commit-log-then-memtable step on each replica before acknowledging — the SSTable flush happens after the client is already told success — and lightweight transactions trade that speed for linearizability by running a full four-round-trip Paxos negotiation (prepare/promise, read/results, propose/accept, commit/ack) scoped to a single partition.",
+    "summary": "How Cassandra writes, why deleting makes reading slow, and how much IF NOT EXISTS costs.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -4399,7 +4399,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "On a read, the coordinator asks the fastest replica for the row and every other replica for only a digest of it, resolves any disagreement by picking the cell with the latest timestamp (last write wins, with a lexicographic tiebreak), and then transparently read-repairs the replicas that answered with obsolete data as part of that same request — a mechanism that is opportunistic by design, is now configured by the Cassandra 4.0 read_repair table option rather than the book's removed read_repair_chance, and never replaces scheduled anti-entropy repair.",
+    "summary": "How Cassandra reads and corrects late copies, and the deleted row that came back without repair.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -4466,7 +4466,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How a Cassandra cluster agrees on membership and data placement without a coordinator: the gossip protocol and Phi Accrual Failure Detector for cluster state, snitches for topology-aware routing, the token ring and consistent hashing for deterministic partition ownership, and virtual nodes for balanced rebalancing.",
+    "summary": "How a Cassandra node knows where each piece of data is and who is alive, without a boss.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -4574,7 +4574,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Why relational databases hit a wall at web scale, what Brewer's CAP theorem actually forces you to give up during a network partition, and why Cassandra's shared-nothing, AP-by-default architecture with tunable per-query consistency is a deliberate answer to that trade-off rather than a limitation.",
+    "summary": "The CAP theorem without mystery: refuse requests or answer with old data when the network fails.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -4628,7 +4628,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Cassandra's fifty-word elevator pitch unpacked as a high-level orienting map before any single mechanism: distributed and decentralized peer-to-peer architecture with no master, elastic scalability, high availability, tuneable consistency previewed against the CAP theorem, the row-oriented (not column-oriented) wide column data model, the Facebook-Dynamo-Bigtable origin story, and the book's own checklist for whether Cassandra fits a project at all.",
+    "summary": "What Cassandra is, what it does well when a server falls, and when it is an exaggeration.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -8158,7 +8158,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Cassandra's data model built bottom-up from column to row to partition to table to keyspace to cluster, with the composite primary key (partition key plus clustering columns) that decides both node placement and on-disk order, per-column timestamps and TTL, and the full CQL type system from numeric and textual types through uuid/timeuuid, counters, the three collections, tuples, and frozen user-defined types.",
+    "summary": "Tables, keys and writes in CQL, and the differences that surprise those who come from SQL.",
     "publishedAt": "2026-08-20",
     "references": [
       {
