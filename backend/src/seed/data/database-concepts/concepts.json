@@ -5316,7 +5316,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "The Redis patterns that show up in nearly every production web app: a HASH plus a scored ZSET for login/session and shopping-cart storage, cache-aside with SET...EX for rendered pages and a per-row refresh schedule for database rows that can't tolerate a flat TTL, and INCR/sorted sets for view counters, time-series stats, and rate limiting — including how the modern sliding-window-log pattern extends the book's fixed-window counters.",
+    "summary": "Cache, session and limit of requests with Redis, with the traps that only appear with many users at the same time.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -5381,7 +5381,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Redis in Action builds two ad hoc task-queue patterns straight from core data types: a FIFO queue on a LIST (RPUSH/BLPOP, with multiple lists giving cheap priority lanes) and a delayed/scheduled queue on a ZSET scored by execution timestamp, manually polled since ZSETs have no blocking pop. Both remain structurally current per Redis's own job-queue docs, but the plain BLPOP consumer this book section uses has no crash recovery for a worker that dies mid-job — the gap Streams' consumer groups (and production libraries like Sidekiq, BullMQ, and Redisson) close natively.",
+    "summary": "Queues with Redis lists: the version that loses tasks, the one that recovers, and scheduling for later.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -5573,7 +5573,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "Redis's only pre-2020 security tools were a single shared requirepass password, rename-command obscurity, network-level firewalling, and stunnel-wrapped TLS since Redis had none natively — this concept covers why that was inadequate and walks through the real fix: Redis 6.0's ACL system (named users, per-command/category rules, per-key-pattern and per-channel access, selectors) and built-in TLS (tls-port, mutual-TLS-by-default, cluster/replication encryption) that replaced both gaps.",
+    "summary": "How to close an open Redis, create one user for each application with ACLs, and turn on TLS.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -5750,7 +5750,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Redis 8 (May 2025) folded five formerly-separate, separately-licensed Redis Stack modules directly into core Redis for free: native JSON documents, full-text/vector search via the Redis Query Engine (FT.CREATE/FT.SEARCH), Time Series (TS.*), and five probabilistic structures beyond HyperLogLog (Bloom, Cuckoo, Count-min sketch, Top-K, t-digest) — plus a brand-new native Vector Sets data type (VADD/VSIM) for embedding similarity search, Redis's answer to the same AI/RAG need MongoDB addresses with Atlas Vector Search.",
+    "summary": "JSON, search, vectors, time series and Bloom filters that already come in Redis 8, and when to prefer another database.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -5844,7 +5844,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Both source books teach ad hoc Lua scripting via EVAL/EVALSHA and a hand-rolled SCRIPT LOAD cache-miss wrapper because that was the only scripting Redis had in 2013-2015; Redis Functions (Redis 7.0, 2022) replaces it with named, versioned libraries loaded via FUNCTION LOAD and invoked with FCALL/FCALL_RO, which Redis itself persists to the AOF and replicates instead of leaving script durability to each client application.",
+    "summary": "Redis functions against EVAL: where the code lives, what disappears on a restart, and which one to use.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -5903,7 +5903,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Redis shipped under permissive BSD 3-Clause from 2009 through 2023, then Redis Inc. relicensed it to dual RSALv2/SSPLv1 in March 2024 over cloud providers monetizing Redis without contributing back, prompting the Linux Foundation to launch the BSD-licensed, multi-vendor-governed Valkey fork (backed by AWS, Google Cloud, and Oracle) just eight days later; in May 2025 Redis Inc. added the OSI-approved AGPLv3 as a third licensing option for Redis 8, leaving today's Redis-vs-Valkey choice a genuine trade-off between Redis's first-to-ship features and Valkey's permissive license and multi-vendor governance.",
+    "summary": "What changed in the Redis license, what Valkey is, and from which version you can no longer change between the two.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -5951,7 +5951,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Redis started with no native distribution story, so the book walks the client-side partitioning schemes people used instead — range, hash, presharding, consistent hashing, and hash tagging — before showing the two purpose-built systems that replaced them: Redis Cluster, which shards data across 16384 hash slots via HASH_SLOT = CRC16(key) mod 16384 (with {tag} hash tags forcing related keys into the same slot for multi-key ops), and Redis Sentinel, which handles quorum-based automatic failover on an unsharded master/replica pair without distributing any data.",
+    "summary": "How Redis Cluster divides the keys, what changes in the code, and when the loss of a part stops everything.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -6001,7 +6001,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Goes past the one-line summary in redis-partitioning-and-cluster-fundamentals to trace Sentinel's real mechanism: quorum only detects a failed master (SDOWN then ODOWN), a separate majority vote among all Sentinel processes authorizes the failover, and directives like down-after-milliseconds, failover-timeout, and parallel-syncs govern each stage of that sequence — plus the Sentinel-aware client discovery pattern, and current Redis docs' own positioning of Sentinel as high availability specifically for non-clustered Redis, since Redis Cluster provides its own built-in failover once sharding is already in play.",
+    "summary": "Automatic exchange with Redis Sentinel in 6.5 seconds, and a confirmed write that disappeared after an isolation.",
     "publishedAt": "2026-08-20",
     "references": [
       {
