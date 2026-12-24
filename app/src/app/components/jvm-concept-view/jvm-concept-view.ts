@@ -8,6 +8,7 @@ import { getReferenceIcon } from '../../shared/concept-sections';
 import { ConceptLinkItem, toConceptLinkItem } from '../../shared/concept-links';
 import { DeepDiveConceptView } from '../../shared/deep-dive-concept-view';
 import { RenderMermaidDirective } from '../../directives/render-mermaid.directive';
+import { RenderConceptVizDirective } from '../../directives/render-concept-viz.directive';
 import { ConceptLabTab } from '../concept-lab-tab/concept-lab-tab';
 import { ConceptActions } from '../concept-actions/concept-actions';
 import { BreadcrumbItem, Breadcrumbs } from '../breadcrumbs/breadcrumbs';
@@ -17,7 +18,7 @@ const DOCUMENTATION_LINKS_TITLE = 'Documentation Links';
 @Component({
   selector: 'app-jvm-concept-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RenderMermaidDirective, ConceptActions, ConceptLabTab, RouterLink, Breadcrumbs],
+  imports: [RenderMermaidDirective, RenderConceptVizDirective, ConceptActions, ConceptLabTab, RouterLink, Breadcrumbs],
   templateUrl: './jvm-concept-view.html',
   styleUrl: './jvm-concept-view.css',
 })

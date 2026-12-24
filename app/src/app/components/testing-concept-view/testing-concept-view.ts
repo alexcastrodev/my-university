@@ -6,6 +6,7 @@ import { TestingConcept } from '../../models/testing-concept.model';
 import { parseMarkdown } from '../../shared/markdown';
 import { getReferenceIcon, mapConceptSections } from '../../shared/concept-sections';
 import { RenderMermaidDirective } from '../../directives/render-mermaid.directive';
+import { RenderConceptVizDirective } from '../../directives/render-concept-viz.directive';
 import { ConceptLabTab } from '../concept-lab-tab/concept-lab-tab';
 import { ConceptActions } from '../concept-actions/concept-actions';
 import { BreadcrumbItem, Breadcrumbs } from '../breadcrumbs/breadcrumbs';
@@ -15,7 +16,7 @@ const DOCUMENTATION_LINKS_TITLE = 'Documentation Links';
 @Component({
   selector: 'app-testing-concept-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RenderMermaidDirective, ConceptActions, ConceptLabTab, Breadcrumbs],
+  imports: [RenderMermaidDirective, RenderConceptVizDirective, ConceptActions, ConceptLabTab, Breadcrumbs],
   templateUrl: './testing-concept-view.html',
   styleUrl: './testing-concept-view.css',
 })

@@ -5,6 +5,7 @@ import { QuarkusConcept } from '../../models/quarkus-concept.model';
 import { getReferenceIcon, mapConceptSections } from '../../shared/concept-sections';
 import { ConceptLinkItem, toConceptLinkItem } from '../../shared/concept-links';
 import { RenderMermaidDirective } from '../../directives/render-mermaid.directive';
+import { RenderConceptVizDirective } from '../../directives/render-concept-viz.directive';
 import { ConceptActions } from '../concept-actions/concept-actions';
 import { BreadcrumbItem, Breadcrumbs } from '../breadcrumbs/breadcrumbs';
 
@@ -13,7 +14,7 @@ const DOCUMENTATION_LINKS_TITLE = 'Documentation Links';
 @Component({
   selector: 'app-quarkus-concept-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RenderMermaidDirective, ConceptActions, RouterLink, Breadcrumbs],
+  imports: [RenderMermaidDirective, RenderConceptVizDirective, ConceptActions, RouterLink, Breadcrumbs],
   templateUrl: './quarkus-concept-view.html',
 })
 export class QuarkusConceptView implements OnChanges {

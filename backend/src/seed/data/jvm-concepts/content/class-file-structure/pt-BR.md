@@ -1,219 +1,109 @@
 ---
-version: 1.2
-updatedAt: 2026-08-19
+version: 1.3
+updatedAt: 2026-12-24
 title: O Formato de Arquivo .class: Header, Constant Pool, Fields e Methods
-summary: Como o javac transforma código-fonte Java em um arquivo .class binário estruturado — magic number e versão no header, a tabela de referências simbólicas do constant pool, access flags, como fields e methods são organizados para o JVM carregar e executar, e os códigos de descriptor de uma letra (B/C/D/F/I/J/S/Z, L...;, [) que codificam cada tipo no arquivo.
+summary: "Todo arquivo .class começa com os bytes CA FE BA BE. Os da versão, logo depois, explicam o UnsupportedClassVersionError. O que há dentro de um arquivo de classe, e como olhar com o javap."
 ---
 ## Objective
 
-Entender o arquivo `.class`: o formato binário que o `javac` produz a partir do código-fonte Java e a única coisa que o JVM efetivamente carrega — uma sequência fixa de seções (magic number, versão, constant pool, access flags, fields, methods, attributes) que permite ao JVM verificar e interpretar uma classe sem nunca ver o código `.java` original.
+O `javac` transforma o seu código em um arquivo `.class`, e é esse arquivo que a JVM lê. Compilei esta classe com Java 25 e olhei os primeiros bytes:
+
+```java
+public class Hello {
+    static final int LIMIT = 100;
+    private String name = "Ana";
+    int add(int a, int b) { return a + b; }
+    void greet() { System.out.println("Hi, " + name); }
+}
+```
+
+```text
+ca fe ba be 00 00 00 45
+```
+
+| Bytes | Quer dizer |
+|---|---|
+| `ca fe ba be` | "Sou um arquivo de classe". É sempre isso |
+| `00 00` | Versão menor |
+| `00 45` | Versão maior: 45 em hexadecimal é 69, que é o **Java 25** |
+
+Esta lição mostra o que vem depois disso, e para que serve no dia a dia.
 
 ## Use Cases
 
-- Ler a saída de `javap -v` para entender para o que uma classe realmente foi compilada, em vez de adivinhar pelo código-fonte.
-- Diagnosticar `UnsupportedClassVersionError` sabendo o que o número da major version do arquivo `.class` significa e como ele mapeia para uma release do Java.
-- Entender por que decompiladores, bibliotecas de manipulação de bytecode (ASM, ByteBuddy) e frameworks que fazem classpath scanning todos começam analisando o mesmo layout fixo.
-- Explicar por que os nomes de field ou method de um objeto aparecem em mensagens de erro e stack traces mesmo que o JVM "não entenda Java" — eles ficam armazenados como entradas UTF-8 no constant pool.
-- Ler um descriptor bruto como `[[Ljava/lang/String;` ou `(II)I` direto de um stack trace ou disassembly, sem precisar do `javap` para traduzir em português claro.
-- Explicar por que `List<String>` e `List<Integer>` são indistinguíveis no nível de bytecode — ambos compilam para o mesmo descriptor apagado (erased).
+- Resolver um `UnsupportedClassVersionError`.
+- Descobrir para qual versão do Java uma biblioteca foi compilada.
+- Ver o que o compilador fez com o seu código.
 
 ## Deep Dive
 
-### Do source ao bytecode: o pipeline do compilador
+Rodei tudo com Java 25.
 
-O JVM nunca lê o source `.java`. O `javac` compila para um arquivo `.class`, e é esse arquivo binário — não o código original — que o class loader lê:
+### A versão, e o erro mais comum
 
-```
-HelloWorld.java  →  javac  →  HelloWorld.class  →  JVM class loader  →  execução
-```
-
-Todo arquivo `.class`, independente de como era o source, é organizado na mesma sequência fixa de seções: magic number, versão, constant pool, access flags, this class / super class, interfaces, fields, methods, attributes.
-
-### Magic Number: identificando um class file válido
-
-Os primeiros 4 bytes de todo arquivo `.class` são uma assinatura fixa, `CAFEBABE`, verificada antes de qualquer outra coisa ser interpretada. Ela é visível em um dump hexadecimal bruto, mas não aparece como uma linha `Magic:` rotulada na saída de `javap -v` nos JDKs atuais — o `javap` verbose relata os metadados do arquivo em disco (data de última modificação, tamanho e um checksum SHA-256 dos bytes), e vai direto para a declaração da classe:
-
-```
-$ xxd HelloWorld.class | head -1
-00000000: cafe babe 0000 0041 0013 0a00 0200 0307  .......A........
-```
-
-```
-$ javap -v HelloWorld.class | head -4
-Classfile /home/user/HelloWorld.class
-  Last modified Aug 19, 2026; size 428 bytes
-  SHA-256 checksum 3a1f...e29c
-  Compiled from "HelloWorld.java"
-```
-
-Se esses primeiros 4 bytes não baterem — um download truncado, um arquivo de texto renomeado para `.class` — o JVM lança `ClassFormatError` antes de tentar ler qualquer outra coisa no arquivo. A linha SHA-256 do `javap` (adicionada via `-sysinfo`, que `-v` implica) é uma conveniência para confirmar a integridade do arquivo — ela não tem papel nenhum no carregamento da classe em si; só as próprias verificações do verifier, começando pelo magic number, decidem se o JVM aceita o arquivo.
-
-### Version: minor e major
-
-Logo após o magic number vêm dois campos de 2 bytes, `minor_version` e `major_version`. `major_version` identifica o formato do bytecode e aumenta a cada release do Java que o introduziu:
-
-| major | Java |
+| Java | Versão no arquivo |
 |---|---|
-| 52 | Java 8 |
-| 55 | Java 11 |
-| 61 | Java 17 |
-| 65 | Java 21 |
+| 8 | 52 |
+| 17 | 61 |
+| 21 | 65 |
+| 25 | 69 |
 
-```
-$ javap -v HelloWorld.class | grep version
-  minor version: 0
-  major version: 65
-```
+A regra: número do Java + 44. Quando um arquivo é mais novo do que a JVM que o lê:
 
-O JVM compara esse número com o que ele suporta no momento do carregamento, antes de executar uma única instrução do arquivo.
-
-### Constant Pool: a tabela de referências simbólicas da classe
-
-O **constant pool** é uma tabela com todo nome de classe, assinatura de method, nome de field, string literal e constante numérica que a classe referencia. Nada mais no arquivo armazena esses valores diretamente — todos são referenciados por índice nessa tabela:
-
-```java
-public class HelloWorld {
-    public static void main(String[] args) {
-        System.out.println("Hello");
-    }
-}
+```text
+UnsupportedClassVersionError: By has been compiled by a more recent version of the Java Runtime
+(class file version 70.0), this version of the Java Runtime only recognizes class file versions up to 69.0
 ```
 
-```
-$ javap -v HelloWorld.class
-Constant pool:
-   #1 = Methodref          #6.#15         // java/lang/Object."<init>":()V
-   #2 = Fieldref           #16.#17        // java/lang/System.out:Ljava/io/PrintStream;
-   #3 = String             #18            // Hello
-   #4 = Methodref           #19.#20        // java/io/PrintStream.println:(Ljava/lang/String;)V
-   #5 = Class               #21            // HelloWorld
-   ...
-```
+Subtraia 44 de cada número: o arquivo é do Java 26, e a máquina tem o Java 25. Ou você atualiza o Java da máquina, ou compila com `--release 25`. O contrário funciona: o Java 25 roda arquivos do Java 8.
 
-O bytecode de `main` não contém a string `"Hello"` nem o nome da classe `java.io.PrintStream` inline — ele referencia as entradas `#3` e `#2` do constant pool por índice. O pool é um catálogo que outras seções do arquivo apontam, não o programa em si.
+Se o arquivo está danificado, o erro é outro: `ClassFormatError: Truncated class file`.
 
-### Access Flags
+### Olhando por dentro
 
-`access_flags` é uma bitmask logo após o constant pool descrevendo a própria classe:
-
-```
-$ javap -v HelloWorld.class | grep flags
-  flags: (0x0021) ACC_PUBLIC, ACC_SUPER
+```bash
+javap -p -c Hello      # métodos e instruções
+javap -v Hello         # tudo, com a versão e as constantes
 ```
 
-| flag | significado |
+Isto foi o que o `add` virou:
+
+```text
+int add(int, int);
+     0: iload_1      // põe a na pilha
+     1: iload_2      // põe b na pilha
+     2: iadd         // soma os dois
+     3: ireturn      // devolve o resultado
+```
+
+### A tabela de constantes
+
+As instruções não têm nomes nem textos. Elas têm números, que apontam para uma tabela:
+
+```text
+#7 = String    #8       // Ana
+#8 = Utf8      Ana
+#9 = Fieldref  #10.#11  // Hello.name:Ljava/lang/String;
+```
+
+Esta classe pequena tem 56 entradas. Cada nome aparece uma vez só, mesmo que seja usado 100 vezes.
+
+### O que mais existe
+
+| Parte | Exemplo |
 |---|---|
-| `ACC_PUBLIC` | a classe é public |
-| `ACC_FINAL` | a classe não pode ser estendida |
-| `ACC_SUPER` | flag histórica que afeta a resolução de `invokespecial` para chamadas de method da superclasse |
-| `ACC_INTERFACE` | o arquivo descreve uma interface, não uma classe |
-| `ACC_ABSTRACT` | a classe é abstract |
-| `ACC_SYNTHETIC` | a classe foi gerada pelo compilador, não escrita diretamente no source |
+| Acesso | `public`, `final`, `abstract` |
+| Classe de cima e interfaces | `java/lang/Object` |
+| Campos | `name`, com o tipo `Ljava/lang/String;` |
+| Métodos | `add`, com o tipo `(II)I` |
 
-### Fields: instance vs. static
-
-A entrada de um field (`field_info`) armazena um índice de nome e um índice de descriptor no constant pool, além de suas próprias `access_flags`. Comparar um instance field com um `static` mostra que a única diferença estrutural é essa flag:
-
-```java
-public class Counter {
-    int value;              // instance field
-    static int instances;   // class field
-}
-```
-
-```
-$ javap -p -v Counter.class | grep -A2 'value\|instances'
-  int value;
-    descriptor: I
-    flags: (0x0000)
-
-  static int instances;
-    descriptor: I
-    flags: (0x0008) ACC_STATIC
-```
-
-Um **instance field** ganha seu próprio armazenamento por objeto — cada `Counter` tem seu próprio `value`. Um **static field** fica armazenado uma única vez na classe e é compartilhado por todas as instâncias — é exatamente isso que `ACC_STATIC` diz ao JVM para fazer de forma diferente ao alocar e resolver esse field.
-
-### Methods: parâmetros, tipo de retorno e bytecode
-
-A entrada de um method armazena seu nome, descriptor (tipos dos parâmetros + tipo de retorno, codificados como uma string), access flags e — para qualquer method com corpo — um attribute `Code` contendo as instruções de bytecode reais:
-
-```java
-public int add(int a, int b) {
-    return a + b;
-}
-```
-
-```
-$ javap -v Calc.class | grep -A6 'public int add'
-  public int add(int, int);
-    descriptor: (II)I
-    flags: (0x0001) ACC_PUBLIC
-    Code:
-      stack=2, locals=3, args_size=3
-         0: iload_1
-         1: iload_2
-         2: iadd
-         3: ireturn
-```
-
-O descriptor `(II)I` diz "recebe dois `int`s, retorna um `int`" — `V` nessa posição significa `void`, e tipos de referência usam a forma totalmente qualificada `Lpackage/Class;`, como visto antes em `(Ljava/lang/String;)V` para `println`. O attribute `Code` é o que o JVM efetivamente executa; tudo mais no arquivo existe para permitir que o JVM resolva e verifique isso corretamente.
-
-### Descriptors de field e method: o alfabeto de códigos de tipo
-
-Todo descriptor de field e method no constant pool é construído a partir de um pequeno conjunto fixo de códigos de uma letra para primitivos, mais dois prefixos estruturais para tudo que não é primitivo:
-
-| código | tipo |
-|---|---|
-| `B` | `byte` |
-| `C` | `char` |
-| `D` | `double` |
-| `F` | `float` |
-| `I` | `int` |
-| `J` | `long` |
-| `S` | `short` |
-| `Z` | `boolean` |
-| `L ClassName ;` | um reference type — totalmente qualificado, separado por barra, terminado por `;` |
-| `[` | uma dimensão de array — prefixado no descriptor de qualquer que seja o tipo do elemento |
-
-Compilar uma classe de exemplo e ler seus descriptors de field mostra o padrão diretamente — tipos de array simplesmente empilham `[` na frente do descriptor do elemento, uma vez por dimensão:
-
-```java
-byte b;
-int[] intArray;
-String[][] stringMatrix;
-```
-
-```
-byte b;
-    descriptor: B
-int[] intArray;
-    descriptor: [I
-java.lang.String[][] stringMatrix;
-    descriptor: [[Ljava/lang/String;
-```
-
-Generics não têm sintaxe de descriptor própria — `List<String>` e `List<Integer>` compilam para o mesmo descriptor bruto `Ljava/util/List;`. O argumento de tipo genérico é preservado separadamente, num attribute `Signature` opcional (`Ljava/util/List<Ljava/lang/String;>;`) que só ferramentas como `javac` e reflection consultam; o próprio bytecode, e o verifier, só veem o `Ljava/util/List;` apagado. Isso é a type erasure feita concreta no nível do descriptor: o JVM não tem instrução ou código de descriptor que distinga um `List<String>` de um `List<Integer>`.
+Os tipos são abreviados: `I` é `int`, `J` é `long`, `Z` é `boolean`, `V` é `void`, `[I` é `int[]`, e `L...;` é um objeto. Então `(II)I` é "recebe dois `int` e devolve um `int`". Você vê isso em mensagens de erro como a do `NoSuchMethodError`.
 
 ## Trade-offs
 
-- **Indireção vs. tamanho** — toda referência simbólica no bytecode é um índice do constant pool em vez de um valor inline, o que permite reutilizar a mesma string ou referência de method em várias instruções em vez de duplicá-la, ao custo de um lookup no momento de link/resolução.
-
-```
-2: invokevirtual #4   // Method println:(Ljava/lang/String;)V — resolvido pelo pool, não inline
-```
-
-- **A checagem de versão é unidirecional** — um JVM se recusa a carregar um class file cujo `major_version` seja mais novo do que ele suporta, mas carrega sem problemas um arquivo compilado para uma release mais antiga:
-
-```
-$ java HelloWorld
-Error: HelloWorld has been compiled by a more recent version of the Java Runtime
-(class file version 65.0), this version of the Java Runtime only recognizes
-class file versions up to 61.0
-```
-
-- **`ACC_SUPER` é um bit de compatibilidade histórico** — toda classe compilada desde o Java 1.0.2 tem essa flag setada automaticamente, existindo só para que um JVM moderno continue resolvendo corretamente chamadas `invokespecial` da forma como class files pré-1.0.2 esperavam; não há razão para se preocupar com isso em código escrito hoje.
-- **Entradas do constant pool começam em 1 e nunca existe a entrada `#0`** — o índice `0` é reservado como um valor explícito de "sem referência" (usado, por exemplo, por uma classe sem superclasse), então as entradas do pool sempre começam a contar em `#1`, o que costuma pegar quem escreve um parser à mão assumindo indexação baseada em 0.
+- **`--release` ou `-source` e `-target`**: use `--release`. Ele também impede o uso de métodos que não existiam naquela versão.
+- **A versão da biblioteca também conta**: um jar compilado para o Java 25 obriga todos que o usam a ter o Java 25.
+- **O arquivo não é segredo**: com o `javap` ou um descompilador, qualquer um lê o seu código e os seus textos. Nunca coloque senhas nele.
 
 ## Lab
 

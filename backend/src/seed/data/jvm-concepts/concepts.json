@@ -26,7 +26,7 @@
         "feature": "jvm-concepts"
       }
     ],
-    "summary": "How javac turns Java source into a structured binary .class file — magic number and version in the header, the constant pool's table of symbolic references, access flags, how fields and methods are laid out for the JVM to load and execute, and the one-letter descriptor codes (B/C/D/F/I/J/S/Z, L...;, [) that encode every type in the file.",
+    "summary": "A return inside a finally made the exception disappear without a trace. The bytecode explains this, and also why == fails with texts, how a switch works, and what synchronized really does.",
     "publishedAt": "2026-08-10",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/jvm-concepts/class-file-structure",
     "references": [
@@ -504,7 +504,7 @@
         "feature": "jvm-concepts"
       }
     ],
-    "summary": "Why trading RAM for CPU is usually the economically correct call given how cloud and consumer hardware price RAM per core, how to measure real allocation rate and GC CPU cost instead of guessing, why naive cross-language memory benchmarks mislead, and what adaptive heap sizing is proposing to automate next.",
+    "summary": "Which method uses the most CPU in production? Java already knows: just ask the Flight Recorder. How to record without stopping the application, read it in the terminal, and record your own events.",
     "publishedAt": "2026-09-04",
     "references": [
       {
