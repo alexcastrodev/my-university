@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-02
+version: 1.1
+updatedAt: 2026-12-24
 title: Comparators e Algoritmos de Coleção
 summary: "Como Comparator desacopla completamente a ordenação de um tipo (diferente do único compareTo() fixo de Comparable), como comparing()/thenComparing() constroem comparators de múltiplas chaves sem um compare() escrito à mão, e o que os algoritmos estáticos de Collections (sort, shuffle, views unmodifiable/synchronized/checked) realmente garantem."
 ---
@@ -21,13 +21,11 @@ summary: "Como Comparator desacopla completamente a ordenação de um tipo (dife
 ### Comparator vs. Comparable
 
 ```java
-class Account implements Comparable<Account> {
-    String name;
-    double balance;
-
+record Account(String lastName, String firstName, double balance)
+        implements Comparable<Account> {
     @Override
     public int compareTo(Account other) {
-        return name.compareTo(other.name);   // the ONE natural ordering
+        return lastName.compareTo(other.lastName);   // a ÚNICA ordem natural
     }
 }
 ```
@@ -63,6 +61,28 @@ accounts.sort(byLastThenFirst);
 
 `Comparator.comparingInt()`/`comparingLong()`/`comparingDouble()` (e seus equivalentes `thenComparing`) existem especificamente para evitar autoboxing quando a chave é um tipo primitivo.
 
+### Dois erros em comparators escritos à mão
+
+**Subtrair.** `x - y` estoura com números grandes de sinais opostos, e a ordem sai errada, sem erro nenhum:
+
+```java
+Comparator<Integer> wrong = (x, y) -> x - y;
+var numbers = new ArrayList<>(List.of(2_000_000_000, -2_000_000_000, 1));
+numbers.sort(wrong);              // [2000000000, -2000000000, 1]
+numbers.sort(Integer::compare);   // [-2000000000, 1, 2000000000]
+```
+
+**Nunca retornar 0.** `(x, y) -> x < y ? -1 : 1` quebra o contrato quando há valores iguais. Com 5.000 números, só 20 diferentes, o `sort` lançou `IllegalArgumentException: Comparison method violates its general contract!`. Esse erro nem sempre aparece: com poucos elementos ou outra ordem dos dados, a lista só sai errada. Por isso ele passa nos testes e falha em produção. O `Comparator.comparing` evita os dois erros.
+
+Com `reversed()`, uma lambda perde o tipo, e uma referência a método não:
+
+```java
+Comparator.comparing(x -> x.lastName()).reversed();         // não compila
+Comparator.comparing(Account::lastName).reversed();         // OK
+```
+
+A ordenação é *estável*: elementos que empatam mantêm a ordem que tinham antes.
+
 ### Tratando nulls e construindo comparators de ordem reversa/natural sem uma classe
 
 ```java
@@ -96,7 +116,7 @@ O próprio `List` ganhou um método default `sort(Comparator)` no Java 8, então
 accounts.sort(Comparator.comparing(Account::balance));
 ```
 
-`List.sort()` chama `Collections.sort()` internamente — os dois são equivalentes em comportamento, mas `list.sort(cmp)` se lê de forma mais direta que `Collections.sort(list, cmp)` e é a versão que a maioria do código atual usa.
+`Collections.sort(list, cmp)` só chama `list.sort(cmp)`, então o resultado é o mesmo. Prefira `list.sort(cmp)`: é mais direto. `list.sort(null)` usa a ordem natural.
 
 ## Trade-offs
 

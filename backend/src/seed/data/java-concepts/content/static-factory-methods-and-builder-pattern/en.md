@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -61,7 +61,7 @@ A class with a few required fields and many optional ones is awkward to construc
 // Telescoping constructors — every new optional field means another overload,
 // and a call site like this is unreadable without checking the signature:
 new EmailMessage("team@example.com", "Deploy done", "", List.of(), List.of(), "ops@example.com", true);
-// which of those two booleans-shaped trailing args means what?
+// two empty lists in a row: which one is cc, and which one is bcc?
 ```
 
 A builder replaces both: the client passes required fields up front, chains setter-like methods for whichever optional fields it cares about, and finishes with a `build()` call that produces an immutable result.
@@ -70,6 +70,14 @@ A builder replaces both: the client passes required fields up front, chains sett
 public record EmailMessage(
         String to, String subject, String body,
         List<String> cc, List<String> bcc, String replyTo, boolean highPriority) {
+
+    public EmailMessage {   // no EmailMessage exists without passing here
+        if (to == null || to.isBlank()) {
+            throw new IllegalArgumentException("recipient is required");
+        }
+        cc = List.copyOf(cc);
+        bcc = List.copyOf(bcc);
+    }
 
     public static final class Builder {
         private final String to;
@@ -92,9 +100,6 @@ public record EmailMessage(
         public Builder highPriority()             { this.highPriority = true; return this; }
 
         public EmailMessage build() {
-            if (to == null || to.isBlank()) {
-                throw new IllegalStateException("recipient is required");
-            }
             return new EmailMessage(to, subject, body, cc, bcc, replyTo, highPriority);
         }
     }
@@ -109,7 +114,9 @@ var message = new EmailMessage.Builder("team@example.com", "Deploy done")
         .build();
 ```
 
-Each setter-like method returns `this`, which is what makes the calls chainable — this is sometimes called a fluent API. The builder itself is mutable while it's being configured, but `build()` is the single point where the fields are copied into the immutable `EmailMessage`, and it's the natural place to enforce invariants that span multiple fields, since by then every optional value the caller wanted to set has already been supplied.
+Each method returns `this`, so the calls can be chained (a *fluent API*). The builder is mutable while it is being filled, and the `EmailMessage` it creates is not.
+
+**Put the validation in the object, and not only in `build()`.** The constructor of a public record is public too: with the check only in the builder, `new EmailMessage("", ...)` created an invalid message in my test. The `List.copyOf` is there for a similar reason: without it, whoever kept the list passed to `cc(...)` could add a recipient **after** the `build()`, and the "immutable" message changed.
 
 ## Trade-offs
 
@@ -121,10 +128,10 @@ Each setter-like method returns `this`, which is what makes the calls chainable 
   // class MyEnumSet<E extends Enum<E>> extends EnumSet<E> { }
   ```
 - **The Builder pattern costs an extra object and more code than a constructor call.** For a class with only one or two fields, a plain constructor (or a compact record) is simpler and cheaper — reach for a builder once optional fields start piling up (a rough rule of thumb: four or more, especially if most calls only set a few of them).
-- **Builder invariants are only checked once, in `build()`, not as each field is set.** A field can sit in an invalid intermediate state while the builder is still being configured; only the final object is guaranteed consistent.
+- **The error appears only in `build()`**, and not in the line that set the wrong value. While it is being filled, the builder may be in an invalid state; the finished object never is.
   ```java
   new EmailMessage.Builder("", "Deploy done").build();
-  // throws IllegalStateException: recipient is required — but only here, at build()
+  // IllegalArgumentException: recipient is required
   ```
 - **A record's compact constructor (see `records-and-sealed-types`) is the leaner alternative when there are only a few, mostly-required fields** — it validates in one place without the ceremony of a separate builder class. It doesn't help once several fields are genuinely optional, though: a record's canonical constructor still takes every component positionally, so a record alone doesn't solve the telescoping problem a builder does.
 

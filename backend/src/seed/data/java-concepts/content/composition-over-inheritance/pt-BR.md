@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 title: Composição em vez de Herança, e Interfaces vs. Classes Abstratas
 summary: Estender uma classe que você não controla é frágil porque depende de padrões internos de "auto-uso" não documentados, e composição com forwarding evita esse risco — a mesma limitação de herança única também explica por que interfaces, e não classes abstratas, costumam ser a forma certa de definir um tipo público.
 ---
@@ -76,9 +76,9 @@ public class ForwardingSet<E> implements Set<E> {
     public void clear()                               { s.clear(); }
     @Override public boolean equals(Object o)         { return s.equals(o); }
     @Override public int hashCode()                   { return s.hashCode(); }
-    // removeIf, stream, parallelStream, forEach, spliterator: not forwarded —
-    // they're default methods on Collection, built on top of iterator()/size()
-    // above, so they work correctly without being written here at all.
+    @Override public String toString()                { return s.toString(); }
+    // removeIf, stream e forEach são métodos default de Collection. Funcionam
+    // aqui porque usam o iterator() acima.
 }
 
 public class InstrumentedSet<E> extends ForwardingSet<E> {
@@ -143,6 +143,8 @@ interface Counter {
 ```
 
 Onde a reutilização de implementação entre muitos implementadores realmente importa, o padrão do próprio JDK é uma implementação abstrata esquelética ao lado da interface — `AbstractSet`, `AbstractList`, `AbstractMap` ao lado de `Set`, `List`, `Map`. A interface ainda define o tipo; a classe `AbstractXxx` é um atalho opcional para implementadores que não precisam estender outra coisa. `ForwardingSet` acima é a mesma ideia por outro ângulo: ele implementa `Set` por completo, então qualquer um que *não possa* estender uma classe esquelética (porque já está estendendo outra coisa, ou está envolvendo uma instância existente) ainda ganha uma implementação funcional para delegar.
+
+**O que é fácil esquecer ao delegar.** O compilador exige os métodos abstratos de `Set`, e não `toString()`, `equals()` e `hashCode()`, porque toda classe já os herda de `Object`. Sem o `toString()` acima, imprimir o conjunto mostrou `InstrumentedSet@126` em vez dos elementos. Os métodos default também merecem atenção: funcionam, mas nem sempre como no original. Se o objeto embrulhado é um conjunto sincronizado, o `removeIf` feito sobre o iterator deixa de ser uma única operação protegida.
 
 ## Trade-offs
 

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -37,6 +37,14 @@ int first = view.get(0);   // NullPointerException — but the real mistake happ
 ```
 
 The exception is real, but by the time it's thrown, the stack trace points at `get(0)`, not at the caller who passed `null` in the first place — tracking down the actual bug means walking backward through everything that touched `view` in between. Checking the parameter at the top of the method fixes exactly this:
+
+Since Java 14, the JVM says what was `null`:
+
+```
+Cannot read the array length because "a" is null
+```
+
+(The name only appears if the code was compiled with `-g`, as Maven and Gradle do; without it, it is `"<parameter1>"`.) This helps to find the line, but still does not say who passed the `null`.
 
 ```java
 static List<Integer> intArrayAsList(int[] a) {
@@ -148,7 +156,7 @@ public void setRefreshRate(int rate) {
   ```java
   Objects.requireNonNull(items, () -> "items must not be null for order " + orderId); // concatenation runs only on failure
   ```
-- **`assert` is opt-in, and that opt-in is easy to forget** — because assertions are disabled by default, a team that never runs its test suite with `-ea` gets none of the checking those asserts were meant to provide, with no warning that it's missing.
+- **`assert` is off by default, and usually on in tests.** Running with `java`, you need `-ea`. In tests, the Maven Surefire plugin and Gradle already turn it on. So a test can fail with an `AssertionError` that production will never throw, and the opposite is the danger: a check that only exists in the tests.
   ```
   java -ea  -cp out com.example.Main   # assertions run
   java      -cp out com.example.Main   # same code, assertions silently skipped

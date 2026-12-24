@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -74,9 +74,9 @@ public class ForwardingSet<E> implements Set<E> {
     public void clear()                               { s.clear(); }
     @Override public boolean equals(Object o)         { return s.equals(o); }
     @Override public int hashCode()                   { return s.hashCode(); }
-    // removeIf, stream, parallelStream, forEach, spliterator: not forwarded —
-    // they're default methods on Collection, built on top of iterator()/size()
-    // above, so they work correctly without being written here at all.
+    @Override public String toString()                { return s.toString(); }
+    // removeIf, stream and forEach are default methods of Collection. They work
+    // here because they use the iterator() above.
 }
 
 public class InstrumentedSet<E> extends ForwardingSet<E> {
@@ -141,6 +141,8 @@ interface Counter {
 ```
 
 Where implementation reuse across many implementers really matters, the JDK's own pattern is a skeletal abstract implementation alongside the interface — `AbstractSet`, `AbstractList`, `AbstractMap` next to `Set`, `List`, `Map`. The interface still defines the type; the `AbstractXxx` class is an optional shortcut for implementers who don't need to extend something else. `ForwardingSet` above is the same idea from a different angle: it implements `Set` fully, so anyone who *can't* extend a skeletal class (because they're already extending something else, or wrapping an existing instance) still gets a working implementation to delegate to.
+
+**What is easy to forget when forwarding.** The compiler demands the abstract methods of `Set`, and not `toString()`, `equals()` and `hashCode()`, because every class already inherits these from `Object`. Without the `toString()` above, printing the set showed `InstrumentedSet@126` instead of the elements. The default methods deserve a check too: they work, but not always like the original. If the wrapped object is a synchronized set, `removeIf` made over the iterator is no longer a single protected operation.
 
 ## Trade-offs
 

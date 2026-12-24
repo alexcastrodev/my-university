@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 title: "Sobrecarga de Métodos: Resolução em Tempo de Compilação e Suas Armadilhas"
 summary: A resolução de sobrecarga acontece em tempo de compilação, com base no tipo declarado dos argumentos, e não no tipo em runtime — diferente do que ocorre com overriding — e essa diferença molda como as assinaturas de métodos deveriam ser projetadas.
 ---
@@ -101,7 +101,23 @@ List<Integer> b = new ArrayList<>(List.of(10, 20, 30));
 b.remove((Integer) 1);       // calls remove(Object o)   -> removes the value 1; not present, b unchanged
 ```
 
-`List<E>` sobrecarrega `remove(int index)` e `remove(E)` (erasure para `remove(Object)`). Um argumento `int` resolve para a sobrecarga `int` sem sequer precisar de autoboxing, então `list.remove(1)` remove *pela posição*, não pelo valor — uma fonte comum de confusão quando uma lista contém `Integer`s e o caller esperava "remova esse valor."
+`List` tem `remove(int index)` e `remove(Object o)`. Um `int` vai direto para o primeiro, sem conversão, então `list.remove(1)` remove **por posição**. Para remover por valor, passe um `Integer`.
+
+Mais duas surpresas da mesma família:
+
+```java
+Set<Short> set = new HashSet<>();
+for (short i = 0; i < 100; i++) {
+    set.add(i);
+    set.remove(i - 1);   // i - 1 é um int: procura um Integer, e nunca encontra
+}
+set.size();   // 100
+
+String.valueOf(null);            // NullPointerException: escolheu char[]
+String.valueOf((Object) null);   // "null"
+```
+
+Na primeira, o `remove` aceita qualquer `Object`, então o compilador não percebe o tipo errado. Na segunda, `null` serve para várias sobrecargas, e o compilador escolhe o tipo **mais específico**. Se duas são igualmente específicas, como `f(Integer)` e `f(String)`, a chamada não compila: "reference to f is ambiguous".
 
 ### Design de assinatura: enum em vez de boolean, interface em vez de classe
 
@@ -136,7 +152,7 @@ Declarar o parâmetro como `HashMap` obriga um caller que tem um `TreeMap` (ou q
 ## Trade-offs
 
 - **Overloading por tipo declarado é invisível no call site** — quem lê não consegue saber qual sobrecarga roda sem conhecer o tipo *estático* de cada argumento, não apenas o que o objeto de fato é em runtime. Reserve overloading para os casos em que os tipos de parâmetro são radicalmente diferentes (um `int` e uma `Collection` jamais podem ser confundidos) ou em que toda sobrecarga é garantidamente equivalente em comportamento.
-- **Sobrecargas com a mesma aridade são a forma mais arriscada.** Uma regra conservadora e mecânica: nunca exponha duas sobrecargas com o mesmo número de parâmetros a menos que um tipo de parâmetro em cada par seja impossível de converter para o outro. `ArrayList(int)` vs. `ArrayList(Collection<?>)` é segura nesse sentido; `remove(int)` vs. `remove(E)` em `List<Integer>` não é, porque `int` converte para `Integer` via autoboxing.
+- **Sobrecargas com a mesma aridade são a forma mais arriscada.** Uma regra conservadora e mecânica: nunca exponha duas sobrecargas com o mesmo número de parâmetros a menos que um tipo de parâmetro em cada par seja impossível de converter para o outro. `ArrayList(int)` vs. `ArrayList(Collection<?>)` é segura nesse sentido; `remove(int)` vs. `remove(Object)` em `List<Integer>` não é, porque `int` converte para `Integer` via autoboxing.
   ```java
   new ArrayList<>(List.of(10, 20, 30)).remove(1);                    // removes index 1 -> [10, 30]
   new ArrayList<>(List.of(10, 20, 30)).remove(Integer.valueOf(20));  // removes the value 20 -> [10, 30]
