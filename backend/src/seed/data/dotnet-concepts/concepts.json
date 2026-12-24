@@ -213,7 +213,7 @@
     "category": "Platform & Tooling",
     "title": "Porting from .NET Framework to Modern .NET",
     "topic": "Runtime & SDK",
-    "summary": "What no longer exists and how loudly each gap fails (compile error, warning or only at run time), NU1701, netstandard2.0 and multi-targeting as the bridge, the CA1416 analyzer, porting order and the current status of the official tools.",
+    "summary": "I asked for version 4.0 and got 4.0.0, although 4.4.2 existed. How NuGet chooses the version of each package, how to solve the NU1605 error, and how to have the same versions on the server.",
     "publishedAt": "2026-10-15",
     "requires": [
       "roslyn-il-and-the-jit"
@@ -437,7 +437,7 @@
     "category": "Platform & Tooling",
     "title": "The dotnet CLI and the Noun-First Commands",
     "topic": "Project System",
-    "summary": "CLI anatomy, the .NET 10 noun-first commands (and a reference add failure seen on SDK 10.0.100), -p: and where it breaks, tool manifests, dotnet tool exec and dnx, dotnet watch hot reload, --cli-schema and .slnf solution filters in dotnet sln (.NET 11), measured on SDKs 10.0.100 and 11.0.100.",
+    "summary": "One command updated a package from version 2 to 3 without asking. The dotnet commands you use every day, the new order of the words, and the care to take in the pipeline.",
     "publishedAt": "2026-10-15",
     "requires": [
       "sdk-style-projects-msbuild-and-directory-build-props"
@@ -518,7 +518,7 @@
     "category": "Platform & Tooling",
     "title": "Analyzers, EditorConfig and Build Quality Gates",
     "topic": "Project System",
-    "summary": "CA and IDE rules and when each runs in dotnet build, AnalysisMode and AnalysisLevel with measured warning counts (and the latest trap on SDK 10.0.100), severity and precedence in .editorconfig and .globalconfig, TreatWarningsAsErrors and its siblings including the NuGet audit effect, suppressions and the trace they leave, nullable as a gate, third-party analyzers with PrivateAssets, and dotnet format in CI.",
+    "summary": "The same small file had 1 warning, or 13, or 18, changing one line of the project. How to have .NET find errors when compiling, and prevent them from entering the main branch.",
     "publishedAt": "2026-10-28",
     "requires": [
       "sdk-style-projects-msbuild-and-directory-build-props"
@@ -594,7 +594,7 @@
     "category": "Platform & Tooling",
     "title": "MSBuild Custom Targets, Tasks and Binary Logs",
     "topic": "Project System",
-    "summary": "The two MSBuild phases and why a property read in the wrong place is empty, targets with BeforeTargets, AfterTargets and DependsOnTargets, Inputs and Outputs with measured timings, items with batching and transforms, Exec, Warning and Error, Directory.Build.targets, inline and compiled tasks (PrivateAssets, TaskHostFactory) and diagnosis with a binlog read from code, PerformanceSummary and -check, plus what the .NET 11 SDK changed.",
+    "summary": "A step of 2 seconds ran in every build. With two attributes, it went to zero, until I deleted a file and it continued to use the old one. How to put your own steps in the .NET build.",
     "publishedAt": "2026-11-20",
     "requires": [
       "sdk-style-projects-msbuild-and-directory-build-props"
