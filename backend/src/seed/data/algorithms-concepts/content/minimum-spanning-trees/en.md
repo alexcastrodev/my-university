@@ -1,102 +1,68 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand the minimum spanning tree (MST) problem — given a connected, undirected, edge-weighted graph, find the subset of edges that connects every vertex at the lowest possible total weight, forming a tree (exactly V-1 edges, no cycles) rather than an arbitrary connected subgraph — and the single idea, the cut property, that both classical MST algorithms (Prim's and Kruskal's) rely on to prove they're correct.
+There are 1,000 houses in random places, in an area of 1 km by 1 km. You need to connect them all with cable. How much cable?
+
+| How | Cable |
+|---|---|
+| All directly to the first house | 644 km |
+| Each one to the next in the list | 521 km |
+| Minimum spanning tree | **20.8 km** |
+
+The **minimum spanning tree** connects everything for the lowest total cost. There were 499,500 possible cables, and it chose 999. The calculation took 61 ms in Java 25.
+
+This lesson shows the idea behind it, and the two classic algorithms.
 
 ## Use Cases
 
-- Network design: wiring a building, laying fiber, or routing power/water lines to connect every point at minimum material cost.
-- Clustering: running Kruskal's partway and stopping K-1 edges early splits the graph into K natural clusters (single-linkage clustering) — the union-find components the algorithm was already tracking *are* the clusters.
-- A building block for approximation algorithms on harder problems — the classic 2-approximation for metric TSP, and Steiner-tree approximations, both start by computing an MST.
+- Networks of energy, water, or fiber.
+- Grouping similar items: make the tree and cut the most expensive links.
+- A quick approximation for more difficult route problems.
 
 ## Deep Dive
 
-### The MST problem and the cut property
+### Why a tree
 
-A spanning tree of a connected graph is a connected acyclic subgraph that touches every vertex — which forces it to have exactly V-1 edges (one more edge would close a cycle, one fewer would disconnect it). A **minimum spanning tree** is a spanning tree whose total edge weight is no larger than that of any other spanning tree.
+If there is a circle, you can remove one link of it, and everything continues connected, for less. So the cheapest answer never has circles. Connecting n places without a circle uses exactly **n - 1** links.
 
-A **cut** is a partition of the graph's vertices into two nonempty sets. A **crossing edge** connects a vertex in one set to a vertex in the other. Take this small 6-vertex, 9-edge graph:
+### The rule that allows choosing without regret
 
-```
-A-B 4   A-C 2   B-C 1
-B-D 5   C-D 8   C-E 9
-D-E 3   D-F 6   E-F 7
-```
+Separate the places into two sides, in any way. Among all the links that cross from one side to the other, the **cheapest one** can be chosen without fear.
 
-Cut `{A, B, C}` vs. `{D, E, F}` has three crossing edges: `B-D` (5), `C-D` (8), `C-E` (9). The minimum-weight one is `B-D` (5).
+The reason: some link needs to cross. If you had used a more expensive one, exchanging it for the cheapest would still connect everything, and would cost less.
 
-**Cut property.** For any cut of an edge-weighted graph, the minimum-weight crossing edge is in *some* minimum spanning tree of the graph (Sedgewick & Wayne's Proposition J; Cormen et al.'s Theorem 21.1, phrased there as: a *light* edge crossing a cut that respects a partial MST-in-progress `A` is always safe to add to `A`). The proof is a cut-and-paste exchange argument: suppose an MST `T` does *not* contain the minimum crossing edge `e`. Adding `e` to `T` creates a cycle, and that cycle must contain at least one other edge `f` that also crosses the same cut (since the cycle has to cross back). Because `e` is the minimum-weight crossing edge, `weight(e) <= weight(f)`. Swapping `f` out for `e` produces another spanning tree with total weight no greater than `T`'s — so a tree omitting the minimum crossing edge was never strictly better, and can always be replaced by one that includes it.
+It is rare for "always take the cheapest" to give the best answer. Here it does, and this rule is the proof.
 
-This one fact is what both algorithms below exploit, just by choosing *which* cut to look at differently: Prim's always uses the cut between "vertices in the tree so far" and "vertices not yet in the tree"; Kruskal's uses, implicitly, the cut between each edge's two endpoints' current components.
+### Kruskal: from the cheapest cable to the most expensive
 
-### Prim's algorithm
+Sort all the cables. Take one at a time. If it connects two parts that were still separate, choose it. If not, it would close a circle: skip it.
 
-Prim's grows a single tree from an arbitrary starting vertex. At each step it adds the minimum-weight edge connecting a vertex already in the tree to a vertex that isn't — repeatedly re-applying the cut property to the cut `(tree vertices, non-tree vertices)`. The "lazy" implementation (Sedgewick & Wayne's `LazyPrimMST`) keeps every edge leaving the tree on a priority queue and lets stale, both-ends-already-in-tree edges sit there until they're popped and discarded:
+To know if they are separate, use [union-find](union-find-disjoint-sets):
 
 ```java
-final class Edge implements Comparable<Edge> {
-    private final int v, w;
-    private final double weight;
+record Cable(int a, int b, int cost) {}
 
-    Edge(int v, int w, double weight) {
-        this.v = v;
-        this.w = w;
-        this.weight = weight;
-    }
-
-    double weight() { return weight; }
-    int either() { return v; }
-
-    int other(int vertex) {
-        if (vertex == v) return w;
-        if (vertex == w) return v;
-        throw new IllegalArgumentException("not an endpoint of this edge");
-    }
-
-    public int compareTo(Edge that) { return Double.compare(this.weight, that.weight); }
-}
-
-final class LazyPrimMST {
-    private final boolean[] marked;
-    private final PriorityQueue<Edge> pq = new PriorityQueue<>();
-    private final List<Edge> mstEdges = new ArrayList<>();
-
-    LazyPrimMST(Map<Integer, List<Edge>> adj, int source, int vertexCount) {
-        marked = new boolean[vertexCount];
-        visit(adj, source);
-        while (!pq.isEmpty()) {
-            Edge e = pq.poll();
-            int v = e.either(), w = e.other(v);
-            if (marked[v] && marked[w]) continue;   // both ends already in the tree -- stale, discard
-            mstEdges.add(e);
-            if (!marked[v]) visit(adj, v);
-            if (!marked[w]) visit(adj, w);
-        }
-    }
-
-    private void visit(Map<Integer, List<Edge>> adj, int v) {
-        marked[v] = true;
-        for (Edge e : adj.get(v))
-            if (!marked[e.other(v)]) pq.offer(e);   // enqueue every edge leaving the new tree vertex
-    }
+static List<Cable> kruskal(int places, List<Cable> cables) {
+    var sorted = new ArrayList<>(cables);
+    sorted.sort(Comparator.comparingInt(Cable::cost));
+    var groups = new UnionFind(places);
+    var chosen = new ArrayList<Cable>();
+    for (Cable c : sorted)
+        if (groups.union(c.a(), c.b())) chosen.add(c);   // false: it would close a circle
+    return chosen;   // places - 1 cables, if everything can be connected
 }
 ```
-
-`PriorityQueue<Edge>` here is Java's ordinary binary-heap-backed priority queue — the mechanics of how `offer`/`poll` keep the minimum at the top are exactly what this module's binary heaps concept covers; the interesting part of Prim's isn't the heap, it's *what* gets pushed and *when*.
-
-Tracing `LazyPrimMST` starting at `A` on the graph above (each step pops the true minimum crossing edge, since with only 6 vertices no stale entries happen to reach the front first):
 
 ```viz
 type: graph
-node A A 1 0
-node B B 0 1
-node C C 1 1
+node A A 0 1
+node C C 1 0
+node B B 1 2
 node D D 2 1
-node E E 1 2
-node F F 2 2
+node E E 3 1
 edge A B
 edge A C
 edge B C
@@ -104,83 +70,55 @@ edge B D
 edge C D
 edge C E
 edge D E
-edge D F
-edge E F
 ---
-visit A | Start the tree at "A" (arbitrary root) -- mark it.
-traverse A C | Cheapest edge leaving the tree: A-C, weight 2 -- pull it off the PQ.
-visit C | "C" joins the tree; its incident edges (C-D 8, C-E 9) enter the PQ.
-traverse C B | Cheapest crossing edge now: B-C, weight 1.
-visit B | "B" joins the tree; B-D (5) enters the PQ. A-B is now stale (both ends in tree).
-traverse B D | Cheapest crossing edge now: B-D, weight 5.
-visit D | "D" joins the tree; D-E (3), D-F (6) enter the PQ. C-D is now stale.
-traverse D E | Cheapest crossing edge now: D-E, weight 3.
-visit E | "E" joins the tree; E-F (7) enters the PQ. C-E is now stale.
-traverse D F | Cheapest remaining crossing edge: D-F, weight 6.
-visit F | "F" joins the tree. 5 edges added, total weight 2+1+5+3+6 = 17. MST complete.
+traverse B C | B-C costs 1: choose it. Total 1.
+traverse A C | A-C costs 2: choose it. Total 3.
+traverse D E | D-E costs 3: choose it. Total 6.
+mark A | A-B costs 4, but the two are already connected: skip it.
+traverse B D | B-D costs 5: choose it. Total 11.
+mark C | C-D costs 8, but the two are already connected: skip it.
+mark C | C-E costs 9, but the two are already connected: skip it.
 ```
 
-### Kruskal's algorithm
+### Prim: growing from one place
 
-Kruskal's ignores tree structure entirely: sort *all* edges by weight ascending, then walk the sorted list, greedily adding each edge to a growing forest unless its two endpoints are already connected within that forest (which would close a cycle). "Are these two endpoints already connected?" is exactly the query a disjoint-set (union-find) structure answers in near-constant time — this module's sibling Union-Find / Disjoint Sets concept builds that structure up from quick-find through weighted quick-union with path compression; Kruskal's is the canonical reason it exists.
+Start at any place. At each step, choose the cheapest link that goes from **inside to outside**. A [heap](binary-heaps-and-heapsort) says which one it is.
 
 ```java
-final class KruskalMST {
-    private final List<Edge> mstEdges = new ArrayList<>();
+record Edge(int to, int cost) {}
 
-    KruskalMST(List<Edge> edges, int vertexCount) {
-        List<Edge> sorted = new ArrayList<>(edges);
-        sorted.sort(Comparator.naturalOrder());   // O(E log E) -- the algorithm's bottleneck
-
-        UF uf = new UF(vertexCount);               // weighted union-find with path compression
-        for (Edge e : sorted) {
-            if (mstEdges.size() == vertexCount - 1) break;   // V-1 edges found, MST is complete
-            int v = e.either(), w = e.other(v);
-            if (uf.connected(v, w)) continue;                 // would close a cycle -- skip it
-            uf.union(v, w);
-            mstEdges.add(e);
-        }
+static long prim(List<List<Edge>> graph) {   // the total cost
+    var inside = new boolean[graph.size()];
+    var queue = new PriorityQueue<Edge>(Comparator.comparingInt(Edge::cost));
+    queue.add(new Edge(0, 0));
+    long total = 0;
+    while (!queue.isEmpty()) {
+        Edge e = queue.remove();
+        if (inside[e.to()]) continue;        // it was reached by a cheaper one
+        inside[e.to()] = true;
+        total += e.cost();
+        for (Edge next : graph.get(e.to())) if (!inside[next.to()]) queue.add(next);
     }
-
-    List<Edge> edges() { return mstEdges; }
+    return total;
 }
 ```
 
-Tracing `KruskalMST` on the same graph (`UF` starts with all 6 vertices in their own singleton component):
+### Which one is faster
 
-| Edge | Weight | `uf.connected(v, w)`? | Action | Running total |
-|---|---|---|---|---|
-| B-C | 1 | no | add, union(B, C) | 1 |
-| A-C | 2 | no | add, union(A, C) | 3 |
-| D-E | 3 | no | add, union(D, E) | 6 |
-| A-B | 4 | **yes** — A and B both already in `{A, B, C}` | skip, would close a cycle | 6 |
-| B-D | 5 | no | add, union(B, D) — merges `{A,B,C}` and `{D,E}` | 11 |
-| D-F | 6 | no | add, union(D, F) | 17 |
-
-The loop stops here — `mstEdges.size() == vertexCount - 1 == 5` — without ever looking at `E-F` (7), `C-D` (8), or `C-E` (9). The five accepted edges are exactly the same set Prim's found (`B-C`, `A-C`, `D-E`, `B-D`, `D-F`), same total weight 17, as the cut property guarantees for a graph with all-distinct edge weights.
-
-### When to prefer each
-
-Sedgewick & Wayne's own performance table (Section 4.3) summarizes the asymptotics directly, for a graph with V vertices and E edges:
-
-| Algorithm | Extra space | Worst-case time |
+| Graph | Kruskal | Prim, with a heap |
 |---|---|---|
-| Lazy Prim's | O(E) | O(E log E) |
-| Eager Prim's (index priority queue) | O(V) | O(E log V) |
-| Kruskal's | O(E) | O(E log E) |
+| 1,000 places, all connected to all | 61 ms | 161 ms |
+| 200 thousand places, 800 thousand links | 80 ms | 366 ms |
 
-Because `E <= V^2` always, `log E = O(log V)` regardless of graph density, so neither algorithm has a strictly better *asymptotic* exponent than the other in general — the real difference is in what work each one is forced to do upfront and how much space it needs:
-
-- **Dense graphs (E close to V^2) favor Prim's.** Kruskal's must sort the *entire* edge list before touching union-find, and for a dense graph that's a large upfront cost even though only V-1 of those E edges end up in the MST. Eager Prim's never needs the full edge list sorted — it discovers each next cheapest edge incrementally from an adjacency-list-driven priority queue keyed by vertices (only O(V) entries), so it does less total work and uses less memory when E is quadratic in V.
-- **Sparse graphs (E close to V) — or edges that already arrive sorted or as a stream — favor Kruskal's.** With E proportional to V, the O(E log E) sort is cheap to begin with, and if the input is already sorted (or edges arrive incrementally in sorted order, e.g., from an external merge), Kruskal's skips the sort step entirely and its cost collapses toward the near-linear cost of the union-find operations alone.
-- **Kruskal's produces a reusable byproduct.** The union-find structure it builds along the way is directly useful for other purposes (e.g., single-linkage clustering); Prim's index priority queue over vertices has no comparable secondary use.
+In these tests, Kruskal won both. Books often recommend Prim when everything is connected to everything, but in a version with an array instead of the heap. I did not measure that one. If your data is already a list of links, start with Kruskal.
 
 ## Trade-offs
 
-- **Both algorithms work correctly with zero or negative edge weights** — unlike Dijkstra's shortest-path algorithm, nothing in the cut property's proof assumes positive weights; MST algorithms only ever compare edges to each other, never to a running distance total.
-- **A unique MST is only guaranteed when all edge weights are distinct** — with tied weights, the cut-property proof's key step (the swapped-in edge is *strictly* lighter) no longer forces a unique answer, and multiple minimum-weight spanning trees can exist; both algorithms still return *a* correct MST without any modification.
-- **Kruskal's needs an efficient "are these two vertices already connected?" check on every edge it considers; Prim's does not** — Prim's only ever asks "is this one vertex already marked," a plain boolean-array lookup, while Kruskal's connectivity check across the whole growing forest is exactly what union-find (see the sibling Union-Find / Disjoint Sets concept) is built for.
-- **Kruskal's is generally slower than Prim's in practice despite matching big-O** — Cormen and Sedgewick & Wayne both note it has to perform a `connected()` check for essentially every edge in addition to the same priority-queue-style work Prim's does, so real-world constant factors tend to favor Prim's even on graphs where the asymptotics tie.
+- **It is not the shortest path**: between two houses, the path through the tree can be long. For that, use [Dijkstra](dijkstra-shortest-paths).
+- **One failure separates the network**: a tree has no spare path. Real networks pay for some extra links.
+- **It may not exist**: if there is no way to connect everything, Kruskal gives fewer than n - 1 links. Check this.
+- **Ties**: there may be several answers with the same cost. Negative costs also work.
+- **Creating new points**: a meeting point between the houses could save even more. This is another problem, much harder.
 
 ## Documentation Links
 
