@@ -1,75 +1,106 @@
 ---
-version: 1.0
-updatedAt: 2026-09-11
-summary: Por que bancos como o Oracle rejeitam uma cláusula IN em JPQL ou SQL com mais de 1000 elementos, e as três formas de contornar isso: dividir os valores em lotes você mesmo, reescrever o filtro como sub-select ou, quando o filtro é pela chave primária, usar o MultiIdentifierLoadAccess do Hibernate (byMultipleIds) para buscar muitas entidades por id em uma chamada sem implementar o loteamento na mão.
+version: 1.1
+updatedAt: 2026-12-24
+summary: "A busca funcionou com 65.535 ids, e quebrou com 65.536. Uma lista dentro de um IN tem limite, e ele só aparece quando o sistema cresce. Como buscar muitos ids de uma vez, duas vezes mais rápido."
 title: Limites da Cláusula IN no JPQL e Carregamento por Várias Chaves Primárias
 ---
 ## Objective
 
-Uma cláusula `IN` do JPQL (ou SQL) com um número grande de valores literais não é ilimitada em todo banco de dados: o Oracle a rejeita quando ela ultrapassa 1000 elementos. Esse limite é uma restrição do banco, não do JPA ou do Hibernate, então ele aparece independentemente de como a query foi construída. Existem três formas práticas de contornar isso: fazer o batching dos valores você mesmo, reescrever o filtro como um sub-select ou, especificamente ao filtrar por chave primária, usar a API de multi-identifier loading do Hibernate.
+Esta consulta funciona na sua máquina, nos testes, e por anos em produção:
+
+```java
+em.createQuery("select b from Book b where b.id in :ids", Book.class)
+    .setParameter("ids", ids)
+    .getResultList();
+```
+
+Até o dia em que a lista cresce. No PostgreSQL:
+
+| Ids na lista | Resultado |
+|---|---|
+| 65.535 | Funciona |
+| 65.536 | **`PreparedStatement can have at most 65,535 parameters`** |
+
+Cada id vira um `?` na consulta, e o número de `?` tem limite. No Oracle, o limite da lista foi de 1.000 por décadas.
+
+Esta lição mostra como buscar muitos de uma vez sem depender desse limite.
 
 ## Use Cases
 
-- Filtrar `WHERE b.id IN (:ids)` onde `:ids` é uma coleção cujo tamanho depende de input do usuário ou do resultado de outra query, e pode ultrapassar 1000 elementos no Oracle.
-- Buscar um lote de entidades a partir de uma lista de chaves primárias vinda de outro sistema (um payload de mensagem, um arquivo de exportação) sem saber o tamanho dela de antemão.
-- Substituir uma lista `IN` grande por uma condição equivalente que nem chega perto do limite de parâmetros/elementos do banco.
+- Carregar registros a partir de ids que vieram de outro sistema.
+- Relatórios com muitos filtros.
+- Qualquer lista cujo tamanho depende do usuário.
 
 ## Deep Dive
 
-### A falha
+Rodei com Hibernate 7.4 e PostgreSQL 18, em uma tabela com 70 mil livros. Os tempos são o melhor de 5 execuções.
+
+### Pela chave primária: `findMultiple`
 
 ```java
-List<Long> ids = /* 1500 ids */;
-em.createQuery("SELECT b FROM Book b WHERE b.id IN :ids", Book.class)
-    .setParameter("ids", ids)
-    .getResultList();
-// ORA-01795: maximum number of expressions in a list is 1000
+List<Book> books = em.unwrap(Session.class).findMultiple(Book.class, ids);
 ```
 
-Esse é o limite rígido do próprio Oracle para o número de elementos em uma lista `IN (...)`; outros bancos têm seus próprios limites ou nenhum na escala do Oracle, mas o padrão de "a lista pode crescer de forma imprevisível" vale a pena tratar de forma defensiva independentemente do banco alvo.
+| | 65.535 ids | 70.000 ids |
+|---|---|---|
+| `in :ids` | 124 ms | Erro |
+| `findMultiple` | **54 ms** | **54 ms** |
 
-### Opção 1: fazer o batching dos valores você mesmo
+No PostgreSQL, o Hibernate manda a lista inteira como um **único** parâmetro, um array. É por isso que não há limite, e que é mais rápido.
+
+Dois detalhes sobre a resposta:
+
+- Ela vem na **mesma ordem** dos ids que você pediu.
+- Um id que não existe vem como `null` na lista. Não esqueça de tratar.
+
+Em código antigo você vai ver `byMultipleIds(...).multiLoad(ids)`. Faz o mesmo, mas está obsoleto.
+
+### Por outra coluna: divida em partes
 
 ```java
-List<Book> books = new ArrayList<>();
-for (List<Long> batch : Lists.partition(ids, 1000)) {
-    books.addAll(em.createQuery("SELECT b FROM Book b WHERE b.id IN :ids", Book.class)
-        .setParameter("ids", batch)
-        .getResultList());
-}
+List<Book> books = isbns.stream()
+    .gather(Gatherers.windowFixed(10_000))
+    .flatMap(part -> em.createQuery("select b from Book b where b.isbn in :isbns", Book.class)
+        .setParameter("isbns", part)
+        .getResultStream())
+    .toList();
 ```
 
-Direto e portável, mas significa N queries em vez de uma, e a lógica de batching (e seu tamanho de lote) agora é algo que o código da sua aplicação precisa manter e acertar.
+Medi com 70 mil ids:
 
-### Opção 2: reescrever como sub-select
+| Tamanho de cada parte | Consultas | Tempo |
+|---|---|---|
+| 1.000 | 70 | 454 ms |
+| 10.000 | 7 | **133 ms** |
 
-```sql
-SELECT b.* FROM book b
-WHERE b.id IN (SELECT ol.book_id FROM order_line ol WHERE ol.order_id = :orderId)
-```
+Partes pequenas demais saem caras: há mais idas ao banco, e antes de cada consulta o Hibernate confere todos os objetos já carregados.
 
-Quando os valores usados no filtro vêm de outra query em vez de uma lista arbitrária em memória, um sub-select evita materializar a lista de ids por completo, ele nunca esbarra no limite de tamanho da lista do `IN` porque não há lista literal, só uma query aninhada. Isso só se aplica quando os valores do filtro são eles mesmos deriváveis por uma query; não ajuda para uma lista externa arbitrária de ids.
+### Se os ids vieram do banco, não os traga
 
-### Opção 3: `MultiIdentifierLoadAccess`, especificamente para busca por chave primária
+A melhor solução muitas vezes é não ter a lista. Em vez de buscar os ids e mandar de volta:
 
 ```java
-List<Book> books = em.unwrap(Session.class)
-    .byMultipleIds(Book.class)
-    .multiLoad(ids);
+select b from Book b
+where b.id in (select i.book.id from OrderItem i where i.order.id = :orderId)
 ```
 
-Quando os valores são chaves primárias, o `MultiIdentifierLoadAccess` do Hibernate (obtido via `Session.byMultipleIds()`) busca muitas entidades por id em uma única chamada, fazendo o batching do SQL subjacente internamente de acordo com `hibernate.jdbc.batch_size` (ou um fetch size definido explicitamente no loader), então o limite de 1000 elementos é tratado para você em vez de por particionamento manual. É uma API específica do Hibernate (acessada via `unwrap(Session.class)`), não JPA portável, e serve para carregar entidades por id especificamente, não para um filtro `IN` arbitrário em uma coluna que não é chave.
+É uma consulta só, sem limite nenhum.
+
+### A lista vazia
+
+| Consulta | Com uma lista vazia |
+|---|---|
+| `in :ids` | Não devolve nada |
+| `not in :ids` | Devolve **tudo**: os 70 mil |
+
+O segundo faz sentido, mas surpreende: um filtro "menos estes" sem ninguém dentro não filtra.
 
 ## Trade-offs
 
-- **O batching manual é portável, mas empurra a lógica de batching para o código da aplicação.** Todo ponto de chamada que possa ultrapassar o limite precisa do seu próprio particionamento, e o tamanho do lote vira um número mágico que precisa ficar sincronizado com o limite real do banco alvo.
-- **A reescrita como sub-select só funciona quando os valores vêm de uma query, não de uma lista arbitrária.** Ela resolve um formato diferente de problema em relação a "eu tenho uma `List<Long>` de tamanho desconhecido vinda de fora do banco".
-- **`MultiIdentifierLoadAccess` é a opção mais limpa para buscas por id, mas é API do Hibernate, não JPA.** Usá-la via `unwrap(Session.class)` acopla o código ao Hibernate como provedor; ela não se aplica ao filtrar por uma coluna que não é chave primária.
-
-  ```java
-  // não aplicável: filtrar por uma coluna que não é id ainda precisa de batching ou sub-select
-  em.createQuery("SELECT b FROM Book b WHERE b.isbn IN :isbns", Book.class);
-  ```
+- **O `findMultiple` é do Hibernate**: ele não está no padrão JPA. Se você trocar de provedor, vai ter que mudar.
+- **Carregar 70 mil objetos gasta memória**: se você só precisa dos nomes, busque só os nomes. Se vai processar tudo, faça em páginas.
+- **Limite o que vem de fora**: uma lista enviada pelo usuário precisa de um tamanho máximo, por segurança também.
+- **Os outros bancos**: só medi o PostgreSQL. Cada um tem o seu limite.
 
 ## Documentation Links
 

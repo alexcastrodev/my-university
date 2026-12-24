@@ -331,7 +331,7 @@
         "slug": "spring-application-events"
       }
     ],
-    "summary": "The order in which Spring creates, initializes, proxies and destroys a bean, printed by a real application, and what it explains. With the scopes: why a field in a singleton returned another user's data in 197 of 200 requests, and why an injected prototype is always the same one.",
+    "summary": "The listener saved a record after the commit. There was no error, and the record does not exist. How to use Spring events to separate parts of the system, and the difference between @EventListener and @TransactionalEventListener.",
     "publishedAt": "2026-12-23",
     "references": [
       {
@@ -1576,7 +1576,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How hibernate.order_inserts and hibernate.order_updates make Hibernate group and reorder pending INSERT/UPDATE statements at flush time so operations against the same table happen in a consistent order across transactions, reducing (not eliminating) deadlocks on multi-node clusters such as Galera, and why avoiding explicit locking is still the first recommendation before reaching for these settings.",
+    "summary": "Out of 400 transactions, 325 died with a deadlock. With one line of configuration, none did. And saving 10,000 records went from 2 seconds to 117 ms. What order_inserts and order_updates do.",
     "publishedAt": "2026-09-11",
     "references": [
       {
@@ -1609,7 +1609,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "Why databases such as Oracle reject a JPQL or SQL IN clause once it holds more than 1000 elements, and the three ways around it: splitting the values into batches yourself, rewriting the filter as a sub-select, or, when filtering by primary key specifically, using Hibernate's MultiIdentifierLoadAccess (byMultipleIds) to fetch many entities by id in one call without hand-rolling the batching.",
+    "summary": "The search worked with 65,535 ids, and broke with 65,536. A list inside an IN has a limit, and it only appears when the system grows. How to search for many ids at once, twice as fast.",
     "publishedAt": "2026-09-11",
     "references": [
       {
@@ -2161,7 +2161,7 @@
         "slug": "spring-kafka-messaging"
       }
     ],
-    "summary": "How ApplicationEventPublisher decouples a publisher from its listeners, and why choosing between @EventListener and @TransactionalEventListener (and its phase) decides whether a listener can veto the operation, sees rolled-back work, or is silently skipped without a transaction.",
+    "summary": "I killed the application between saving the order and sending the email. When it came back, the email was sent. How Spring Modulith keeps events in the database, so that none is lost.",
     "publishedAt": "2026-09-30",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/spring-concepts/spring-application-events",
     "references": [
@@ -2207,7 +2207,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "How Spring Modulith turns a Spring Boot monolith into a modular monolith: every direct subpackage is an application module, subpackages are internal, and ApplicationModules.verify() fails the build on cycles, access to internal types, and undeclared dependencies.",
+    "summary": "A test that starts only the module of orders, without the one of email. How to test one module at a time, wait for an asynchronous event without Thread.sleep, and generate the diagram of the system from the code.",
     "publishedAt": "2026-09-30",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/spring-concepts/spring-modulith-application-modules-and-verification",
     "references": [
