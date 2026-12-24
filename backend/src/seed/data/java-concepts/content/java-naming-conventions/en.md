@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-14
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -67,6 +67,8 @@ if (car.speed() > 2 * SPEED_LIMIT)
 ```
 
 The `get`-prefixed form is mandatory if the class containing the method is a Bean, and advisable if you're considering turning the class into a Bean later. There is also strong precedent for the `get` form when the class contains a method to set the same attribute — in that case the two methods should be named `getAttribute` and `setAttribute`.
+
+**Two details that change behavior, and not only style.** The JavaBeans rule accepts `is` only for the primitive `boolean`. With `Boolean isPaid()`, `Introspector` did not find the property: use `getPaid()`. And the accessors of a `record` have no prefix (`name()`, and not `getName()`), so `Introspector` finds no property in it. Libraries that only know JavaBeans do not see the data of a record.
 
 A few method names deserve special mention:
 

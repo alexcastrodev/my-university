@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-24
 title: Compilação Nativa com GraalVM Native Image
 summary: O GraalVM reúne um JIT (o compilador Graal) mais o native-image, um compilador ahead-of-time que transforma uma aplicação Java em um executável nativo autocontido — trocando uma premissa de mundo fechado sobre reflection, proxies e recursos por startup quase instantâneo e uma pegada muito menor.
 ---
@@ -88,14 +88,14 @@ O build é lento e verboso; `--silent` reduz a saída. O retorno vem em runtime:
 ```
 $ time java Hello
 Hello on 2026-08-19
-real    0m0.28s
+real    0m0.045s
 
 $ time ./hello
 Hello on 2026-08-19
-real    0m0.006s
+real    0m0.002s
 ```
 
-Aproximadamente duas ordens de grandeza no startup para um programa trivial, porque não há bootstrap de JVM, nem carregamento e verificação de classes, nem warm-up de interpretador — o binário contém só as classes de aplicação alcançáveis, as classes do JDK alcançáveis, e um runtime pequeno chamado Substrate VM (GC, escalonamento de threads etc.). Para um JAR ou um módulo, aponte para eles em vez disso:
+**Cerca de 20 vezes mais rápido para iniciar.** Repeti em um contêiner Linux, com o GraalVM CE 25: 40 a 57 ms com `java` e 2 a 3 ms com o binário, que tem 13 MB. Não há JVM para iniciar, nem classe para carregar, nem interpretador. O binário leva só as classes que a análise alcançou, e um runtime pequeno chamado Substrate VM. Para um JAR ou um módulo:
 
 ```
 $ native-image -jar app.jar -o app
@@ -134,6 +134,8 @@ Exception in thread "main" org.graalvm.nativeimage.MissingReflectionRegistration
   registered for runtime reflection. Add Reflect$Greeter to the reflection metadata
   to solve this problem.
 ```
+
+Essa é a mensagem com `--exact-reachability-metadata`. Sem essa opção, o GraalVM CE 25 deu um `ClassNotFoundException` comum, que parece um erro de classpath.
 
 O mesmo modo de falha atinge `Proxy.newProxyInstance` (classes proxy não podem ser geradas em runtime), `getResourceAsStream` (recursos não são embutidos a menos que declarados), serialização Java, membros acessados via JNI, e qualquer biblioteca que varre o classpath. Note o outro lado da moeda: quando o argumento é uma constante de compilação, a análise *consegue* enxergá-lo e o registra automaticamente —
 
@@ -194,12 +196,12 @@ A Oracle também publica um repositório compartilhado de metadados para bibliot
 $ native-image --no-fallback -jar app.jar -o app
 ```
 
-`--no-fallback` é a mais importante: por padrão, se a análise encontra recursos que não consegue tratar, o `native-image` pode silenciosamente emitir uma *imagem de fallback* — um launcher que exige uma JVM, anulando todo o exercício. `--no-fallback` transforma isso em uma falha de build.
+`--no-fallback` pede uma falha no build em vez de uma *fallback image*, que é um executável que precisa de uma JVM instalada. Tutoriais antigos insistem nela. No GraalVM CE 25 não obtive uma fallback image com o programa `Reflect` acima, nem por padrão nem com `--auto-fallback`: o binário saiu normal, e falhou ao rodar. Então a opção não faz mal, mas não substitui testar o binário.
 
 ```
 $ native-image -Ob -jar app.jar          # quick build mode: builds much faster, slower binary
 $ native-image -O3 -jar app.jar          # highest optimization for production
-$ native-image --gc=G1 -jar app.jar      # G1 instead of the default Serial GC (Oracle GraalVM)
+$ native-image --gc=G1 -jar app.jar      # Oracle GraalVM only: CE 25 accepts just serial and epsilon
 $ native-image --enable-monitoring=jfr,jvmstat,heapdump -jar app.jar
 $ native-image --static --libc=musl -jar app.jar   # fully static binary for scratch/distroless
 ```
@@ -301,7 +303,7 @@ $ java -XX:AOTCacheOutput=app.aot -cp app.jar App
 $ java -XX:AOTCache=app.aot -cp app.jar App
 ```
 
-Esse é um trato diferente: uma JVM comum, então reflection, carregamento dinâmico de classes, agentes e observabilidade completa continuam funcionando, e o ganho é uma fração do do native image — dezenas de por cento a menos no startup, não duas ordens de grandeza, e nenhuma redução na pegada de memória ou no tamanho da imagem. Quando o problema é "o startup está meio lento", recorra primeiro ao AOT cache; quando o requisito é "um container precisa estar de pé em 10 ms e ocupar 40 MB", aí é terreno do native image.
+Esta ainda é uma JVM comum, então reflection, agentes e carregamento dinâmico continuam funcionando. O ganho é menor: com o `Hello` acima, de cerca de 57 ms para cerca de 39 ms, contra 2 ms do binário nativo. Ele também não reduz a memória. Se a inicialização só está um pouco lenta, tente primeiro o AOT cache. Se o contêiner precisa estar no ar em 10 ms, use native image.
 
 ## Trade-offs
 
@@ -322,10 +324,11 @@ org.graalvm.nativeimage.MissingReflectionRegistrationError: The program tried to
   runtime reflection.
 ```
 
-- **Imagens de fallback silenciosas** — sem `--no-fallback`, um build "bem-sucedido" pode entregar um binário que ainda precisa de uma JVM, então o deployment silenciosamente perde todo benefício que você buildou para obter:
+- **Um build com sucesso não quer dizer que o programa funciona.** O `Reflect` acima compilou sem nenhum aviso e só falhou ao rodar. Rode seus testes contra o binário, com `nativeTest`:
 
 ```
-$ native-image --no-fallback -jar app.jar     # fail the build instead of degrading
+$ ./gradlew nativeTest
+$ mvn -PnativeTest test
 ```
 
 - **O custo de build migra para a CI** — o `native-image` leva minutos e gigabytes de RAM onde o `javac` leva segundos, e roda por plataforma de destino. Reserve orçamento para isso, e mantenha o `-Ob` no loop interno:

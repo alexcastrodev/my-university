@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-24
 title: Programação Orientada a Dados
 summary: Data-Oriented Programming separa deliberadamente dados imutáveis e transparentes (records dentro de uma hierarquia sealed) da lógica que atua sobre eles, de modo que um switch exaustivo com record patterns permite ao compilador garantir que toda variante seja tratada.
 ---
@@ -49,7 +49,9 @@ sealed interface Transaction permits Order, Refund {}
 record Order(String product, int quantity, double price) implements Transaction {}
 record Refund(String reason, double amount) implements Transaction {}
 
-record Customer(String name, String address, List<Transaction> history) {}
+record Customer(String name, String address, List<Transaction> history) {
+    Customer { history = List.copyOf(history); }   // sem a cópia, outros ainda podem mudar a lista
+}
 ```
 
 Nada aqui faz nada. `Order` e `Refund` são dados puros — nenhum método de
@@ -61,8 +63,8 @@ double balanceFor(Customer c) {
     double balance = 0;
     for (Transaction tx : c.history()) {
         balance += switch (tx) {
-            case Order(var product, var qty, var price) -> qty * price;
-            case Refund(var reason, var amount)          -> -amount;
+            case Order(_, var qty, var price) -> qty * price;   // _ = não usado (Java 22)
+            case Refund(_, var amount)        -> -amount;
         };
     }
     return balance;
@@ -117,7 +119,7 @@ Dois mecanismos fecham essa lacuna:
 record Order(String product, int quantity, double price) implements Transaction {
     Order {                                    // compact constructor
         if (quantity <= 0) throw new IllegalArgumentException("quantity must be positive");
-        if (price < 0)     throw new IllegalArgumentException("price cannot be negative");
+        if (!(price >= 0)) throw new IllegalArgumentException("invalid price");   // também recusa NaN
     }
 }
 ```
@@ -150,12 +152,7 @@ modelagem, em vez de uma técnica de nicho.
   cache com política de eviction) ainda é melhor servido por classes que
   escondem seu estado e expõem comportamento — DOP é especificamente para o
   problema "aqui está um conjunto fixo de formas de dados, processe-as".
-- **Exaustividade só é uma garantia enquanto a hierarquia permanece
-  `sealed` e dentro de uma fronteira de módulo/pacote que você controla.**
-  Ela não dá nada para formas de dados que vêm de uma fonte que você não
-  possui (uma API externa, um sistema de plugins) — essas ainda precisam de
-  um fallback de "caso desconhecido" em runtime, não um em tempo de
-  compilação.
+- **O compilador só avisa o código que ele compila.** Um tipo novo no `sealed` quebra todo `switch` que é recompilado. Se um JAR com o `switch` antigo continua rodando com a versão nova dos tipos, ele lança `MatchException`. Para dados que vêm de fora, como um JSON, mantenha um caso "desconhecido".
 - **Separar dados de operações pode espalhar lógica que se lê melhor
   junta.** Um `Refund` com uma interpretação pesada em validação que é
   genuinamente central ao que um `Refund` *é* (em oposição ao que um
@@ -164,11 +161,7 @@ modelagem, em vez de uma técnica de nicho.
   externo — DOP não argumenta contra métodos que pertencem à própria
   definição do dado, só contra métodos que codificam o processo de negócio
   de um chamador específico.
-- **O próprio enquadramento do princípio ainda está em movimento.** O time
-  do próprio Goetz revisou os quatro princípios uma vez (2022 → o "v1.1" de
-  2024), o que vale a pena saber antes de tratar qualquer lista numerada
-  específica como a declaração final e canônica da ideia, em vez da melhor
-  articulação atual dela.
+- **A lista de princípios não é definitiva.** Brian Goetz escreveu a primeira em 2022. Em 2024 Nicolai Parlog, também do time de Java da Oracle, publicou a versão 1.1. Leia como bons conselhos, e não como um padrão.
 - **Records + tipos sealed + pattern matching são os pré-requisitos, não a
   DOP em si** — uma base de código que já usa os três individualmente não
   "fez DOP" automaticamente; a disciplina é escolher manter os dados e a

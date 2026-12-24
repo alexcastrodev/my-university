@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -52,17 +52,24 @@ Three steps per file: recurse into subdirectories (DFS, so nested package struct
 
 ### Why `Class.forName()` is the expensive part
 
-`Class.forName(className)` doesn't just read metadata — it **loads and initializes** the class: running static initializers, resolving the class's own dependencies, and registering it with the JVM's class loader. For a marker-annotation check that might reject 95% of scanned classes, this means paying full class-loading cost for classes that turn out not to be controllers/services at all — including any side effects those static initializers have, whether or not the class ends up being used.
+`Class.forName(className)` **loads and initializes** the class: it runs the `static` blocks of every class found, including the ones that are not controllers. One of them may open a connection, or fail. And the failure is an `ExceptionInInitializerError`, which the `catch (Exception e)` above does not catch: a single bad class brings down the whole scan.
+
+The simplest improvement is `Class.forName(className, false, loader)`. With `false`, the class is loaded but its `static` blocks do not run. In my test they only ran when the class was really used.
 
 ### The modern alternative: reading bytecode without loading the class
 
 ```java
-// Conceptually, what ASM-based scanning does instead:
-ClassReader reader = new ClassReader(classBytes);   // parse .class bytes directly
-reader.accept(new AnnotationVisitor() { ... }, 0);   // visit annotations without loading the class
+static boolean hasAnnotation(Path file, String descriptor) throws IOException {
+    ClassModel model = ClassFile.of().parse(Files.readAllBytes(file));
+    return model.findAttribute(Attributes.runtimeVisibleAnnotations())
+            .map(a -> a.annotations().stream()
+                    .anyMatch(x -> x.className().equalsString(descriptor)))
+            .orElse(false);
+}
+// hasAnnotation(file, "Lapp/SimpleController;")
 ```
 
-Spring's `ClassPathScanningCandidateComponentProvider` (the machinery behind `@ComponentScan`) reads class metadata via ASM — a bytecode-manipulation library — instead of calling `Class.forName()` on every candidate. This means Spring can check for `@Component`/`@Service`/`@Repository`/`@Controller` by parsing the compiled bytecode's annotation table directly, without ever loading (and therefore without triggering static initializers or classloading side effects for) classes that don't match. Only classes that pass the metadata check get actually loaded into the JVM. Third-party libraries like ClassGraph or Reflections take the same underlying approach — read metadata first, load lazily — for the same reason.
+This code uses the Class-File API, final since Java 24. It read the annotation without running any `static` block. Spring does the same in `@ComponentScan`: it reads the bytes and only loads the chosen classes. Up to version 6 it used the ASM library. Spring 7, on Java 24 or later, uses the Class-File API. If you need this in your own project, libraries such as ClassGraph and Jandex already handle JARs and modules.
 
 ## Trade-offs
 

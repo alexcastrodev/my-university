@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-14
+version: 1.1
+updatedAt: 2026-12-24
 title: Escrevendo Doc Comments para Elementos de API Exportados
 summary: Como escrever doc comments (comentários de documentação) eficazes do Javadoc — contratos, tags, descrições resumo e herança — para toda classe, método e campo exportados.
 ---
@@ -53,6 +53,27 @@ Repare nas tags HTML `<p>` e `<i>` — o Javadoc traduz doc comments para HTML, 
 
 A tag `{@code}` em torno do fragmento de código na cláusula `@throws` acima serve a dois propósitos: renderiza o fragmento em fonte de código, e suprime o processamento de marcação HTML e tags Javadoc aninhadas dentro dele. Essa segunda propriedade é o que permite que o sinal de menor-que (`<`) apareça no fragmento mesmo que `<` seja um metacaractere HTML — `{@code}` elimina a necessidade de escapar metacaracteres HTML, então as tags HTML mais antigas `<code>` ou `<tt>` não são mais necessárias em doc comments. Para incluir um exemplo de código de múltiplas linhas, envolva uma tag `{@code}` dentro de uma tag HTML `<pre>`: preceda o exemplo com `<pre>{@code` e o siga com `}</pre>`.
 
+**Hoje existem formas mais curtas.** `{@snippet}` (Java 18) substitui `<pre>{@code}` nos exemplos e aceita `<` e `&` sem escape. `{@return}` (Java 16) escreve o resumo e o `@return` de uma vez:
+
+```java
+/**
+ * {@return the number of items in the cart}
+ *
+ * {@snippet :
+ * List<String> l = List.of("a"); // @highlight substring="List.of"
+ * if (l.size() < 2 && true) { }
+ * }
+ */
+public int size() { ... }
+```
+
+Desde o Java 23, um comentário com `///` é escrito em Markdown, sem HTML:
+
+```java
+/// A cart with **Markdown** and `List<String>`.
+public class Cart { }
+```
+
 A documentação gerada ainda precisa de tratamento especial para metacaracteres HTML como `<`, `>` e `&` que *não* estejam envolvidos em `{@code}`. A forma de colocar esses caracteres na documentação é envolvê-los com a tag `{@literal}`, que — assim como `{@code}` — suprime o processamento de marcação HTML e tags Javadoc aninhadas, exceto que ela não renderiza o texto em fonte de código:
 
 ```java
@@ -65,7 +86,7 @@ Isso produz a documentação "The triangle inequality is |x + y| < |x| + |y|." A
 
 A primeira "frase" de um doc comment se torna a descrição resumo do elemento que ele documenta. No exemplo de `get(int index)` acima, a descrição resumo é "Returns the element at the specified position in this list." A descrição resumo precisa se sustentar sozinha — nenhum membro ou construtor de uma classe ou interface deve compartilhar a mesma descrição resumo, o que exige cuidado especial para métodos sobrecarregados (é frequentemente natural, mas inaceitável em doc comments, reutilizar a mesma primeira frase em prosa entre sobrecargas).
 
-Tenha cuidado quando o resumo pretendido contém um ponto final — o resumo termina no primeiro ponto seguido de espaço, tab ou fim de linha (ou na primeira tag de bloco). Um doc comment começando com "A college degree, such as B.S., M.S. or Ph.D." produziria o resumo truncado "A college degree, such as B.S., M.S." porque o ponto em "M.S." é seguido de espaço. A correção é envolver o ponto problemático e o texto ao redor dele em `{@literal}` para que o ponto deixe de ser seguido de espaço em branco no código-fonte:
+Cuidado quando o resumo contém um ponto: ele termina no primeiro ponto seguido de espaço. "A college degree, such as B.S., M.S. or Ph.D." virou "A college degree, such as B.S., M.S.". Desde o Java 10, `{@summary ...}` marca exatamente onde o resumo começa e termina. A forma mais antiga é envolver o ponto em `{@literal}`:
 
 ```java
 /**
@@ -141,7 +162,7 @@ public @interface ExceptionTest {
 
 ### Herdando doc comments com {@inheritDoc}
 
-O Javadoc pode "herdar" comentários de métodos. Se um elemento de API não tem doc comment próprio, o Javadoc procura pelo doc comment aplicável mais específico, preferindo interfaces a superclasses. Partes de um doc comment também podem ser herdadas explicitamente com a tag `{@inheritDoc}`, permitindo que uma classe reutilize doc comments das interfaces que implementa em vez de copiá-los. Isso pode reduzir o esforço de manter múltiplos conjuntos de doc comments quase idênticos, mas é complicado de usar e tem algumas limitações.
+O Javadoc pode "herdar" comentários de métodos. Se um método não tem comentário, o Javadoc procura o do método que ele sobrescreve. Quando a superclasse e a interface tinham comentário, venceu o da superclasse, no Java 21 e no 25. `{@inheritDoc}` copia parte do comentário herdado, e deixa você acrescentar seu próprio texto em volta.
 
 ### Thread safety, serializabilidade e documentação em nível de pacote
 

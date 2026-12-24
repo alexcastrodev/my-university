@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-14
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -51,6 +51,27 @@ Notice the HTML tags `<p>` and `<i>` — Javadoc translates doc comments into HT
 
 The `{@code}` tag around the code fragment in the `@throws` clause above serves two purposes: it renders the fragment in code font, and it suppresses processing of HTML markup and nested Javadoc tags inside it. That second property is what allows the less-than sign (`<`) to appear in the fragment even though `<` is an HTML metacharacter — `{@code}` eliminates the need to escape HTML metacharacters, so the older `<code>` or `<tt>` HTML tags are no longer necessary in doc comments. To include a multiline code example, wrap a `{@code}` tag inside an HTML `<pre>` tag: precede the example with `<pre>{@code` and follow it with `}</pre>`.
 
+**Today there are shorter ways.** `{@snippet}` (Java 18) replaces `<pre>{@code}` for examples and accepts `<` and `&` without escaping. `{@return}` (Java 16) writes the summary and the `@return` in one go:
+
+```java
+/**
+ * {@return the number of items in the cart}
+ *
+ * {@snippet :
+ * List<String> l = List.of("a"); // @highlight substring="List.of"
+ * if (l.size() < 2 && true) { }
+ * }
+ */
+public int size() { ... }
+```
+
+Since Java 23 a comment with `///` is written in Markdown, without HTML:
+
+```java
+/// A cart with **Markdown** and `List<String>`.
+public class Cart { }
+```
+
 Generated documentation must still take special action for HTML metacharacters such as `<`, `>`, and `&` that are *not* wrapped in `{@code}`. The way to get these characters into the documentation is to surround them with the `{@literal}` tag, which — like `{@code}` — suppresses processing of HTML markup and nested Javadoc tags, except that it doesn't render the text in code font:
 
 ```java
@@ -63,7 +84,7 @@ This produces the documentation "The triangle inequality is |x + y| < |x| + |y|.
 
 The first "sentence" of a doc comment becomes the summary description of the element it documents. In the `get(int index)` example above, the summary description is "Returns the element at the specified position in this list." The summary description must stand on its own — no two members or constructors in a class or interface should share the same summary description, which takes particular care for overloaded methods (it's often natural, but unacceptable in doc comments, to reuse the same first sentence in prose across overloads).
 
-Be careful when the intended summary contains a period — the summary ends at the first period followed by a space, tab, or line terminator (or at the first block tag). A doc comment beginning "A college degree, such as B.S., M.S. or Ph.D." would produce the truncated summary "A college degree, such as B.S., M.S." because the period in "M.S." is followed by a space. The fix is to wrap the offending period and its surrounding text in `{@literal}` so the period is no longer followed by whitespace in the source:
+Be careful when the summary contains a period: it ends at the first period followed by a space. "A college degree, such as B.S., M.S. or Ph.D." became "A college degree, such as B.S., M.S.". Since Java 10, `{@summary ...}` marks exactly where the summary starts and ends. The older way is to wrap the period in `{@literal}`:
 
 ```java
 /**
@@ -139,7 +160,7 @@ public @interface ExceptionTest {
 
 ### Inheriting doc comments with {@inheritDoc}
 
-Javadoc can "inherit" method comments. If an API element has no doc comment of its own, Javadoc searches for the most specific applicable doc comment, preferring interfaces over superclasses. Parts of a doc comment can also be inherited explicitly with the `{@inheritDoc}` tag, letting a class reuse doc comments from the interfaces it implements instead of copying them. This can reduce the burden of maintaining multiple, nearly identical sets of doc comments, but it is tricky to use and has some limitations.
+Javadoc can "inherit" method comments. If a method has no comment, Javadoc looks for the one of the method it overrides. When the superclass and the interface both had a comment, the superclass won, on Java 21 and on 25. `{@inheritDoc}` copies part of the inherited comment, and lets you add your own text around it.
 
 ### Thread safety, serializability, and package-level docs
 
