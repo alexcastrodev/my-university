@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-18
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -225,8 +225,21 @@ private static final DateTimeFormatter UI = DateTimeFormatter.ofPattern("dd/MM/y
 
 UI.format(LocalDate.of(2026, 8, 18));          // 18/08/2026
 LocalDate.parse("18/08/2026", UI);             // 2026-08-18
-LocalDate.parse("18-08-2026", UI);             // DateTimeParseException — strict, by design
+LocalDate.parse("18-08-2026", UI);             // DateTimeParseException: the separator is wrong
 ```
+
+But `ofPattern` is **not strict about the date itself**. It checks the format, and adjusts a day that does not exist in that month:
+
+```java
+LocalDate.parse("31/02/2026", UI);             // 2026-02-28: no error
+LocalDate.parse("2026-02-31");                 // DateTimeParseException: the ISO formats are strict
+
+private static final DateTimeFormatter STRICT_UI =
+        DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT);
+LocalDate.parse("31/02/2026", STRICT_UI);      // DateTimeParseException: Invalid date 'FEBRUARY 31'
+```
+
+To validate what a user typed, use `ResolverStyle.STRICT`. With it, write the year as `uuuu`: `yyyy` is the "year of the era", and in strict mode it fails even with a valid date, because the era is missing.
 
 `DateTimeFormatter` is **immutable and thread-safe**, which is why that `static final` field above is not just acceptable but idiomatic. Its predecessor was not:
 

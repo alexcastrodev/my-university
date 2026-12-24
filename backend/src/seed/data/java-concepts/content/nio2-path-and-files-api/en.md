@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -21,12 +21,14 @@ NIO.2 (`java.nio.file`, added in JDK 7) is the modern replacement for `java.io.F
 `java.io.File` reports most failures as a boolean or simply does nothing — it never says *why*:
 
 ```java
-File target = new File("/no/such/dir/report.txt");
-boolean ok = target.createNewFile(); // false — parent doesn't exist, no message at all
+File dir = new File("/no/such/dir/reports");
+boolean ok = dir.mkdir();            // false: the parent does not exist, no message at all
 
 File missing = new File("ghost.txt");
 boolean deleted = missing.delete();  // false — file never existed, still no message
 ```
+
+`list()` is worse: it returns `null` for a directory that does not exist, and the error appears later as a `NullPointerException`. The exception is `createNewFile()`, which throws `IOException` if the parent does not exist, and returns `false` only when the file is already there.
 
 `Files` performs the same operations but throws a specific, informative exception instead:
 

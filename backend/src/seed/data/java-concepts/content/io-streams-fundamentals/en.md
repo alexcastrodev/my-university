@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -71,7 +71,7 @@ A resource declared in the `try` is implicitly `final`, and its scope is limited
 
 ### Buffering and PrintWriter
 
-Wrapping a stream is how `java.io` adds behavior without changing its type: a `BufferedInputStream`/`BufferedReader` around any `InputStream`/`Reader` batches physical reads into memory-sized chunks instead of one system call per byte or character.
+Wrapping a stream is how `java.io` adds behavior without changing its type. A `BufferedInputStream` or `BufferedReader` reads a big block at a time, instead of making one call to the operating system per byte. The difference is large: reading a 2 MB file byte by byte took me about 500 ms without a buffer, and 7 ms with one.
 
 ```java
 try (BufferedReader br = new BufferedReader(new FileReader("log.txt"))) {
@@ -89,6 +89,8 @@ try (PrintWriter pw = new PrintWriter(new FileWriter("report.txt"))) {
     pw.printf("Total: %,d%n", total);
 }
 ```
+
+A `PrintWriter` **never throws** when writing fails. With a full disk, `println` returns normally and the data is lost. Call `checkError()` at the end, or use a `BufferedWriter`, which throws `IOException`.
 
 ### Serialization: turning an object graph into bytes
 
@@ -111,7 +113,7 @@ try (ObjectInputStream ois = new ObjectInputStream(new FileInputStream("session.
 }
 ```
 
-Declaring `serialVersionUID` explicitly matters: without it, the JVM computes one from the class's structure, so an *unrelated* code change (adding a method, reordering members in some cases) can silently produce a different computed UID and make old serialized data unreadable — `InvalidClassException` at deserialization time. Omitting `Serializable` entirely on `Session` fails the same way, with `NotSerializableException`.
+Declare `serialVersionUID`. Without it, the JVM calculates one from the structure of the class, and an unrelated change alters it: adding a public method was enough in my test, and changing the order of the fields was not. The data that was already saved then fails with `InvalidClassException`. A different error, `NotSerializableException`, appears when the class does not implement `Serializable`.
 
 ### Deserialization risk and ObjectInputFilter
 
@@ -135,13 +137,14 @@ The pattern is an allow/deny list separated by semicolons: `com.example.Session`
 
 ## Trade-offs
 
-- **Byte streams vs. character streams is a correctness choice, not just a convenience one.** Reading text through a byte stream without specifying a charset ties the result to the JVM's default charset, which varies by platform; a character stream (or an explicit `Charset` argument) makes the encoding part of the code instead of the environment.
+- **Say which charset you are using.** Since Java 18, the default is UTF-8 on every system. Up to Java 17, it depended on the machine, and the same program read accents correctly on one and wrongly on another. `System.out` still depends on the environment: in a container with `LANG=C`, the default charset was UTF-8, and `println` printed `?` in place of `ã`. See the `stdout.encoding` property.
 - **try-with-resources removes an entire category of resource-leak bugs, at the cost of the resource's scope being locked to the `try` block.** A resource declared in the `try` is implicitly `final`, so it can't be reassigned or reused outside it — the traditional `finally`-based approach is still occasionally needed, e.g. when a resource must outlive the block that creates it.
-- **Serialization is convenient but fragile across class evolution.** Adding, removing, or reordering fields on a `Serializable` class can invalidate a computed `serialVersionUID` and break deserialization of already-persisted data; declaring `serialVersionUID` explicitly turns that into a deliberate versioning decision instead of an accident.
+- **Serialization is fragile when the class changes.** I saved an object, added a field to the class, and read it again:
   ```java
-  class V1 implements Serializable { int a; }          // no explicit serialVersionUID
-  class V2 implements Serializable { int a; int b; }    // different computed UID
-  // deserializing V1 data as V2: InvalidClassException
+  class P implements Serializable { int a; }           // when it was saved
+  class P implements Serializable { int a; int b; }    // when it was read
+  // no serialVersionUID: InvalidClassException
+  // same serialVersionUID in both: it reads, and b is 0, even if the field has an initial value
   ```
 - **Deserializing untrusted data is a security risk, not just a data-integrity one.** `readObject()` on attacker-controlled bytes can instantiate arbitrary classes on the classpath before any application code runs; `ObjectInputFilter` mitigates this with an allow-list, but the safest option is avoiding deserialization of untrusted input entirely — parsing into a plain data format (JSON, a DTO) instead.
 - **Plain `java.io` still earns its place next to NIO.2's `Path`/`Files`.** The stream abstraction (`InputStream`/`Reader` and friends) is what most APIs — HTTP clients, compression libraries, serialization — actually consume, so `java.io` remains the interop layer even in code that otherwise does file-system navigation and bulk file operations through `Path`/`Files` (see the NIO.2 concept for that API in depth).

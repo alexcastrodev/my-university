@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 title: "NIO.2: A API Path e Files"
 summary: Como o java.nio.file substitui o java.io.File por exceções informativas e específicas em vez de retornos booleanos, adiciona o DirectoryStream para iteração de diretório fechável/filtrável, suporte de primeira classe a links simbólicos e o WatchService para reagir a mudanças no sistema de arquivos em vez de fazer polling.
 ---
@@ -23,14 +23,16 @@ NIO.2 (`java.nio.file`, adicionado no JDK 7) é o substituto moderno do `java.io
 `java.io.File` reporta a maioria das falhas como um booleano ou simplesmente não faz nada — nunca diz *por quê*:
 
 ```java
-File target = new File("/no/such/dir/report.txt");
-boolean ok = target.createNewFile(); // false — o diretório pai não existe, nenhuma mensagem
+File dir = new File("/no/such/dir/reports");
+boolean ok = dir.mkdir();            // false: o diretório pai não existe, nenhuma mensagem
 ```
 
 ```java
 File missing = new File("ghost.txt");
 boolean deleted = missing.delete();  // false — o arquivo nunca existiu, ainda sem mensagem
 ```
+
+O `list()` é pior: retorna `null` para um diretório que não existe, e o erro aparece depois, como `NullPointerException`. A exceção é o `createNewFile()`, que lança `IOException` se o diretório pai não existe, e só retorna `false` quando o arquivo já está lá.
 
 `Files` realiza as mesmas operações, mas lança uma exceção específica e informativa:
 
