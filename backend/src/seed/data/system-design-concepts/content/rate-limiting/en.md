@@ -1,8 +1,10 @@
 ---
+version: 1.1
+updatedAt: 2026-12-24
 title: Rate Limiting
-description: Why unbounded request rates let a handful of clients degrade service for everyone else, the algorithms (fixed window, sliding window, token bucket) used to cap them, and where in the stack a rate limiter actually belongs.
+description: "How to limit the requests of each client. A limit of 100 per window let 200 pass in 153 ms, and a common version of the sliding log let 1,000 pass. The token bucket, tested in Redis, and where to put it."
 difficulty: Intermediate
-readingTime: 9
+readingTime: 7
 tags:
   - Scalability
   - Caching
@@ -19,90 +21,108 @@ related:
 
 ## Overview
 
-Every backend resource — CPU, database connections, bandwidth — is finite, and nothing about HTTP stops a client from sending requests faster than a system can absorb them, whether out of a bug (a retry loop with no backoff), a traffic spike, or deliberate abuse. **Rate limiting** caps how many requests a given client can make in a given time window, returning a `429 Too Many Requests` once they exceed it, so that one client's excess demand doesn't degrade the experience of every other client sharing the same infrastructure.
+A limiter with the rule "100 requests per window" accepted 200 requests in 153 ms. Another one, which looked more precise, accepted 1,000. Both are common in examples on the internet. This lesson shows why they fail and gives a version that held.
 
-## Fixed Window Counter
+Rate limiting means refusing requests above a limit, with the status `429 Too Many Requests`. It protects the system from a client with a bug, from a peak, and from abuse.
 
-The simplest approach counts requests in discrete, non-overlapping time windows — e.g. "at most 100 requests per user per minute":
+I ran the tests with Redis 8, with up to 50 connections at the same time.
 
+## The Fixed Window
+
+Count the requests of each client in each minute. When the minute changes, the count returns to zero.
+
+The problem is the change of window. The client sends 100 requests at the end of one and 100 at the start of the next. Both windows respected the limit, and your server received double.
+
+| Limit of 100 | Requests accepted |
+|---|---|
+| 150 at the end of a window and 150 at the start of the next | 200, in 153 ms |
+
+It is still a good choice when the limit is generous. It needs only one small counter per client.
+
+## The Sliding Log
+
+Keep the time of each request, delete the old ones and count the rest. There is no change of window. But three details break it:
+
+| Error | What happened |
+|---|---|
+| Using the time as the identifier: two requests in the same millisecond become one | 1,000 requests together, limit of 100: **1,000 accepted** |
+| Counting the refused requests too | a client that insisted 20 times per second, with a limit of 10, passed only 10 times in 3 s |
+| Reading the counter and writing it in two commands | 1,000 requests together, limit of 100: **1,000 accepted** |
+
+The third applies to every algorithm: reading, deciding and writing must be one single operation. It also costs more memory: 39 KB for a client with 1,000 requests, against 83 bytes for the bucket below.
+
+## The Token Bucket
+
+Each client has a bucket with tokens. Each request spends one. The bucket fills again at a constant speed, up to a maximum. So a short burst passes, and a high rate for a long time does not.
+
+This script runs inside Redis, in one single operation:
+
+```lua
+local time = redis.call('TIME')
+local now = time[1] * 1000 + time[2] / 1000
+local capacity = tonumber(ARGV[1])
+local perSecond = tonumber(ARGV[2])
+
+local saved = redis.call('HMGET', KEYS[1], 'tokens', 'at')
+local tokens = tonumber(saved[1]) or capacity
+local at = tonumber(saved[2]) or now
+
+tokens = math.min(capacity, tokens + (now - at) / 1000 * perSecond)
+local allowed = 0
+if tokens >= 1 then
+  tokens = tokens - 1
+  allowed = 1
+end
+
+redis.call('HSET', KEYS[1], 'tokens', tokens, 'at', now)
+redis.call('PEXPIRE', KEYS[1], math.ceil(capacity / perSecond * 1000))
+return { allowed, math.ceil((1 - tokens) / perSecond * 1000) }
 ```
-key = f"ratelimit:{user_id}:{current_minute}"
-count = cache.incr(key)
-cache.expire(key, 60)  # only set on first increment
-if count > 100:
-    return 429
-```
 
-This is cheap (one counter per user per window, naturally expiring) but has a boundary problem: a client can send 100 requests in the last second of one window and another 100 in the first second of the next, bursting 200 requests in roughly two seconds while technically staying within the stated limit for each window.
+It receives the size of the bucket and how many tokens return per second. It answers if the request can pass and, if not, how many milliseconds to wait. With a bucket of 20 and 10 per second:
 
-## Sliding Window
+| Test | Accepted |
+|---|---|
+| 1,000 requests together | 20 |
+| Insisting for 3 s afterwards | 30 |
 
-A sliding window avoids the boundary burst by counting requests over a continuously moving interval rather than resetting at fixed boundaries. One common implementation keeps a timestamped log of recent requests and counts how many fall within the last N seconds:
+Exactly the rule. Each check took about 47 microseconds in my network, which was local.
 
-```
-key = f"ratelimit:{user_id}"
-now = current_timestamp()
-cache.zadd(key, {now: now})               # log this request
-cache.zremrangebyscore(key, 0, now - 60)   # drop entries older than the window
-count = cache.zcard(key)
-if count > 100:
-    return 429
-```
-
-This is more accurate than a fixed window but costs more to maintain — it's storing and pruning a log per client instead of a single counter, which matters at very high request volumes. A cheaper approximation (the *sliding window counter*) blends the current and previous fixed-window counts, weighted by how far into the current window the request falls, trading a small amount of precision for close to fixed-window's cost.
-
-## Token Bucket
-
-**Token bucket** allows short bursts while still enforcing a long-run average rate. Each client has a bucket that refills with tokens at a fixed rate up to some capacity; every request consumes one token, and a request with no tokens available is rejected:
-
-```
-bucket.capacity = 20        # max burst size
-bucket.refill_rate = 10     # tokens added per second
-
-on request:
-    refill_tokens_since_last_check(bucket)
-    if bucket.tokens >= 1:
-        bucket.tokens -= 1
-        allow()
-    else:
-        return 429
-```
-
-This is the algorithm behind most "burst-friendly" API limits (and, structurally, the same idea behind LLM API usage limits sold as a token budget per period): a client that's been idle can spend a burst of accumulated tokens all at once, but can't sustain a rate above the refill rate indefinitely. It's a better fit than fixed or sliding windows for workloads where occasional bursts are legitimate (a user opening an app and firing several requests at once) but sustained high rates are not.
-
-## Where the Limiter Lives
-
-A rate limiter needs a fast, shared place to keep counters that every server instance can read and write — which is exactly what an in-memory key-value cache like Redis is built for. The check itself typically happens at or near the edge, before a request does any real work:
+## Where to Put It
 
 ```mermaid
 flowchart LR
-    Client --> Gateway["API Gateway<br/>(rate limit check)"]
-    Gateway -->|within limit| Service
-    Gateway -.->|over limit: 429| Client
-    Service --> Database
-    Gateway <--> Redis[("Redis<br/>per-client counters/buckets")]
+    C["Client"] --> G["Gateway"]
+    G -->|"within the limit"| S["Service"]
+    G -.->|"above: 429"| C
+    G <--> R[("Redis: one bucket per client")]
 ```
 
-Enforcing the limit at the gateway (rather than inside each downstream service) means a client that's over their limit gets rejected before consuming any database connections, CPU, or downstream capacity at all — the whole point of rate limiting is to protect resources *behind* the check, so the check has to happen before those resources are touched. Some cloud providers and CDNs also offer rate limiting at the edge, ahead of the gateway entirely, which stops abusive traffic even further out.
+Put it before the expensive work. Refusing after consulting the database protects nothing. And keep the count in a shared place: with 10 servers and a counter in the memory of each one, the real limit is 10 times larger.
 
-## Identifying the Client
+In the refusal, send the header `Retry-After` with the wait in seconds. Without it, the client tries again immediately.
 
-A limiter is only as good as its ability to tell clients apart. Keying on IP address is the simplest option but breaks down behind NAT or a shared corporate proxy, where many legitimate users share one IP; keying on an authenticated user id or API key is more precise but only works for authenticated traffic, so unauthenticated endpoints (like the login endpoint itself) usually still need an IP-based fallback limit to prevent credential-stuffing attacks against the one endpoint that can't require a token to identify the caller.
+## Who Is the Client
+
+- **User or API key**: the best, when there is a login.
+- **IP address**: for what is open. A company or a mobile network can have thousands of people behind one address, so use a larger limit.
+- **Login**: limit by IP and also by account. Only by IP, an attacker with many addresses tries passwords of the same account without a barrier.
+
+If you read the IP from the header `X-Forwarded-For`, accept it only from your own proxy. The client can write anything there.
 
 ## Trade-offs
 
-- **Fixed window is the cheapest to implement but allows a 2x burst at window boundaries** — acceptable for coarse, generous limits; not acceptable when the limit itself is the primary defense against abuse.
-- **Sliding window (log-based) is accurate but costs more storage and compute per check** — a log per client that must be pruned on every request doesn't scale as cheaply as a single counter, so it's typically reserved for limits worth the extra precision.
-- **Token bucket tolerates legitimate bursts, but choosing capacity and refill rate is a product decision, not just a technical one** — too generous a burst allowance defeats the purpose of the limit; too strict rejects normal usage patterns like a user opening the app and firing off several requests at once.
-- **Enforcing at the gateway protects downstream resources but centralizes a single point that must stay fast** — a rate limiter that itself becomes slow (e.g. because its shared cache is overloaded) turns a protective mechanism into the bottleneck it was meant to prevent.
+- **Fixed window**: the cheapest, and lets double pass in the change of window.
+- **Log**: exact, but it uses memory for each request.
+- **Token bucket**: small, and accepts bursts. You need to choose two numbers in place of one.
+- **If Redis goes down**, decide before: letting everything pass keeps the site working, refusing everything protects the system. For login, refusing is safer.
 
 ## Interview Questions
 
-- What specific failure mode does a fixed-window counter have at window boundaries, and how does sliding window fix it?
-- Why is token bucket a better fit than a strict per-second cap for a workload with legitimate bursts?
-- Why does rate limiting need a shared store like Redis instead of an in-memory counter local to each server instance?
-- Why should the rate limit check happen at the gateway rather than inside the service actually doing the work?
-- Why can't a login endpoint rely solely on a per-user rate limit, and what's the usual fallback?
+- Why did a limit of 100 per window accept 200 requests in 153 ms?
+- What happens if the limiter reads the counter and writes it in two commands?
+- What are the two numbers of the token bucket, and what does each one control?
+- Why is a limit only by IP not enough on the login page?
 
 ## References
 

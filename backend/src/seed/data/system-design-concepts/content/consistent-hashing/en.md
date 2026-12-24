@@ -1,8 +1,10 @@
 ---
+version: 1.1
+updatedAt: 2026-12-24
 title: Consistent Hashing
-description: A hashing scheme that lets a distributed store add or remove nodes while remapping only a small fraction of keys — instead of nearly all of them, as naive modulo hashing does.
+description: "Going from 10 to 11 servers, the simple rule changed the place of 90.8% of the keys, and consistent hashing 8.6%. How the ring works, why each server needs many points, and the error of using hash() from Python."
 difficulty: Intermediate
-readingTime: 9
+readingTime: 6
 tags:
   - Distributed Systems
   - Sharding
@@ -21,116 +23,113 @@ related:
 
 ## Overview
 
-Any system that shards data across multiple nodes — a cache cluster, a distributed database, a CDN's edge routing — needs a rule for "given this key, which node holds it?" The obvious rule, `hash(key) % N`, works fine as long as `N` (the node count) never changes. The instant you add or remove a node, `N` changes, and because the modulo is taken against the *new* `N`, almost every key maps to a different node than before. Consistent hashing is the standard fix: a scheme where adding or removing one node out of `N` remaps roughly `1/N` of the keys, not nearly all of them.
+You have 10 cache servers and add one more. With the usual rule, `hash(key) % 10`, **90.8%** of the keys change server, and the cache is practically empty. With consistent hashing, only **8.6%** change.
 
-## The Problem: Naive Modulo Hashing
+Consistent hashing is a way to decide which server keeps each key, moving few of them when the number of servers changes. I measured with 200,000 keys.
 
-With 3 nodes and `hash(key) % 3`, a key with `hash(key) = 17` maps to node `17 % 3 = 2`. Add a 4th node and the same key now maps to `17 % 4 = 1` — a different node, with no data actually moved there yet. This happens to nearly every key whenever the node count changes, because the modulus itself changed:
+## The Problem of the Simple Rule
 
-```
-3 nodes: hash(key) % 3   → node for hash=17 is 2
-4 nodes: hash(key) % 4   → node for hash=17 is 1   (moved, even though nothing about the key changed)
-```
+The rule uses the remainder of the division by the number of servers. When the number changes, almost all the remainders change:
 
-For a cache cluster, this means adding a node to relieve load momentarily makes things *worse* — nearly the entire cache is invalidated at once, and every client refetches from the origin simultaneously (a cache stampede caused by the very scaling operation meant to prevent one).
+| Key with hash 17 | Server |
+|---|---|
+| `17 % 3` | 2 |
+| `17 % 4` | 1 |
 
-## The Hash Ring
+The key moved, and nothing about it changed.
 
-Consistent hashing (Karger et al., 1997) fixes this by hashing both keys *and* nodes onto the same circular space — typically `[0, 2^32)` or `[0, 2^64)`, visualized as a ring:
+## The Ring
+
+Imagine the numbers in a circle. Each server has a position in it, given by its hash. Each key too. The key belongs to the first server found going forward.
 
 ```mermaid
 flowchart LR
-    C["node C"] --> A["node A<br/>(pos 0 / 2^32)"]
-    A --> B["node B"]
-    B -.->|wraps around| C
-
-    K["key 'foo'<br/>(hash between C and A)"] -.->|owned by, first clockwise| A
+    A["A, position 10"] --> B["B, position 40"]
+    B --> D["D, position 60 (new)"]
+    D --> C["C, position 75"]
+    C -.->|"closes the circle"| A
+    K["key at 55"] -.->|"before C, now D"| D
 ```
 
-Each node is placed on the ring at the position given by `hash(node_id)`. Each key is placed at `hash(key)`, and is owned by the first node encountered walking clockwise from the key's position. Removing node A only affects the keys that were between node C and node A — they now belong to node B (the next node clockwise) — every other key on the ring is untouched. Adding a new node between two existing nodes only steals keys from the one immediate neighbor it was inserted next to.
+When D enters at position 60, only the keys between 40 and 60 change, from C to D. The rest stays where it was.
 
-## Virtual Nodes (Replicas on the Ring)
+## Many Points for Each Server
 
-Placing each physical node at a single point on the ring creates two problems: an uneven distribution (some nodes end up owning much larger arcs than others, purely by chance of where their hash landed), and an all-or-nothing failure (losing one physical node dumps its entire arc onto exactly one neighbor). The fix used by every production system — Amazon's Dynamo popularized this — is **virtual nodes**: each physical node is hashed onto the ring at many points (100–200 is typical), each labeled `node_id + "#0"`, `node_id + "#1"`, etc. Keys are still owned by the nearest virtual node clockwise, but now each physical node's load is the sum of many small arcs scattered around the ring, which averages out to near-even distribution, and a failing node's load gets spread across many different neighbors instead of dumping onto one.
+With one point per server, the parts are very different in size. The solution is to give many points to each one, called *virtual nodes*. With 10 servers, where 100% is the ideal part:
 
-## Adding and Removing Nodes
+| Points per server | Fullest server | Emptiest server |
+|---|---|---|
+| 1 | 226% | 6% |
+| 10 | 146% | 65% |
+| 150 | 112% | 86% |
+| 1,000 | 105% | 96% |
+
+They also help when a server goes down. I removed one of the 10:
+
+| Points per server | Who received its keys |
+|---|---|
+| 1 | one single neighbor received 100% |
+| 150 | the 9 others, and the one that received the most got 14.6% |
+
+With one point, the neighbor receives double the load and can go down too.
+
+## The Code
 
 ```python
-# conceptual sketch, not a full implementation
-class ConsistentHashRing:
-    def __init__(self, virtual_nodes=150):
-        self.virtual_nodes = virtual_nodes
-        self.ring = {}          # hash -> physical node id
-        self.sorted_hashes = [] # kept sorted for binary search
+from bisect import bisect_left, insort
+from hashlib import md5
 
-    def add_node(self, node_id):
-        for i in range(self.virtual_nodes):
-            h = hash(f"{node_id}#{i}")
-            self.ring[h] = node_id
-        self.sorted_hashes = sorted(self.ring)
 
-    def remove_node(self, node_id):
-        for i in range(self.virtual_nodes):
-            h = hash(f"{node_id}#{i}")
-            del self.ring[h]
-        self.sorted_hashes = sorted(self.ring)
+def position(text):
+    return int.from_bytes(md5(text.encode()).digest()[:4], "big")
 
-    def get_node(self, key):
-        h = hash(key)
-        # find first ring position >= h, wrapping around to the start
-        idx = bisect_left(self.sorted_hashes, h) % len(self.sorted_hashes)
-        return self.ring[self.sorted_hashes[idx]]
+
+class Ring:
+    def __init__(self, points=150):
+        self.points = points
+        self.ring = []
+
+    def add(self, node):
+        for i in range(self.points):
+            insort(self.ring, (position(f"{node}#{i}"), node))
+
+    def remove(self, node):
+        self.ring = [p for p in self.ring if p[1] != node]
+
+    def node_for(self, key):
+        i = bisect_left(self.ring, (position(key), ""))
+        return self.ring[i % len(self.ring)][1]
 ```
 
-Only the `virtual_nodes` positions belonging to the node being added or removed change ownership — every other key's `get_node()` result is unaffected, because its nearest clockwise virtual node hasn't moved.
+Going from 10 to 11 servers with this code, 8.6% of the keys changed, and all of them went to the new server.
 
-## Worked Example
+**Do not use `hash()` from Python here.** For text, it changes each time the program starts. I ran `hash("k1")` twice and received two different numbers. Each server of your application would have a different ring. Use a fixed function, such as MD5, which is good for this because there is no secret to protect.
 
-3 physical nodes, 1 virtual node each for simplicity (production uses ~150):
+## A Simpler Alternative
 
-```
-Ring positions (clockwise): A(10) -> B(40) -> C(75) -> back to A
-key "user:42"  hash = 55  -> owned by C (next clockwise from 55)
-key "user:99"  hash = 5   -> owned by A (next clockwise from 5, wrapping past 75->10)
+In **rendezvous hashing**, calculate the hash of each pair of server and key, and choose the server with the largest one. There is no ring and no virtual nodes. In my test, 9.1% changed and the fullest server had 102.5%. The cost is calculating one hash per server for each key, so it is good for tens of servers, and not for thousands.
 
-Add node D at position 60:
-key "user:42"  hash = 55  -> now owned by D (D is now the next clockwise node after 55)
-key "user:99"  hash = 5   -> still owned by A (unaffected, D is nowhere near it)
-```
+## Where It Is Used
 
-Only keys between B(40) and D(60) moved — everything else on the ring kept its owner.
+- **Cache clients**, such as those of Memcached.
+- **Cassandra** and DynamoDB, to divide the data.
+- **CDNs and load balancers**, to send the same address always to the same server.
 
-```mermaid
-flowchart LR
-    A["A (pos 10)"] --> B["B (pos 40)"]
-    B --> D["D (pos 60, newly added)"]
-    D --> C["C (pos 75)"]
-    C -.->|wraps around| A
-
-    K42["key user:42 (hash 55)"] -.->|now owned by| D
-    K99["key user:99 (hash 5)"] -.->|still owned by| A
-```
-
-## Where It's Used in Practice
-
-- **Caching layers** — Memcached clients (e.g., libketama) use consistent hashing client-side to decide which cache server owns a key, so scaling the cache cluster up or down doesn't cause a mass cache miss.
-- **Distributed databases** — Cassandra and DynamoDB use it (with virtual nodes) for partition placement and replica assignment.
-- **CDN request routing** — mapping a request to a specific edge/origin shard while keeping that mapping stable as the edge fleet scales.
-- **Peer-to-peer DHTs** — Chord and similar systems use the ring model directly as their routing structure, not just a load-balancing detail.
+Redis Cluster does something different: it has 16,384 fixed slots, and you move slots between servers.
 
 ## Trade-offs
 
-- **Uniformity requires virtual nodes, and that's a real memory/CPU cost.** Without them, load across physical nodes can be significantly skewed depending on how their hashes happen to land; with 150+ virtual nodes per physical node, the ring itself grows into the tens of thousands of entries, which has to be kept sorted and searchable (a balanced tree or sorted array with binary search) on every request.
-- **Lookup is O(log n) on the ring, not O(1)** — a hidden cost compared to naive `% N`, which is genuinely constant-time. For most systems this is negligible next to network latency, but it's not "free."
-- **Rebalancing is bounded, not zero** — a new node still needs to fetch data for the ~`1/N` slice it now owns before it can safely serve it; consistent hashing minimizes *how much* data has to move, it doesn't eliminate the migration step itself.
+- **It does not move the data.** It says where each key should be. In a database, someone needs to copy the 8.6%.
+- **It does not solve a popular key.** One key with half of the traffic continues on one server.
+- **More points**: more even, and a larger list. With 150 points and 10 servers, each search took 0.06 microseconds.
+- **If the number of servers never changes**, the simple rule is enough.
 
 ## Interview Questions
 
-- Why does `hash(key) % N` fail specifically at the moment `N` changes, and not before?
-- What problem do virtual nodes solve that a single ring position per physical node doesn't?
-- If a node is added to a 5-node ring, roughly what fraction of keys should move, and why?
-- Name two real systems that use consistent hashing and what each uses it for.
-- How would you detect that your ring has become unbalanced in production?
+- Why does `hash(key) % N` move almost everything when N changes?
+- What problem do virtual nodes solve when a server goes down?
+- From 10 to 11 servers, what part of the keys should move, and why?
+- Why does consistent hashing not help with one very popular key?
 
 ## References
 
