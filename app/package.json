@@ -42,7 +42,7 @@
     "highlight.js": "^11.13.0",
     "katex": "0.18.10",
     "marked": "^18.4.2",
-    "mermaid": "^11.17.2",
+    "mermaid": "^13.0.0",
     "pdfjs-dist": "6.5.438",
     "rxjs": "~7.8.0",
     "tslib": "^2.9.1"
