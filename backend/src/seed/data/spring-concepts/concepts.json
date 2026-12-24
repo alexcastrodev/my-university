@@ -5472,7 +5472,7 @@
       },
       {
         "label": "Spring Batch API — ChunkOrientedStepBuilder",
-        "url": "https://docs.spring.io/spring-batch/docs/6.0.0-M2/api/org/springframework/batch/core/step/builder/ChunkOrientedStepBuilder.html",
+        "url": "https://docs.spring.io/spring-batch/reference/api/org/springframework/batch/core/step/builder/ChunkOrientedStepBuilder.html",
         "type": "doc"
       },
       {
@@ -7017,7 +7017,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "Batch jobs run headless with no UI to reveal a silent failure, so testing matters more than usual; this covers the white-box unit layer with zero Spring context — plain JUnit fixtures for a POJO Validator or ItemProcessor, Mockito mock/when/thenReturn/verify/times/never/verifyNoMoreInteractions to replace a FieldSet, JdbcTemplate, or reject-file writer and drive branches without a database or file system, spies plus RETURNS_DEEP_STUBS for a JobParametersValidator, and MetaDataInstanceFactory from spring-batch-test to build StepExecution/JobExecution/ExecutionContext fixtures (plus a hand-built StepContribution and ChunkContext) so a JobExecutionDecider, StepExecutionListener, or Tasklet is testable without launching a job; the 2012 book's JUnit 4 style (@RunWith(MockitoJUnitRunner), @Before/@After, @Test(expected=...)) maps to Jupiter (@ExtendWith(MockitoExtension.class), @BeforeEach/@AfterEach, assertThrows) since Spring Batch 6.0 dropped JUnit 4 entirely, Mockito's core API is unchanged in 5.x apart from Java 11+, the inline mock maker, verifyZeroInteractions removal, and strict stubs, and the 6.0 reorg moved the domain objects (core.job / core.step / core.job.parameters / infrastructure.item) while ItemWriter.write now takes Chunk instead of List and JobParametersInvalidException became InvalidJobParametersException.",
+    "summary": "How to test the processor, the reader and the tasklet of a job in milliseconds, without Spring or a database, and why a test with mocks approves a wrong SQL.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -7096,7 +7096,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How the Spring-context-backed testing tiers work — the Spring TestContext Framework (@SpringJUnitConfig, context caching, @DirtiesContext) plus an embedded H2 datasource for integration tests that catch wiring bugs unit tests can't, StepScopeTestExecutionListener and its getStepExecution factory method (or StepScopeTestUtils.doInStepScope) to exercise @StepScope beans and late-bound SpEL outside a running step with MetaDataInstanceFactory-built domain objects, and functional tests that launch one real step or a whole job and assert on JobExecution/BatchStatus/StepExecution counts/table rows — plus the migration from the book's @RunWith(SpringJUnit4ClassRunner.class) to the all-in-one @SpringBatchTest, from the now-deprecated JobLauncherTestUtils.launchJob/launchStep to JobOperatorTestUtils.startJob/startStep, and away from the removed AssertFile helper.",
+    "summary": "How to test a complete Spring Batch job with a real PostgreSQL, including the restart after an error, and the five problems that appear in the first test.",
     "publishedAt": "2026-08-06",
     "references": [
       {
