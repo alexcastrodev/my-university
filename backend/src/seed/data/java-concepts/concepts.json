@@ -1904,7 +1904,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "The first Java program is now one method: the final Java 25 rules for files with no class, which main the launcher picks, why println alone does not compile, and how to resolve the ambiguous names that import module creates.",
+    "summary": "A public class that nobody outside can use: this is what a module does. What module-info.java says, the errors that it causes, and why most applications work well without having one.",
     "publishedAt": "2026-12-23",
     "references": [
       {
@@ -4804,7 +4804,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "GraalVM bundles a JIT (the Graal compiler) plus native-image, an ahead-of-time compiler that turns a Java app into a self-contained native executable — trading a closed-world assumption over reflection, proxies, and resources for near-instant startup and a much smaller footprint.",
+    "summary": "A Java of 253 MB became one of 41 MB. But the smaller one started to show R$ 1,234.50 instead of R$ 1.234,50, without any error. How to use jdeps and jlink, and what is lost along the way.",
     "publishedAt": "2026-08-19",
     "references": [
       {
@@ -5135,7 +5135,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "How the JVM loads, links, and initializes classes through a parent-first delegation hierarchy, and what happens when you write a custom class loader or load the same class twice.",
+    "summary": "The message was Cannot cast Plugin to Plugin. How Java finds and loads a class, why the same class can exist twice, and how to tell ClassNotFoundException from NoClassDefFoundError.",
     "publishedAt": "2026-08-21",
     "references": [
       {
