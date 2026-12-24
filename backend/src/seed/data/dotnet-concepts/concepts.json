@@ -7860,7 +7860,7 @@
     "category": "Data Access",
     "title": "Query Translation and Performance in EF Core",
     "topic": "EF Core",
-    "summary": "Where LINQ to SQL translation stops, compiled queries, ExecuteUpdate and ExecuteDelete, FromSql vs FromSqlRaw, and keyset pagination.",
+    "summary": "The same search took 17 ms or 320 ms, and the difference was one word in the wrong place. How your C# becomes SQL, and what makes a query slow.",
     "publishedAt": "2026-10-04",
     "requires": [
       "loading-related-data-and-n-plus-one"
@@ -7936,7 +7936,7 @@
     "category": "Data Access",
     "title": "Transactions and Optimistic Concurrency in EF Core",
     "topic": "EF Core",
-    "summary": "The implicit transaction in SaveChanges, concurrency tokens (rowversion and xmin), DbUpdateConcurrencyException, and a retry strategy combined with a manual transaction.",
+    "summary": "I sold 50 pens at the same time, and the stock only went down by 4. When two people change the same thing, one change disappears. How to notice it, and how to avoid it.",
     "publishedAt": "2026-10-04",
     "requires": [
       "dbcontext-lifetime-and-change-tracking"
@@ -7993,7 +7993,7 @@
     "category": "Data Access",
     "title": "Explicit Transactions, Savepoints and TransactionScope",
     "topic": "EF Core",
-    "summary": "Explicit transaction control in EF Core 10 measured on SQLite and PostgreSQL: BeginTransaction across several SaveChanges, AutoTransactionBehavior in the log, the savepoint EF creates by itself, sharing a transaction with ADO.NET, the retrying execution strategy, isolation levels with two connections and a 40001 retry, SQLite isolation, TransactionScope and async flow, prepared transactions with two connections, and lock waits.",
+    "summary": "The program fell in the middle of a transfer, and 30 of the money disappeared. How to join several steps in one transaction, and the surprises of doing it.",
     "publishedAt": "2026-10-28",
     "requires": [
       "transactions-and-optimistic-concurrency"
@@ -9037,7 +9037,7 @@
     "category": "Data Access",
     "title": "Global and Named Query Filters (EF Core 10)",
     "topic": "EF Core Querying",
-    "summary": "HasQueryFilter for soft delete and multi-tenancy, EF Core 10 named filters with selective IgnoreQueryFilters, and the required-navigation trap.",
+    "summary": "I turned off the filter of deleted items, and the data of another customer appeared together. How to write a rule once and have it in every query, and where it does not reach.",
     "publishedAt": "2026-10-15",
     "requires": [
       "ef-core-logging-query-tags-and-diagnostics"
@@ -9100,7 +9100,7 @@
     "category": "Data Access",
     "title": "Raw SQL, Unmapped Types and Views",
     "topic": "EF Core Querying",
-    "summary": "SqlQuery<T> for types outside the model, ExecuteSql, and keyless entities for views and defining queries on EF Core 10, with the real SQL on SQLite: the Value alias, filters that SqlQuery skips, silent extra columns, and the ToSqlQuery mapping that still creates a table.",
+    "summary": "I typed a strange text in the search, and the query returned all 300,000 orders. How to write SQL by hand in EF Core without opening a door to attacks.",
     "publishedAt": "2026-10-16",
     "requires": [
       "global-and-named-query-filters"
