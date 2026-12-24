@@ -1,74 +1,70 @@
 ---
-version: 1.0
-updatedAt: 2026-08-22
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Hibernate ORM needs to know which SQL dialect and which specific database version it is talking to before it can generate optimal, feature-aware SQL. Quarkus removes almost all of this ceremony: for supported databases it auto-detects the dialect straight from your datasource configuration, and it lets you pin the exact database version so Hibernate can use newer syntax and functions instead of falling back to the lowest common denominator. This concept covers how that auto-detection works, when and how to override it, and how Quarkus protects you from a mismatch between the version you declared and the version you actually connect to.
+Each database speaks SQL in its own way. The **dialect** is the part of Hibernate that knows these differences. In Quarkus you do not choose it, you only say what the database is:
+
+```properties
+quarkus.datasource.db-kind=postgresql
+quarkus.datasource.db-version=18
+```
+
+The second line is optional, and useful: without it, Hibernate writes SQL for the **oldest** version that it supports, to be safe.
+
+This lesson shows what happens when the version is wrong, and how to solve it.
 
 ## Use Cases
 
-- Running against a mainstream, well-supported database (PostgreSQL, MySQL, etc.) and wanting zero-config dialect selection.
-- Pinning `db-version` so Hibernate emits SQL that takes advantage of a specific database release's features (e.g. newer window functions, upsert syntax) instead of the conservative default.
-- Connecting to a database Hibernate doesn't ship a built-in dialect for, or one that needs a custom/third-party dialect class.
-- Guarding a production deployment against silently running with the wrong assumed database version after an infra change.
+- Configuring the database of a new project.
+- Understanding the error of version when starting.
+- Using a database that Quarkus does not know.
 
 ## Deep Dive
 
-### Auto-detection from the datasource
+I ran this with Quarkus 4.0 and PostgreSQL 18.7.
 
-For supported databases, Quarkus infers the dialect purely from `quarkus.datasource.db-kind` — there is nothing dialect-specific to configure:
+### If the database is older than you said
 
-```properties
-quarkus.datasource.db-kind = postgresql
+I declared version 99. The application did not start:
+
+```text
+Persistence unit '<default>' was configured to run with a database version
+of at least '99.0.0', but the actual version is '18.7.0'.
 ```
 
-By default, the dialect Hibernate picks targets the *minimum* supported version of that database kind, which is the safest but not necessarily the most efficient choice.
+It is better to fail here than in the middle of an order, with an SQL that the database does not understand. The number is a **minimum**: declaring 17 and using 18 works.
 
-### Targeting a specific database version
+So use the smallest version among all your environments. If production is still on 16, declare 16.
 
-To get more efficient, version-aware SQL generation, tell Quarkus which version you actually run:
+### It is decided in the build
 
-```properties
-quarkus.datasource.db-kind = postgresql
-quarkus.datasource.db-version = 18.1
-```
+`db-version` is fixed when you compile. Changing it in an environment variable in production has no effect: Quarkus warns `Build time property cannot be changed at runtime`, and you need to compile again.
 
-As a rule, set this as high as possible, but it must stay lower than or equal to the version of every database instance the application will actually connect to — the version you declare is a *floor* Hibernate is allowed to assume, not just documentation.
-
-### Explicit dialect override
-
-When you're on a database Quarkus doesn't auto-detect, or you need a custom dialect, set it directly:
-
-```properties
-quarkus.hibernate-orm.dialect=Cockroach
-```
-
-For built-in dialects, the value is the name from Hibernate's official dialect list *without* the `Dialect` suffix — `Cockroach` maps to `CockroachDialect`. For a third-party or custom dialect, use the fully-qualified class name instead:
-
-```properties
-quarkus.hibernate-orm.dialect=com.acme.hibernate.AcmeDbDialect
-```
-
-### Startup version checking
-
-Quarkus doesn't just trust the version you configured — by default it validates the *actual* connected database's version against it at startup, and fails fast if the real database is older than what you declared. This catches the class of bug where SQL generated for a newer version silently breaks at runtime on an older instance:
+### Turning off the check
 
 ```properties
 quarkus.hibernate-orm.database.version-check.enabled=false
 ```
 
-Turning this off removes the safety net; only do it if you have another way of guaranteeing the version contract holds.
+With it off, the application with version 99 started. It is useful for databases that imitate PostgreSQL and answer with another version number. In the other cases, leave it on.
+
+### A database that Quarkus does not know
+
+```properties
+quarkus.datasource.db-kind=other
+quarkus.datasource.jdbc.driver=com.example.Driver
+quarkus.hibernate-orm.dialect=com.example.MyDialect
+```
+
+For a dialect that comes with Hibernate, only the short name is enough, such as `Cockroach`. I did not test this configuration: look at the documentation of your database.
 
 ## Trade-offs
 
-- **Declaring a higher `db-version` unlocks better SQL but raises the floor** — if you later have to support an older database instance than the version you configured, Hibernate may emit SQL that instance can't run.
-  ```properties
-  quarkus.datasource.db-version = 18.1
-  ```
-- **Disabling version-check trades safety for flexibility** — useful for edge cases like connecting to slightly divergent forks/managed variants of a database, but it removes an automatic guard against version drift.
-- **Auto-detection is convenient but opaque** — relying on it means the effective dialect isn't visible anywhere in your config; an explicit `dialect` setting is more verbose but self-documenting and necessary for anything outside the supported list.
-- **Third-party dialects are an escape hatch, not a first-class path** — they work, but you're now responsible for keeping that dialect class compatible across Hibernate ORM upgrades that Quarkus itself ships.
+- **Declare the version**: it is one line, and it warns you when an environment is behind.
+- **When updating the database, update the number later**: first all the environments, then `db-version`.
+- **Do not write the dialect if you do not need it**: with `db-kind` it is already chosen, and an old line copied from the internet may choose the wrong one.
 
 ## Documentation Links
 

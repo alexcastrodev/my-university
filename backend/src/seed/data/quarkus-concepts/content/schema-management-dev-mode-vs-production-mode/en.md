@@ -1,90 +1,80 @@
 ---
-version: 1.0
-updatedAt: 2026-08-22
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Hibernate ORM can manage your database schema for you — creating it, dropping it, updating it incrementally, or just validating it against your entities — and Quarkus exposes this through a single `quarkus.hibernate-orm.schema-management.strategy` property. The strategy that makes sense while iterating locally (recreate everything on every change) is exactly the strategy that will destroy data in production, so Quarkus's config-profile system (`%dev`, `%prod`) is the mechanism for keeping these two worlds cleanly separated in one codebase.
+Hibernate knows how to create the tables from your classes. In development this is great. In production it is dangerous. This configuration separates the two:
+
+```properties
+%dev.quarkus.hibernate-orm.schema-management.strategy=drop-and-create
+%prod.quarkus.hibernate-orm.schema-management.strategy=validate
+```
+
+This lesson shows what each option does, with the result of each one.
 
 ## Use Cases
 
-- Local development where entity changes should be reflected in the schema immediately, without manual migration scripts.
-- Seeding a known, repeatable dataset for manual testing or demos via `import.sql`.
-- Production deployments where schema changes must go through a controlled, auditable migration tool rather than Hibernate auto-generation.
-- Verifying, at startup, that a target database's schema actually matches what the entity model expects (`validate`) before allowing the application to serve traffic.
+- Starting a project without writing `CREATE TABLE`.
+- Discovering, when starting, that the database does not match the code.
+- Not deleting the production database.
 
 ## Deep Dive
 
-### The schema management strategies
+I ran everything with Quarkus 4.0 and PostgreSQL 18.
 
-All schema strategies are controlled through one property:
+### The options
 
-```properties
-quarkus.hibernate-orm.schema-management.strategy=[strategy]
+| Option | What it does | Use in |
+|---|---|---|
+| `none` | Nothing | Production |
+| `validate` | Compares, and does not start if something is missing | **Production** |
+| `update` | Adds what is missing | Almost never |
+| `drop-and-create` | **Deletes everything** and creates again | Development and tests |
+
+If you say nothing in production, it is `none`. My application started without any warning, and only gave an error in the first query: `relation "product" does not exist`.
+
+### `validate`: finds out early
+
+With a column missing, the application did not even start:
+
+```text
+Schema validation: missing column [name] in table [Product]
 ```
 
-Available values:
+That is why I prefer `validate` to `none` in production: the error appears in the deploy, and not in the hands of the customer.
 
-- `none` — no automatic schema management at all.
-- `create` — create the schema on startup (fails if it already exists / doesn't handle drops).
-- `drop-and-create` — drop the schema, then create it fresh, on every startup.
-- `drop` — just drop the schema on startup.
-- `update` — incrementally alter the existing schema to match the entity model.
-- `validate` — compare the existing schema against the entity model and fail startup if they don't match, without changing anything.
+### Why not `update`
 
-### Dev mode: recreate schema and reload fixture data on every change
+It seems perfect: it adds the columns that are missing. I had a table with the column `title`, and in the class the field was called `name`:
 
-In development, Hibernate ORM benefits from datasource Dev Services, so there's often nothing to configure for the connection itself — Quarkus spins up a matching database container automatically. The idiomatic dev setup pairs `drop-and-create` with a SQL fixture file:
-
-```properties
-%dev.quarkus.hibernate-orm.schema-management.strategy = drop-and-create
-%dev.quarkus.hibernate-orm.sql-load-script = import-dev.sql
+```text
+before:  id, title
+after:   id, title, name
 ```
 
-This is what makes Quarkus's live reload feel "magic" for persistence code: any change to an entity, or to `import.sql`, is picked up and the schema is recreated and repopulated without restarting the application.
+It does not know that you **renamed** it. It created another one, empty, and the data stayed in the old one. It also never deletes a column.
 
-### Loading SQL fixtures with `sql-load-script`
+### Test data: `import.sql`
 
-To load SQL statements when Hibernate ORM starts, add an `import.sql` file to the root of the `resources` directory — Quarkus picks it up automatically. To point at a different file, or disable loading entirely:
+Put a file called `import.sql` in `src/main/resources`, and Quarkus runs it after creating the tables:
 
-```properties
-quarkus.hibernate-orm.sql-load-script=custom-import.sql
-quarkus.hibernate-orm.sql-load-script=no-file
+```sql
+insert into Product(id, name) values (1, 'pen');
 ```
 
-### Production mode: hands off, let a migration tool own the schema
+In the test, the product was there. In production, the file was **not** run, even with the tables being created: outside development and tests, it is off by default.
 
-In production, the recommendation is the opposite of dev mode — don't let Hibernate touch the schema at all, and don't load a dev-only fixture file:
+### And how do the tables get to production?
 
-```properties
-%prod.quarkus.hibernate-orm.schema-management.strategy = none
-%prod.quarkus.hibernate-orm.sql-load-script = no-file
-```
-
-The guide is explicit about this: do not set `schema-management.strategy` to `drop-and-create` or `update` in a production environment — schema evolution there should go through a real migration tool (see Flyway integration).
-
-### Layering additional profiles for finer control
-
-Because this is ordinary Quarkus profile-based config, you can define more granular profiles beyond just `%dev`/`%prod` — for example, a profile that runs against a *copy* of production data while still auto-updating the schema:
-
-```properties
-%dev.quarkus.hibernate-orm.schema-management.strategy = drop-and-create
-%dev-with-data.quarkus.hibernate-orm.schema-management.strategy = update
-%prod.quarkus.hibernate-orm.schema-management.strategy = none
-```
-
-Activated with `quarkus dev -Dquarkus.profile=dev-with-data`. This gives three distinct dev-time postures: `drop-and-create` + `import.sql` for a from-scratch fixture on every change; `update` when you need many entity changes but want to preserve a working copy of production-like data; and `none` (paired with a migration tool) when you want full control over schema evolution even locally.
+With a migration tool. See [Flyway in Quarkus](flyway-integration-with-hibernate-orm).
 
 ## Trade-offs
 
-- **`drop-and-create` guarantees a clean, reproducible schema but destroys all data on every restart** — fine for dev/test, never acceptable once real data exists.
-  ```properties
-  %dev.quarkus.hibernate-orm.schema-management.strategy = drop-and-create
-  ```
-- **`update` preserves data but its inference logic is best-effort** — it can add columns/tables it detects are missing, but it's not a reliable tool for renames, type changes, or drops, and its behavior isn't something you want to depend on outside local development.
-- **`none` is the only production-safe choice, but it means Hibernate does nothing for you** — schema evolution must be handled entirely by an external tool (e.g. Flyway), which is more setup upfront in exchange for auditable, versioned migrations.
-- **Profile-based overrides are easy to get backwards** — forgetting the `%prod.` prefix on a strategy override means the unprefixed (often dev-oriented) value silently applies everywhere, including production.
-- **`validate` catches drift but requires the schema to already be right** — it's a safety check, not a way to get from "no schema" to "correct schema"; it has to be paired with a real migration step.
+- **Always write the `%dev.` or `%prod.`**: `drop-and-create` without a prefix is valid in production too, and deletes everything at each start.
+- **`drop-and-create` loses what you typed**: in development, put what you always need in `import.sql`.
+- **`validate` checks tables and columns, not everything**: a missing index, for example, does not appear.
+- **The user of the database in production**: if possible, it should not have permission to delete tables. Then, not even a mistake deletes them.
 
 ## Documentation Links
 

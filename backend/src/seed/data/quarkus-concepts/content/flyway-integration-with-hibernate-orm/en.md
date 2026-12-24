@@ -1,79 +1,87 @@
 ---
-version: 1.0
-updatedAt: 2026-08-22
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Flyway is Quarkus's answer to a question Hibernate's own schema generation can't safely answer on its own: how do you get a versioned, repeatable migration history out of an entity model that keeps changing? Instead of hand-writing SQL migrations from scratch, Quarkus lets Hibernate ORM generate the schema SQL in dev mode and hands that SQL to Flyway as the seed for a proper migration file, then steps out of the way so Flyway owns schema evolution in every other environment.
+In production, Hibernate [should not change your tables](schema-management-dev-mode-vs-production-mode). Who does this is **Flyway**: you write the changes in numbered SQL files, and it runs the ones that are missing, in order.
+
+```properties
+quarkus.flyway.migrate-at-start=true
+quarkus.hibernate-orm.schema-management.strategy=validate
+```
+
+```sql
+-- src/main/resources/db/migration/V1__create_product.sql
+create table Product (id bigint primary key, name varchar(255));
+```
+
+When the application starts, Flyway updates the database, and then Hibernate checks whether everything matches the classes. If not, it does not start.
+
+This lesson shows this in operation, and the two errors that you will certainly see.
 
 ## Use Cases
 
-- Bootstrapping the first migration (`V1.0.0__...sql`) for a new project straight from your JPA entities instead of transcribing DDL by hand.
-- Generating incremental migration drafts after adding a column, table, or index to an entity, without diffing the database yourself.
-- Running Hibernate ORM with `database.generation=none` in production while Flyway applies versioned migrations on startup — the standard "Hibernate never touches production schema" setup.
-- Keeping schema management sane under multitenancy, where Hibernate's own DDL generation isn't supported and Flyway has to be the one to initialize tenant schemas/databases.
+- Taking a new column to production along with the code.
+- Having all the environments with the same database.
+- Starting to use Flyway in an old project.
 
 ## Deep Dive
 
-### Generating the initial migration from Hibernate's DDL
+I ran everything with Quarkus 4.0 and PostgreSQL 18. You need the `quarkus-flyway` extension, and `flyway-database-postgresql`.
 
-With the `quarkus-flyway` extension on the classpath, the Dev UI exposes a "Create Initial Migration" action. It takes the DDL Hibernate ORM would generate from your current entity model and writes it out as a real migration file:
+### The first and the second time
 
+```text
+1st: Successfully applied 1 migration to schema "public", now at version v1
+2nd: Schema "public" is up to date. No migration necessary.
 ```
-src/main/resources/db/migration/V1.0.0__MyApp.sql
+
+It knows because it keeps a table, `flyway_schema_history`, with what has already run.
+
+### Never change a file that has already run
+
+I changed `varchar(255)` to `varchar(200)` in V1, and started again:
+
+```text
+Migration checksum mismatch for migration version 1
 ```
 
-That single action also wires up the properties needed to make Flyway actually apply it automatically:
+Flyway keeps a kind of fingerprint of each file. The change would never get to the database, because V1 has already run there. To change something, create a **new** file:
+
+```sql
+-- V2__rename_name_to_title.sql
+alter table Product rename column name to title;
+```
+
+The data is kept, because it is a real rename: the product that I had saved continued there.
+
+### In a database that already existed
+
+The tables are there, but Flyway has never run:
+
+```text
+Found non-empty schema(s) "public" but no schema history table.
+```
+
+Turn this on, only the first time:
 
 ```properties
 quarkus.flyway.baseline-on-migrate=true
-quarkus.flyway.migrate-at-start=true
-
-%dev.quarkus.flyway.clean-at-start=true
-%test.quarkus.flyway.clean-at-start=true
 ```
 
-`baseline-on-migrate` tells Flyway to treat an existing, non-empty database as already being at a baseline version rather than failing because there's no migration history table yet. `migrate-at-start` runs pending migrations automatically when the application boots, which is what makes this useful for dev/test loops. The `clean-at-start` flags are scoped per-profile (`%dev`, `%test`) so a clean slate on every restart never leaks into production configuration.
+Careful: it considers the database as being at version 1, and **skips your V1**. In my test, it said "No migration necessary". So V1 needs to be a portrait of what already existed, and what is new starts at V2.
 
-### Generating incremental migrations as entities evolve
+### Writing the first file
 
-Once the first migration exists, the Dev UI's "Generate Migration File" action produces a new draft migration whenever the entity model has drifted from what the last migration created. The naming follows a simple versioning convention: the major version is taken from the last existing migration, and the minor/patch portion is derived from the current timestamp, so successive drafts sort correctly and never collide:
-
-```
-V1.1.1692650000__MyApp.sql
-```
-
-This is a workflow aid, not a magic diffing engine — the generated SQL still needs to be reviewed before it's committed, the same way you'd review any hand-written migration.
-
-### Letting Flyway own the schema instead of Hibernate
-
-The typical division of labor is: Hibernate ORM only generates schema in dev mode to seed migrations, and in every real environment schema changes come from Flyway migrations:
-
-```properties
-%dev.quarkus.hibernate-orm.database.generation=none
-quarkus.flyway.migrate-at-start=true
-```
-
-Hibernate's `database.generation` values (`none`, `create`, `drop-and-create`, `update`, `validate`) and Flyway's migration engine are not meant to run against the same schema changes at the same time — letting Hibernate auto-generate DDL while Flyway also migrates the same tables is how you get drift and startup failures. The safe pattern is: Hibernate generates SQL only to *produce* migration files, Flyway is the only thing that *applies* schema changes at runtime.
-
-### Flyway under multitenancy
-
-When a persistence unit uses schema-based or database-based multitenancy, Hibernate ORM's own schema management can't be used — the guide is explicit that it "is not supported by Hibernate ORM for schema multi-tenancy." In that setup, `quarkus.hibernate-orm.schema-management.strategy` must be set to `none`, and Flyway (run once per tenant schema/database, typically as part of tenant provisioning) becomes the only mechanism initializing and evolving the schema:
-
-```properties
-quarkus.hibernate-orm.schema-management.strategy=none
-```
+You do not need to write everything by hand. In development mode, the Dev UI (at `/q/dev`) has a button that creates the first migration from your classes. Read the file before saving it. I did not test this button.
 
 ## Trade-offs
 
-- **Generated migrations are a starting point, not a final answer** — the SQL Hibernate emits is a reasonable first draft, but reviewing and hand-tuning it (indexes, constraints, data-preserving `ALTER` vs `DROP`/`CREATE`) before committing is still on you.
-- **Mixing Hibernate auto-DDL and Flyway is the trap** — running `quarkus.hibernate-orm.database.generation=update` alongside active Flyway migrations against the same schema invites conflicting changes; pick one owner per environment.
-  ```properties
-  %dev.quarkus.hibernate-orm.database.generation=none
-  ```
-- **Multitenancy forces Flyway's hand** — schema/database multitenancy strategies can't rely on Hibernate schema management at all, so Flyway (or an equivalent external tool) is mandatory, not optional, there.
-- **`clean-at-start` is a dev/test-only convenience** — it's easy to copy a config snippet without noticing it's profile-scoped; an unscoped `clean-at-start=true` reaching production would drop the schema on every deploy.
-- **Dev UI generation is a manual trigger** — it doesn't run automatically on every entity change, so it's easy to forget to regenerate a migration after a schema-affecting refactor and have dev-mode and migration history quietly diverge.
+- **Migrating when starting is simple**: with several copies going up together, Flyway uses a lock, and one waits for the other. For slow migrations, prefer running it as a separate step of the deploy.
+- **Two versions of the application at the same time**: during the deploy, the old one still uses the old column. Instead of renaming, create the new one, copy, and delete the old one in the next deploy.
+- **There is no going back**: to undo, write another migration. Have a backup.
+- **A large table may stop**: some changes lock the whole table. Test with an amount similar to that of production.
 
 ## Documentation Links
 

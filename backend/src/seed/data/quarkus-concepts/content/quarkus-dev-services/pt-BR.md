@@ -1,96 +1,104 @@
 ---
-version: 1.0
-updatedAt: 2026-08-22
+version: 1.1
+updatedAt: 2026-12-24
 title: "Quarkus Dev Services: Containers com Configuração Zero para Dev e Teste"
-summary: "O Dev Services inicia automaticamente infraestrutura apoiada em Testcontainers (Postgres, Kafka, Redis, e mais) sempre que uma extensão está presente, mas nenhuma conexão está configurada, incluindo scripts de inicialização privilegiados para coisas como CREATE EXTENSION."
+summary: "Rodei os testes sem instalar um banco, sem URL e sem senha, e havia um PostgreSQL 18 ali. Como o Dev Services sobe o que a sua aplicação precisa, e a linha que o desliga sem você perceber."
 ---
 ## Objective
 
-O Dev Services é a resposta do Quarkus para "eu adicionei uma dependência de banco de dados, agora preciso instalar e configurar um banco de dados antes de sequer conseguir rodar a aplicação". Quando uma extensão como `quarkus-datasource-postgresql` está no classpath e nenhuma URL de conexão está configurada, o Quarkus automaticamente inicia um container Testcontainers correspondente, conecta o datasource a ele, e o derruba quando a aplicação para, sem boilerplate algum de teste ou modo de desenvolvimento.
+No Quarkus, esta é toda a configuração necessária para ter um banco em desenvolvimento:
+
+```properties
+quarkus.datasource.db-kind=postgresql
+```
+
+Não há endereço nem senha. Quando você sobe a aplicação ou os testes, o Quarkus percebe que faltam, sobe um **contêiner** com PostgreSQL, e se conecta a ele. Isso é o **Dev Services**.
+
+```java
+@QuarkusTest
+class ProductTest {
+    @Inject ProductService products;
+
+    @Test
+    void hasTheFirstProduct() {
+        assertEquals(1, products.count());
+    }
+}
+```
+
+Este teste rodou com um PostgreSQL 18.7 de verdade. A execução toda, com dois bancos, levou 7 segundos, com a imagem já baixada.
 
 ## Use Cases
 
-- Rodar `quarkus:dev` em um checkout novo, sem instalação local de Postgres/Kafka/Redis; o container simplesmente aparece.
-- Testes de integração que precisam de um banco de dados real (não H2, não mocks) sem um campo `@Container` do Testcontainers e gerenciamento de ciclo de vida em toda classe de teste.
-- Inicializar um banco de dados com extensões de schema (como PostGIS) ou dados de semeadura antes de o Hibernate ou o Flyway sequer tocá-lo, via um script de inicialização que roda com privilégios elevados.
-- Compartilhar um container entre vários serviços em uma sessão de desenvolvimento multi-módulo, em vez de cada um subir o seu próprio.
+- Uma pessoa nova no time, que roda o projeto no primeiro dia.
+- Testes com um banco de verdade, em vez de uma imitação em memória.
+- Experimentar o Kafka ou o Redis sem instalar nada.
 
 ## Deep Dive
 
-### A regra de ativação
+Rodei com Quarkus 4.0. Você precisa do Docker ou do Podman rodando na máquina.
 
-O Dev Services ativa quando uma extensão está presente **e** a propriedade de conexão externa correspondente está ausente:
+### A regra
 
-```properties
-# no quarkus.datasource.jdbc.url set -> Dev Services starts a Postgres container automatically
+| Há um endereço na configuração? | O que acontece |
+|---|---|
+| Não | O Quarkus sobe um contêiner |
+| Sim | O Quarkus usa o seu, e não sobe nada |
+
+Vale só para desenvolvimento e testes. Em produção, sem o endereço, a aplicação não sobe:
+
+```text
+Datasource '<default>' was deactivated automatically because its URL is not set.
+To activate the datasource, set configuration property 'quarkus.datasource.jdbc.url'.
 ```
 
-No momento em que você define `quarkus.datasource.jdbc.url` (ou o perfil `%prod` está ativo), o Dev Services se afasta e sua configuração explícita assume o controle; o mesmo `application.properties` funciona sem mudanças de um laptop até um datasource de produção real.
+### A linha que o desliga
 
-### Escolhendo a imagem do container
+Aqui está o erro mais comum:
 
 ```properties
-quarkus.datasource.devservices.image-name=docker.io/library/postgres:18
-quarkus.datasource.devservices.port=5432
+# errado: vale para todos, então não há mais Dev Services
+quarkus.datasource.jdbc.url=jdbc:postgresql://db.company.com/shop
+
+# certo: só em produção
+%prod.quarkus.datasource.jdbc.url=jdbc:postgresql://db.company.com/shop
 ```
 
-Sem `port` definido, o Quarkus escolhe uma porta de host livre aleatória, para que múltiplas sessões de desenvolvimento não colidam.
+Com a primeira, os seus testes passam a usar o banco de **produção**.
 
-### Scripts de inicialização, incluindo privilegiados
+### Escolhendo a versão
 
-Um script SQL do classpath pode rodar contra o container recém-iniciado antes de a aplicação se conectar; a variante privilegiada roda com uma conta elevada, o que importa para statements como `CREATE EXTENSION`, que um usuário de aplicação normal não pode executar:
+Use a mesma da produção:
+
+```properties
+quarkus.datasource.devservices.image-name=postgres:18
+```
+
+### Extensões e dados iniciais
+
+Se o banco precisa de algo antes das tabelas, como uma extensão:
 
 ```properties
 quarkus.datasource.devservices.init-script-path=db/init.sql
-quarkus.datasource.devservices.init-privileged-script-path=db/setup-extensions.sql
 ```
 
-```sql
--- db/setup-extensions.sql
-CREATE EXTENSION IF NOT EXISTS postgis;
-```
+Para dados de teste, use o [`import.sql`](schema-management-dev-mode-vs-production-mode).
 
-É exatamente assim que um container Postgres do Dev Services se torna um container PostGIS funcional, sem nenhum passo manual de `docker run`; o script privilegiado instala a extensão no momento em que o container sobe, antes de o Hibernate criar o schema.
-
-### Desligando, ou reutilizando entre reinícios
+### Desligando
 
 ```properties
-# global kill switch
-quarkus.devservices.enabled=false
-
-# per-service kill switch
+# só o banco
 quarkus.datasource.devservices.enabled=false
+# tudo
+quarkus.devservices.enabled=false
 ```
-
-Por padrão, um container é derrubado quando a sessão de desenvolvimento ou a execução de teste termina. Optar pela reutilização o mantém rodando entre reinícios (iteração mais rápida, ao custo de o estado carregar de uma execução para a outra):
-
-```properties
-quarkus.datasource.devservices.reuse=true
-```
-
-```properties
-# ~/.testcontainers.properties
-testcontainers.reuse.enable=true
-```
-
-### Compartilhando um container entre serviços
-
-```properties
-quarkus.kafka.devservices.shared=true
-quarkus.kafka.devservices.service-name=kafka
-```
-
-Com `shared=true`, o Quarkus procura por um container rodando, rotulado `quarkus-dev-service-kafka` com um nome de serviço correspondente, antes de iniciar um novo; útil quando vários microsserviços no mesmo ambiente de desenvolvimento querem todos "um Kafka", não um cada.
 
 ## Trade-offs
 
-- **Pegada zero em produção, por design**: a lógica do Dev Services vive inteiramente nos módulos `deployment` de tempo de build do Quarkus; ela não vai para o artefato de produção, então não há risco de um caminho de código que inicia containers acabar chegando à produção.
-- **Um timeout padrão de 60 segundos na inicialização pode morder em uma máquina lenta ou uma imagem grande**: um container que demora mais para baixar ou inicializar falha a inicialização inteira da aplicação, a menos que você o eleve explicitamente:
-```properties
-quarkus.devservices.timeout=120
-```
-- **Reutilização troca reprodutibilidade por velocidade**: com `reuse=true`, uma execução de teste pode herdar estado (linhas, deriva de schema) deixado de uma execução anterior, já que "o Quarkus não vai resetar o estado do banco de dados entre execuções a menos que você configure explicitamente para isso". Bom para iteração local rápida, arriscado para CI, onde um estado limpo importa.
-- **É uma conveniência de desenvolvimento/teste, não uma ferramenta de deploy**: o container que ele inicia é infraestrutura genuinamente efêmera; nada no Dev Services ajuda você a rodar Postgres em produção, e recorrer a ele ali é um erro de categoria.
+- **A primeira vez é lenta**: é preciso baixar a imagem. No CI, guarde as imagens em cache.
+- **Os dados somem**: quando você para, o contêiner é removido. Isso é bom para testes. Para guardar, use um banco seu em desenvolvimento.
+- **Precisa do Docker no CI também**: confira se o seu ambiente permite.
+- **Parecido, mas não igual à produção**: ele começa vazio e pequeno. Um índice que falta não aparece com 10 linhas.
 
 ## Documentation Links
 

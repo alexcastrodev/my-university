@@ -1,136 +1,107 @@
 ---
-version: 1.1
-updatedAt: 2026-08-17
+version: 1.2
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Spring is an IoC (inversion-of-control) container: instead of a class constructing its own collaborators, the container creates and wires them ("beans") and hands them over. Testing a Spring application therefore means loading an `ApplicationContext` and pulling wired beans into the test. JUnit 5 does this through the `Spring TestContext Framework`, activated by `@ExtendWith(SpringExtension.class)` — the same extension mechanism Mockito uses — combined with `@ContextConfiguration` to say *which* context to load and `@Autowired` to inject beans into the test class.
+When a test uses Spring, it needs the **context**: the set of ready-made objects (the beans) that Spring creates and connects. Creating it is slow, so Spring keeps it and reuses it in the next classes:
+
+| Test class | Time | Contexts created |
+|---|---|---|
+| The first `@SpringBootTest` | 1,610 ms | 1 |
+| The second, the same | **15 ms** | 1 |
+| The third, with one `@MockitoBean` | 273 ms | **2** |
+
+A small detail in the annotation made Spring create another one. In a large project, this repeats dozens of times.
+
+This lesson shows how the reuse works, and how not to lose it.
 
 ## Use Cases
 
-- Verifying that beans are wired together correctly (a `Passenger` gets its `Country`) by loading the real Spring context in the test instead of constructing objects by hand.
-- Testing a service that depends on other Spring-managed components, letting the container inject the whole graph into the test via `@Autowired`.
-- Migrating a Spring 4 + JUnit 4 test suite (`@RunWith(SpringJUnit4ClassRunner.class)`) to Spring 5 + JUnit 5 (`@ExtendWith(SpringExtension.class)`).
-- Loading a test-specific context configuration (a dedicated XML/Java config with test beans) separate from production wiring.
-- Reusing one loaded context across many test methods, since the TestContext framework caches it rather than rebuilding it per test.
+- Tests that get slower with each class.
+- The error `too many clients already`, which only appears when everything runs together.
+- Testing a few beans without starting the whole application.
 
 ## Deep Dive
 
-### The IoC container and beans
+I ran everything with Spring Boot 4.2 and PostgreSQL 18, in a small application. In yours, each context probably takes some seconds.
 
-A Spring context describes objects and their dependencies; the container instantiates and wires them. The book starts with XML for clarity — a `passenger` bean whose `country` property references a `country` bean:
-
-```xml
-<bean id="passenger" class="com.manning.junitbook.spring.Passenger">
-    <constructor-arg name="name" value="John Smith"/>
-    <property name="country" ref="country"/>
-</bean>
-<bean id="country" class="com.manning.junitbook.spring.Country">
-    <constructor-arg name="name" value="USA"/>
-    <constructor-arg name="codeName" value="US"/>
-</bean>
-```
-
-Without any test framework, you'd load that context and ask for beans by hand:
+### The smallest test with Spring
 
 ```java
-ClassPathXmlApplicationContext context =
-    new ClassPathXmlApplicationContext("classpath:application-context.xml");
-Passenger passenger = (Passenger) context.getBean("passenger");
-```
+@SpringJUnitConfig(CartTests.Config.class)
+class CartTests {
 
-### Wiring the context into a JUnit 5 test with SpringExtension
+    @Configuration
+    static class Config {
+        @Bean Cart cart() { return new Cart(); }
+    }
 
-`SpringExtension` (introduced in Spring 5) integrates the Spring TestContext framework with JUnit Jupiter. Registered with `@ExtendWith`, it reads `@ContextConfiguration` to build the context and then satisfies `@Autowired` fields on the test itself — replacing the manual `getBean(...)` calls above:
-
-```java
-@ExtendWith(SpringExtension.class)
-@ContextConfiguration("classpath:application-context.xml")
-public class SpringAppTest {
-    @Autowired
-    private Passenger passenger;   // injected by the container, not constructed here
+    @Autowired Cart cart;
 
     @Test
-    public void testInitPassenger() {
-        assertEquals(getExpectedPassenger(), passenger);
+    void startsEmpty() {
+        assertEquals(0, cart.total);
     }
 }
 ```
 
-`spring-test` supplies `SpringExtension` and `@ContextConfiguration`; `spring-context` supplies `@Autowired`. The container looks for a single bean of the autowired type — if there are two `Passenger` beans, injection is ambiguous and the context fails with `UnsatisfiedDependencyException`.
+`@SpringJUnitConfig` tells JUnit to ask Spring for the context, and Spring fills in the `@Autowired`. In old code you will see the two separate annotations, `@ExtendWith(SpringExtension.class)` and `@ContextConfiguration`. They do the same. `@SpringBootTest` already includes this.
 
-### Migrating from the JUnit 4 runner
+### What makes it create another context
 
-Under JUnit 4, the same integration was a *runner*, and only one runner could be applied per class:
+Spring compares the configuration of the classes. If **anything** is different, it creates another one:
 
-```java
-// JUnit 4 + Spring 4
-@RunWith(SpringJUnit4ClassRunner.class)
-@ContextConfiguration("classpath:application-context.xml")
-public class SpringAppTest { /* ... */ }
-```
+| Difference | New context? |
+|---|---|
+| None | No |
+| `@MockitoBean` of something that the other does not have | Yes |
+| `properties = "x=1"` | Yes, one for each value |
+| Different active profile | Yes |
+| `@DirtiesContext` | Yes: it throws the current one away, and the next class pays |
 
-```java
-// JUnit 5 + Spring 5 — same @ContextConfiguration, extension instead of runner
-@ExtendWith(SpringExtension.class)
-@ContextConfiguration("classpath:application-context.xml")
-public class SpringAppTest { /* ... */ }
-```
-
-Because `@ExtendWith` is repeatable (unlike `@RunWith`), the Spring extension can now coexist with, say, Mockito's on the same class.
-
-### Book vs. today: `@SpringJUnitConfig` and Java config
-
-> The book (Spring 5.2, 2020) writes `@ExtendWith(SpringExtension.class)` + `@ContextConfiguration` as two separate annotations. Spring provides a composed shortcut, `@SpringJUnitConfig`, that bundles exactly those two — the modern idiom for the same wiring:
+The solution is to have few combinations. Put the common ones in a base class or in a single annotation of yours:
 
 ```java
-@SpringJUnitConfig(locations = "classpath:application-context.xml")
-public class SpringAppTest {
-    @Autowired
-    private Passenger passenger;
+@SpringBootTest
+@ActiveProfiles("test")
+abstract class IntegrationTest {
+    @MockitoBean MailSender mail;      // the same for everybody
 }
 ```
 
-> The book also leads with XML "as a gentle introduction" and moves to annotations later; today the default is Java `@Configuration` classes (`@SpringJUnitConfig(AppConfig.class)`), with XML reserved for legacy contexts. XML remains fully supported, so the book's examples still run — they're just no longer the first choice.
+### `too many clients already`
 
-### Context caching and connection-pool exhaustion
+The contexts stay open until the end, and each one has its own connections to the database. I created classes with different configurations:
 
-Caching is what makes a large `@SpringBootTest` suite tolerable — a "same configuration" context (same `@Import`s, same `@MockitoBean`s, same `@TestPropertySource`/`properties`, same active profiles...) is built once and reused across every test class that asks for it. But "same configuration" is a stricter bar than it looks: change any of those inputs — one extra `@MockitoBean`, a different `properties = {...}` on `@SpringBootTest`, a different `@Import` — and you get a **new** cache key, hence a brand-new `ApplicationContext`, hence a brand-new `DataSource` with its own connection pool. A suite with a few hundred test classes can easily end up with two or three dozen distinct cached contexts alive at once (Spring's default cache eviction only kicks in around 32 entries).
+| Contexts open | Connections |
+|---|---|
+| 5 | 31 |
+| 10 | 68 |
+| 13 | 96 |
+| 14 | **`FATAL: sorry, too many clients already`** |
 
-Each of those contexts opens its own HikariCP pool at the default size (10 connections). Multiply: 30 live contexts × 10 connections = up to 300 simultaneous connections wanted from a Postgres instance whose default `max_connections` is 100. The failure that shows up is:
+PostgreSQL accepts 100 by default. The class that fails is not the guilty one: it was only the 14th. That is why it passes alone.
 
-```
-FATAL: sorry, too many clients already
-```
+A test uses one connection at a time, or a little more. So reduce the limit of each context:
 
-surfacing as `FlywaySqlUnableToConnectToDbException` or `BeanCreationException: Error creating bean with name 'entityManagerFactory'` while a *later*, unrelated test class is trying to spin up its context — not from the tests that opened the earlier connections. It looks like flaky, random test failures (intermittent, position-in-the-suite-dependent, disappears when you rerun a failing class in isolation) because by the time it manifests, the actual cause (too many contexts alive at once) is several test classes back. Isolated reruns pass because the cache is cold again and only one context is competing for connections.
-
-The fix isn't chasing the "flaky" test — it's sizing the pool for what the *test JVM* actually does with it. Each context's tests mostly run on a single thread (`MockMvc`, a repository call, a `@Transactional` service method), so a pool of 10 idle-but-reserved connections per context is pure waste multiplied by however many contexts the cache is holding:
-
-```yaml
-# application-test.yml
-spring:
-  datasource:
-    hikari:
-      maximum-pool-size: 3
-      minimum-idle: 1
+```properties
+# src/test/resources/application-test.properties
+spring.datasource.hikari.maximum-pool-size=2
 ```
 
-Three connections is plenty of headroom for a single-threaded test class (main thread + Flyway's migration connection at startup + the odd background thread from something like a job scheduler under test), and it turns the same 30-context worst case into ~90 connections instead of 300 — comfortably under `max_connections`. The alternative fixes are worse: raising Postgres's `max_connections` just moves the ceiling without addressing the waste, and hand-reducing the number of distinct context configurations across a few hundred tests is a much bigger refactor for the same result.
+With this, 18 contexts used 33 connections, and everything passed.
+
+### The state passes from one test to another
+
+The context is the same, so the bean is the same. In one test I added 10 to the cart. In the next one, the total started at 10, and not at 0. Beans should not keep data like this. If it is unavoidable, clean it in `@BeforeEach`, which is much cheaper than `@DirtiesContext`.
 
 ## Trade-offs
 
-- **Loading a context is heavier than a plain unit test** — `SpringExtension` builds a real `ApplicationContext`, so these tests are integration tests, slower than a Mockito-only unit test; the TestContext framework mitigates this by caching and reusing the context across test classes with the same configuration.
-- **The cache trades slow test classes for many live connection pools** — every distinct combination of `@Import`, `@MockitoBean`, and `@SpringBootTest(properties = ...)` is a new cache entry with its own `DataSource`; a large suite can hold enough contexts alive at once to exhaust the database's `max_connections`, surfacing as `FATAL: sorry, too many clients already` on an unrelated, later test class (see "Context caching and connection-pool exhaustion" above).
-- **A single-bean-per-type assumption for field autowiring** — `@Autowired` by type fails when two beans of that type exist:
-
-```java
-@Autowired
-private Passenger passenger; // UnsatisfiedDependencyException if the context has 2 Passenger beans
-```
-
-- **Field injection into tests is convenient but not the recommended production style** — `@Autowired` on a field reads cleanly in a test, yet Spring itself recommends constructor injection for application beans (immutability, easier standalone construction); a test can use either, but mirroring field injection everywhere carries the habit into production code where it's discouraged.
-- **The context ties the test to configuration, not just code** — a bean rename or a missing `@ContextConfiguration` resource fails the test at context-load time with a wiring error rather than an assertion failure, which is a different debugging path than a pure unit test.
+- **Not everything needs Spring**: to test a rule, create the object with `new`. It takes less than 1 ms.
+- **`@MockitoBean` is practical and costs a context**: gather the mocks in one place.
+- **`@DirtiesContext` hides the problem**: it makes the suite slower, instead of solving who left dirt behind.
+- **Starting only a part**: `@WebMvcTest` and `@DataJpaTest` start faster, and each is one more context. See [testing Spring Boot](/spring-concepts/spring-boot-test-slices-testcontainers-and-service-connection).
 
 ## Lab
 

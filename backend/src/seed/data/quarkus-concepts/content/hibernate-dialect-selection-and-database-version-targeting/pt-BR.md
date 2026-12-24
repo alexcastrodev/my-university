@@ -1,76 +1,72 @@
 ---
-version: 1.0
-updatedAt: 2026-08-22
+version: 1.1
+updatedAt: 2026-12-24
 title: "Seleção de Dialeto do Hibernate e Direcionamento de Versão de Banco de Dados"
-summary: "Como o Quarkus autodetecta o dialeto do Hibernate a partir do seu datasource, e como fixar uma versão exata de banco de dados ou sobrescrever o dialeto explicitamente."
+summary: "O Quarkus se recusa a subir se o banco for mais antigo do que você disse. Isso é bom. O que o db-version faz, e por que vale a pena declarar a versão do seu banco."
 ---
 ## Objective
 
-O Hibernate ORM precisa saber com qual dialeto SQL e com qual versão específica de banco de dados está falando, antes de conseguir gerar SQL ótimo e ciente de funcionalidades. O Quarkus remove quase toda essa cerimônia: para bancos de dados suportados, ele autodetecta o dialeto diretamente da configuração do seu datasource, e permite fixar a versão exata do banco de dados para que o Hibernate use sintaxe e funções mais novas, em vez de recorrer ao mínimo denominador comum conservador. Este conceito cobre como essa autodetecção funciona, quando e como sobrescrevê-la, e como o Quarkus protege você contra um descompasso entre a versão declarada e a versão à qual você de fato se conecta.
+Cada banco fala SQL do seu jeito. O **dialeto** é a parte do Hibernate que conhece essas diferenças. No Quarkus você não o escolhe, só diz qual é o banco:
+
+```properties
+quarkus.datasource.db-kind=postgresql
+quarkus.datasource.db-version=18
+```
+
+A segunda linha é opcional, e útil: sem ela, o Hibernate escreve SQL para a versão **mais antiga** que ele suporta, por segurança.
+
+Esta lição mostra o que acontece quando a versão está errada, e como resolver.
 
 ## Use Cases
 
-- Rodar contra um banco de dados popular e bem suportado (PostgreSQL, MySQL, etc.) e querer seleção de dialeto com configuração zero.
-- Fixar `db-version` para que o Hibernate emita SQL que aproveita funcionalidades de um lançamento específico do banco de dados (por exemplo, funções de janela mais novas, sintaxe de upsert) em vez do padrão conservador.
-- Conectar a um banco de dados para o qual o Hibernate não vem com um dialeto embutido, ou que precise de uma classe de dialeto customizada/de terceiros.
-- Proteger um deploy de produção contra rodar silenciosamente com a versão de banco de dados assumida errada depois de uma mudança de infraestrutura.
+- Configurar o banco de um projeto novo.
+- Entender o erro de versão ao subir.
+- Usar um banco que o Quarkus não conhece.
 
 ## Deep Dive
 
-### Autodetecção a partir do datasource
+Rodei com Quarkus 4.0 e PostgreSQL 18.7.
 
-Para bancos de dados suportados, o Quarkus infere o dialeto puramente a partir de `quarkus.datasource.db-kind`; não há nada específico de dialeto a configurar:
+### Se o banco é mais antigo do que você disse
 
-```properties
-quarkus.datasource.db-kind = postgresql
+Declarei a versão 99. A aplicação não subiu:
+
+```text
+Persistence unit '<default>' was configured to run with a database version
+of at least '99.0.0', but the actual version is '18.7.0'.
 ```
 
-Por padrão, o dialeto que o Hibernate escolhe mira a versão *mínima* suportada daquele tipo de banco de dados, o que é a escolha mais segura, mas não necessariamente a mais eficiente.
+É melhor falhar aqui do que no meio de um pedido, com um SQL que o banco não entende. O número é um **mínimo**: declarar 17 e usar 18 funciona.
 
-### Direcionando uma versão específica de banco de dados
+Então use a menor versão entre todos os seus ambientes. Se a produção ainda está no 16, declare 16.
 
-Para obter geração de SQL mais eficiente e ciente da versão, diga ao Quarkus qual versão você de fato roda:
+### É decidido no build
 
-```properties
-quarkus.datasource.db-kind = postgresql
-quarkus.datasource.db-version = 18.1
-```
+O `db-version` fica fixo quando você compila. Mudar em uma variável de ambiente na produção não tem efeito: o Quarkus avisa `Build time property cannot be changed at runtime`, e é preciso compilar de novo.
 
-Como regra, defina isso o mais alto possível, mas precisa permanecer menor ou igual à versão de toda instância de banco de dados à qual a aplicação de fato vai se conectar; a versão que você declara é um *piso* que o Hibernate tem permissão para assumir, não apenas documentação.
-
-### Sobrescrita explícita de dialeto
-
-Quando você está em um banco de dados que o Quarkus não autodetecta, ou precisa de um dialeto customizado, defina-o diretamente:
-
-```properties
-quarkus.hibernate-orm.dialect=Cockroach
-```
-
-Para dialetos embutidos, o valor é o nome da lista oficial de dialetos do Hibernate *sem* o sufixo `Dialect`; `Cockroach` mapeia para `CockroachDialect`. Para um dialeto de terceiros ou customizado, use o nome de classe totalmente qualificado em vez disso:
-
-```properties
-quarkus.hibernate-orm.dialect=com.acme.hibernate.AcmeDbDialect
-```
-
-### Checagem de versão na inicialização
-
-O Quarkus não simplesmente confia na versão que você configurou; por padrão, ele valida a versão *real* do banco de dados conectado contra ela na inicialização, e falha rapidamente se o banco de dados real for mais antigo do que o declarado. Isso captura a classe de bug em que SQL gerado para uma versão mais nova quebra silenciosamente em tempo de execução em uma instância mais antiga:
+### Desligando a verificação
 
 ```properties
 quarkus.hibernate-orm.database.version-check.enabled=false
 ```
 
-Desligar isso remove a rede de segurança; só faça isso se tiver outra forma de garantir que o contrato de versão se sustenta.
+Com ela desligada, a aplicação com a versão 99 subiu. É útil para bancos que imitam o PostgreSQL e respondem com outro número de versão. Nos outros casos, deixe ligada.
+
+### Um banco que o Quarkus não conhece
+
+```properties
+quarkus.datasource.db-kind=other
+quarkus.datasource.jdbc.driver=com.example.Driver
+quarkus.hibernate-orm.dialect=com.example.MyDialect
+```
+
+Para um dialeto que vem com o Hibernate, basta o nome curto, como `Cockroach`. Não testei esta configuração: olhe a documentação do seu banco.
 
 ## Trade-offs
 
-- **Declarar um `db-version` mais alto libera SQL melhor, mas eleva o piso**: se mais tarde você precisar suportar uma instância de banco de dados mais antiga do que a versão configurada, o Hibernate pode emitir SQL que essa instância não consegue rodar.
-  ```properties
-  quarkus.datasource.db-version = 18.1
-  ```
-- **Desabilitar a checagem de versão troca segurança por flexibilidade**: útil para casos de borda como conectar a forks/variantes gerenciadas ligeiramente divergentes de um banco de dados, mas remove uma proteção automática contra deriva de versão.
-- **A autodetecção é conveniente, mas opaca**: depender dela significa que o dialeto efetivo não é visível em lugar nenhum da sua configuração; um `dialect` explícito é mais verboso, mas autodocumentado e necessário para qualquer coisa fora da lista suportada.
-- **Dialetos de terceiros são uma válvula de escape, não um caminho de primeira classe**: eles funcionam, mas você passa a ser responsável por manter essa classe de dialeto compatível ao longo dos upgrades de Hibernate ORM que o próprio Quarkus distribui.
+- **Declare a versão**: é uma linha, e ela avisa quando um ambiente está atrasado.
+- **Ao atualizar o banco, atualize o número depois**: primeiro todos os ambientes, e então o `db-version`.
+- **Não escreva o dialeto se não precisar**: com o `db-kind` ele já é escolhido, e uma linha antiga copiada da internet pode escolher o errado.
 
 ## Documentation Links
 
