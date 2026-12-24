@@ -1,68 +1,84 @@
 ---
-version: 1.0
-updatedAt: 2026-07-30
+version: 1.1
+updatedAt: 2026-12-24
 title: "Configuração Inicial do PostgreSQL: Conexões, Memória, WAL e Custos do Planejador"
-summary: Como definir um postgresql.conf inicial defensável para um servidor de alta disponibilidade (dimensionamento de conexões e memória, ajuste de WAL e checkpoints, preparo para replicação, estimativas de custo do planejador e logging) e quais configurações específicas do livro foram renomeadas, removidas ou viraram o padrão desde 2020 (o hot_standby do wal_level virou replica, wal_keep_segments virou wal_keep_size, o padrão de checkpoint_completion_target agora é 0.9).
+summary: As configurações que merecem uma mudança em um servidor PostgreSQL novo, com um valor inicial para cada uma, e por que mais memória nem sempre é mais rápido.
 ---
 ## Objective
 
-Um servidor PostgreSQL de alta disponibilidade deveria começar com um `postgresql.conf` estável, em vez de acumular configurações de forma reativa depois de quedas. A maioria dos valores que importam cai em poucas famílias (dimensionamento de conexões e memória, comportamento de WAL e checkpoints, preparo para replicação, estimativas de custo do planejador e logging), e cada família tem uma fórmula inicial defensável em vez de um chute arbitrário.
+O PostgreSQL vem configurado para iniciar em qualquer máquina, mesmo uma bem pequena. Em um servidor de verdade, cerca de dez configurações merecem uma mudança. Esta lição mostra quais são, um valor inicial para cada uma e por que "mais memória" nem sempre é mais rápido.
 
 ## Use Cases
 
-- Provisionar um novo servidor PostgreSQL e querer uma configuração inicial defensável em vez dos padrões de fábrica, que são ajustados para uso mínimo de recursos, não para disponibilidade em produção.
-- Decidir quanta memória dar a `work_mem` e `shared_buffers` com base na RAM total do sistema, sem deixar consultas famintas nem disparar tempestades de escrita de checkpoint grandes que ameaçam a disponibilidade.
-- Preparar um primário para suportar futuras réplicas por streaming ou lógicas sem precisar reiniciar depois: várias dessas configurações só fazem efeito após um restart completo do PostgreSQL, então acertá-las logo no início evita uma segunda queda.
+- Configurar um servidor novo.
+- Revisar um servidor que sempre usou os valores padrão.
+- Escolher limites que protegem o banco da aplicação.
 
 ## Deep Dive
 
-### Dimensionamento de conexões e memória
+Rodei tudo com PostgreSQL 17.
 
-- `max_connections`: cerca de 3× o número de núcleos de CPU (incluindo núcleos virtuais/hyperthreading). Errar um pouco para cima evita rejeições de conexão visíveis, ao custo de um pouco de folga.
-- `shared_buffers`: 25% da RAM para servidores de até 32GB; para servidores maiores, comece em 8GB e teste subindo em incrementos de 2GB em vez de continuar com a regra dos 25%, já que um checkpoint forçado pode despejar no disco, de uma só vez, uma quantidade de RAM igual a `shared_buffers`, uma tempestade de escrita capaz de derrubar até hardware robusto.
-- `work_mem`: 8MB / 16MB / 32MB dependendo da faixa de RAM total, reduzido pela metade se `max_connections` passar de 400. Cada conexão pode usar várias instâncias disso ao mesmo tempo (ordenações, hashes), então o valor se multiplica rápido sob alta concorrência.
-- `maintenance_work_mem`: 1GB, reservado para trabalho em segundo plano (vacuum, analyze, criação de índices). Deixá-lo faminto aumenta a E/S de disco de formas que prejudicam o desempenho das consultas de modo geral, não só os jobs de manutenção.
+### Um ponto de partida
 
-### WAL, checkpoints e agressividade do vacuum
+```ini
+# um servidor só para o banco, com 16 GB de memória e um SSD
+shared_buffers = 4GB                # 25% da memória
+effective_cache_size = 12GB         # 75%: só informa, não reserva
+work_mem = 16MB                     # por operação, não por conexão
+maintenance_work_mem = 1GB          # vacuum e create index
+random_page_cost = 1.1              # o padrão 4 é para um disco giratório
+max_wal_size = 4GB                  # menos checkpoints
 
-- `wal_level`: precisa permitir pelo menos um standby por streaming, então não pode ficar no valor mínimo padrão.
-- `min_wal_size` / `max_wal_size`: dimensionados para que o PostgreSQL não force checkpoints só porque ficou sem segmentos de WAL durante um pico de escrita. Cerca de 10% da RAM do sistema como ponto de partida.
-- `vacuum_cost_limit`: elevado acima do padrão para que o autovacuum seja agressivo o suficiente em tabelas OLTP maiores e ativas. Um autovacuum passivo demais arrisca o cenário de wraparound de ID de transação, em que o PostgreSQL se desliga preventivamente para evitar perda de dados, o que é quase o pior que uma configuração pode fazer à disponibilidade.
-- `checkpoint_completion_target`: distribui as escritas do checkpoint por uma parte maior da janela de `checkpoint_timeout` em vez de fazê-las em rajada, reduzindo a disputa pelo disco.
+# proteção
+idle_in_transaction_session_timeout = 60s
+lock_timeout = 10s
 
-### Preparo para replicação
+# para poder investigar depois
+log_min_duration_statement = 500ms
+log_lock_waits = on
+shared_preload_libraries = 'pg_stat_statements'
+```
 
-- `hot_standby`: ligado, para que réplicas criadas depois possam ser usadas para leitura imediatamente.
-- `max_wal_senders`: slots suficientes para os métodos de sincronização e backup que o cluster vai de fato usar. 10 é um ponto de partida razoável.
-- Reter WAL suficiente para uma réplica que fique temporariamente para trás, para que ela não perca de vez a capacidade de alcançar o primário e exija uma reconstrução completa.
+Os padrões mostram por que a mudança é necessária: o `shared_buffers` é 128 MB, o `work_mem` é 4 MB, e as quatro configurações de proteção e de log vêm **desligadas**.
 
-### Estimativas de custo do planejador e logging
+### O `work_mem` se multiplica
 
-- `random_page_cost`: reduzido em relação ao padrão para refletir armazenamento rápido. Armazenamento SSD/PCIe tem muito menos diferença entre leituras aleatórias e sequenciais do que discos giratórios pressupõem.
-- `effective_cache_size`: cerca de 75% da RAM, dizendo ao planejador quantos dados provavelmente já estão em cache pelo sistema operacional. Isso empurra o planejador para índices quando os dados subjacentes provavelmente estão em memória.
-- `log_min_duration_statement`: registra apenas consultas mais lentas que um limite (em milissegundos), evitando tanto o silêncio sobre consultas lentas quanto um log inundado por registrar tudo.
-- `log_checkpoints` e `log_statement = ddl`: visibilidade sobre o tempo e a frequência dos checkpoints, e uma trilha de auditoria das mudanças de schema.
+O valor é para cada operação de ordenação ou de hash. Uma consulta pode ter várias, e cada processo paralelo tem a sua. Com 100 conexões, 2 operações e 16 MB, podem ser 3,2 GB **além** do `shared_buffers`. Um valor muito grande faz o servidor ficar sem memória justamente na hora de maior uso.
 
-### `pg_settings`: quais destas precisam de restart
+E mais memória nem sempre é mais rápido. Ordenando 2 milhões de linhas:
 
-Nem toda configuração aqui faz efeito do mesmo jeito: `pg_settings.context` diz quais exigem um restart completo (`postmaster`) e quais aceitam um reload ou um `SET` por sessão. Acertar no primeiro dia as configurações que exigem restart importa mais do que o resto, justamente porque corrigir um erro depois custa uma queda.
+| `work_mem` | Método | Tempo |
+|---|---|---|
+| 4 MB | em disco, 135 MB | **598 ms** |
+| 400 MB | em memória, 205 MB | 700 ms |
 
-### Livro vs hoje: várias configurações foram renomeadas, removidas ou viraram o padrão
+Neste teste, com um disco rápido, ordenar em memória perdeu. Meça com as suas consultas. Se só um relatório precisa de mais, mude só nele:
 
-O checklist do livro se aplica ao PostgreSQL atual com um punhado de mudanças concretas desde 2020:
+```sql
+begin;
+set local work_mem = '256MB';
+select ...;
+commit;
+```
 
-- **`wal_level = hot_standby` virou `replica`.** Renomeado no PostgreSQL 9.6 (os antigos valores `hot_standby`/`archive` foram fundidos em `replica`). O nome antigo ainda é aceito silenciosamente por compatibilidade, mas `replica` é o que configurações atuais deveriam usar.
-- **`wal_keep_segments` virou `wal_keep_size`.** Removido no PostgreSQL 13 e substituído por `wal_keep_size`, especificado diretamente em MB em vez de uma contagem de segmentos. Não é mais preciso multiplicar uma contagem de segmentos por 16MB para raciocinar sobre uso de disco.
-- **O padrão de `checkpoint_completion_target` mudou de 0.5 para 0.9 no PostgreSQL 14.** A recomendação manual do livro de definir 0.9 agora é simplesmente o que uma instalação nova já traz: não há mais nada para sobrescrever em uma versão atual.
-- **`replication_slots` sempre foi uma abreviação para `max_replication_slots`.** A nomenclatura do livro é imprecisa, não desatualizada; o parâmetro real tem padrão 10 desde o PostgreSQL 10, igual ao valor inicial recomendado pelo livro.
-- **O padrão de 10 para `max_wal_senders` não mudou** desde o PostgreSQL 10, e continua sendo um valor razoável para confiar em vez de sobrescrever.
-- **"3× núcleos" para `max_connections` continua sendo uma heurística inicial razoável, mas a orientação atual pende mais para pooling do que o livro.** Cada conexão adicional carrega um custo real de memória compartilhada e de processo de backend; quando as conexões simultâneas chegam às centenas, a recomendação atual é um pooler de conexões externo (PgBouncer, PgCat) na frente do PostgreSQL, em vez de continuar aumentando `max_connections` diretamente. O PostgreSQL ainda não tem pooler embutido na versão estável atual: isso continua sendo um acréscimo operacional, não uma configuração do `postgresql.conf`.
+### Poucas conexões
+
+`max_connections = 100` basta para a maioria. Cada conexão é um processo do sistema operacional. Se a aplicação precisa de mais, coloque um pool na frente (veja `postgresql-connection-pooling-haproxy-pgbouncer`).
+
+### O que não mudar
+
+- **`fsync = off`:** mais rápido, e pode corromper o banco em uma queda de energia. Nunca em produção.
+- **`autovacuum = off`:** as tabelas crescem sem parar (veja `postgresql-table-activity-and-bloat-stats`).
+
+### Mude uma coisa por vez
+
+Salve os números de antes, mude, espere um dia de uso normal e compare. Uma consulta ruim ou um índice que falta custa muito mais que qualquer uma dessas configurações.
 
 ## Trade-offs
 
-- **Essas fórmulas são pontos de partida que uma carga real deveria sobrescrever, não alvos fixos.** O próprio livro aponta o `pgtune` para estimativa automatizada, com a ressalva de que ele tende a ser generoso com `work_mem` e `shared_buffers`. É útil como uma base melhor que os padrões do próprio PostgreSQL, não como substituto para medir uma carga real.
-- **Aumentar `vacuum_cost_limit` troca E/S agora por evitar uma queda muito pior depois.** Um autovacuum mais agressivo disputa banda de E/S com o tráfego de consultas continuamente, em troca de evitar o desligamento por wraparound de ID de transação, uma troca que vale a pena para qualquer servidor que não tolere esse modo de falha.
-- **Várias das configurações de maior impacto aqui (`wal_level`, `shared_buffers`, `max_connections`, `max_wal_senders`) exigem restart para mudar.** Acertá-las aproximadamente antes de o servidor receber tráfego de produção vale mais do que acertá-las com exatidão, já que o "exato" descoberto depois ainda custa uma queda para ser aplicado.
+- **Em um container, use o limite do container** nas contas, não a memória da máquina.
+- **Algumas configurações pedem para reiniciar,** como o `shared_buffers` (veja `postgresql-pg-settings-context-and-scope`).
+- **Em um serviço gerenciado, parte disso vem pronta.** Mesmo assim, confira as quatro configurações de proteção e de log.
 
 ## Documentation Links
 

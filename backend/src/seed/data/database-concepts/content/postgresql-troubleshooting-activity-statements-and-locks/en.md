@@ -1,91 +1,102 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Three built-in views answer almost every "what is the database doing right now, and why is it slow?" question: `pg_stat_activity` (what every connection is doing this instant), `pg_stat_statements` (aggregate performance of every query pattern over time), and `pg_locks` combined with `pg_blocking_pids()` (who's blocking whom). None of these require external tooling — they're part of PostgreSQL itself — but two of the three are locked down by default and need deliberate setup before a non-superuser can use them for routine monitoring.
+"The database is slow." Three questions solve most cases: what is running **now**, who is waiting for whom, and which query consumes the most time **over the day**. This lesson has one ready query for each, and an order for investigating.
 
 ## Use Cases
 
-- Diagnosing a sudden spike in active connections or query duration in real time via `pg_stat_activity`, without waiting for logs to catch up.
-- Finding the query that's quietly responsible for 50% of total database load — not because any single execution is slow, but because it runs constantly (`pg_stat_statements`, sorted by `calls` or total time).
-- Tracking down exactly which session is blocking a stuck transaction, and what query it's running, instead of guessing from symptoms alone (`pg_locks` + `pg_blocking_pids()`).
-- Building a monitoring dashboard or alerting rule that needs read access to this data without granting full superuser privileges to the monitoring account.
+- Investigate a slowness that is happening now.
+- Discover which query to optimize first.
+- Give access for someone to see the activity without being an administrator.
 
 ## Deep Dive
 
-### `pg_stat_activity`: what every connection is doing right now
+I ran everything with PostgreSQL 17.
+
+### 1. What is running now?
 
 ```sql
-SELECT pid, usename, state, wait_event, query_start, query
-  FROM pg_stat_activity;
+select pid, state, wait_event_type, wait_event,
+       age(now(), query_start) as running_for,
+       left(query, 80) as query
+from pg_stat_activity
+where state <> 'idle' and pid <> pg_backend_pid()
+order by query_start;
 ```
 
-Key columns: `pid` (the OS process id — useful for `kill`/correlating with `strace`), `state` (`active`, `idle`, `idle in transaction`, or the more alarming `idle in transaction (aborted)` — a transaction that hit an error and was never rolled back or disconnected, a classic connection-leak symptom), `wait_event` (what a blocked query is waiting on — a lock, disk I/O, a background worker), and `query`/`query_start` (the current or most recent statement and when it began). `state_change` tells you how long a connection has sat in its current state — a session stuck `idle in transaction` for hours is a strong signal of an application bug holding a transaction open.
+`wait_event_type` says what it is waiting for:
 
-### Making `pg_stat_activity` and `pg_stat_statements` safe for non-superusers
+| Value | Meaning |
+|---|---|
+| empty | using the processor |
+| `IO` | reading or writing on the disk |
+| `Lock` | waiting for another transaction |
+| `Client` | waiting for the application |
 
-By default, only a superuser can see the full contents of these views (query text and connection details are hidden from other users, for good reason — they can leak sensitive data). The historical technique for delegating read access without granting superuser was a `SECURITY DEFINER` wrapper function:
+`Client` with `idle in transaction` is the application that opened a transaction and stopped.
+
+### 2. Who is waiting for whom?
 
 ```sql
-CREATE OR REPLACE FUNCTION pg_stat_activity() RETURNS SETOF pg_stat_activity AS $$
-    SELECT * FROM pg_stat_activity;
-$$ LANGUAGE sql SECURITY DEFINER;
-
-REVOKE ALL ON FUNCTION pg_stat_activity() FROM PUBLIC;
-
-CREATE USER db_mon WITH PASSWORD 'somepass';
-GRANT EXECUTE ON FUNCTION pg_stat_activity() TO db_mon;
+select w.pid as waiting, left(w.query, 50) as waiting_query,
+       b.pid as blocking, b.state as blocking_state, left(b.query, 50) as last_query
+from pg_stat_activity w
+cross join lateral unnest(pg_blocking_pids(w.pid)) as x(pid)
+join pg_stat_activity b on b.pid = x.pid;
 ```
 
-`SECURITY DEFINER` makes the function execute with the privileges of whoever *created* it (a superuser), not whoever *calls* it — so a function created by `postgres` and then granted to `db_mon` lets `db_mon` see the unrestricted view contents through the function, without ever being a superuser itself. The same pattern applies verbatim to `pg_stat_statements`.
+If the list is empty, there is nobody blocked, and the problem is another. To remove whoever is blocking, see `postgresql-terminating-rogue-connections`.
 
-### `pg_stat_statements`: aggregate query performance over time
+To have the history, turn on `log_lock_waits`. The log then says:
+
+```text
+process 291 still waiting for ShareLock on transaction 753 after 1005.783 ms
+```
+
+### 3. Which query consumes the most?
 
 ```sql
--- one-time setup: postgresql.conf, then restart
-shared_preload_libraries = 'pg_stat_statements'
+select calls,
+       round(total_exec_time::numeric)    as total_ms,
+       round(mean_exec_time::numeric, 2)  as average_ms,
+       left(query, 80)                    as query
+from pg_stat_statements
+order by total_exec_time desc
+limit 10;
 ```
+
+In 4 seconds of load:
+
+| calls | total_ms | average_ms | query |
+|---|---|---|---|
+| 35346 | **4083** | 0.12 | `UPDATE pgbench_branches ...` |
+| 35346 | 1131 | 0.03 | `UPDATE pgbench_tellers ...` |
+| 35346 | 785 | 0.02 | `UPDATE pgbench_accounts ...` |
+
+Order by the **total**, not by the average. The first query takes 0.12 ms, and never appears in a log of slow queries. Even so, it is where most of the time went.
+
+To turn it on, put `pg_stat_statements` in `shared_preload_libraries`, restart, and run `create extension pg_stat_statements`. To measure a period, run `select pg_stat_statements_reset()` at the beginning.
+
+### 4. And only then, the plan
+
+With the query in hand, `explain (analyze, buffers)` shows why it is slow. Look for the difference between the estimated and the real `rows`, and for a `Seq Scan` with many rows discarded.
+
+### Access without being an administrator
+
 ```sql
-CREATE EXTENSION pg_stat_statements;
-
-SELECT query, calls, total_exec_time, rows
-  FROM pg_stat_statements
- ORDER BY calls DESC
- LIMIT 10;
+grant pg_monitor to support;
 ```
 
-Unlike `log_min_duration_statement` (which only captures *slow* queries), `pg_stat_statements` aggregates *every* distinct query pattern (with literals normalized out) — `calls`, total execution time, rows returned — regardless of speed. A query that individually takes 2ms but runs 50,000 times/second can dominate server load while never once triggering a slow-query log entry; sorting by `calls` or total time is how that pattern actually gets found. `SELECT pg_stat_statements_reset();` clears accumulated statistics when a fresh baseline is needed (e.g., after a deploy).
-
-### Finding what's blocking what: `pg_locks` and `pg_blocking_pids()`
-
-```sql
--- what's locked, and is the lock granted or waiting?
-SELECT pid, locktype, mode, granted,
-       relation::REGCLASS::TEXT AS locked_object
-  FROM pg_locks
- WHERE relation IS NOT NULL
- ORDER BY relation, granted DESC;
-
--- the actual blocker → blocked relationship (PostgreSQL 9.6+)
-SELECT p.pid, p.query, s.pid AS blocker_pid, s.query AS blocker_query
-  FROM pg_stat_activity p
-  JOIN pg_stat_activity s ON (s.pid = ANY(pg_blocking_pids(p.pid)));
-```
-
-`pg_locks` alone only shows resource contention — two PIDs wanting the same object — without stating cause and effect. `pg_blocking_pids(pid)` (added in PostgreSQL 9.6) closes that gap directly: given a blocked process's PID, it returns the array of PIDs actually blocking it, which the second query joins back against `pg_stat_activity` to show both queries side by side — the stuck query and the one holding the lock it's waiting on.
+A common user sees the other sessions, but not the text of their queries. The `pg_monitor` role gives this vision, without giving access to the tables.
 
 ## Trade-offs
 
-- **`idle in transaction (aborted)` is invisible before PostgreSQL 9.2** — this `state` value doesn't exist in older versions, which only report `current_query` with no separate state tracking; if triaging an old, unsupported PostgreSQL version, the diagnostic signal simply isn't there.
-- **`pg_stat_statements` truncates query text and caps tracked patterns** — the `query` column shows up to 1,024 characters, and the module only remembers the first N distinct query patterns it sees (`pg_stat_statements.max`, default several thousand) before evicting the least-used ones; a workload with extremely high query-shape variance (e.g., dynamically generated SQL with unparameterized literals) can blow past this and lose visibility into rarer patterns.
-```sql
--- raise the tracked-pattern ceiling (requires a restart)
--- postgresql.conf: pg_stat_statements.max = 10000
-```
-- **A `SECURITY DEFINER` wrapper function is powerful and easy to get wrong** — forgetting the `REVOKE ALL ... FROM PUBLIC` step leaves the elevated-privilege function callable by *any* authenticated user, effectively handing out superuser-level visibility into every query on the server by accident.
-- **Book vs. today**: the `SECURITY DEFINER`-wrapper-function dance for `pg_stat_activity`/`pg_stat_statements` predates PostgreSQL's built-in **predefined roles** (`pg_monitor`, `pg_read_all_stats`, `pg_read_all_settings`), introduced in **PostgreSQL 10** — before this book's PostgreSQL 12 baseline. Today, the entire custom-function setup collapses to one line: `GRANT pg_monitor TO db_mon;` grants a monitoring account full read access to `pg_stat_activity`, `pg_stat_statements`, and other stats views directly, with no wrapper function, no `REVOKE`, and no risk of forgetting the revoke step. The book's manual technique still works and is worth understanding (it's the same underlying mechanism many older or custom monitoring setups still use), but isn't the simplest current path.
+- **The text of the queries can have personal data,** if the application joins values into the SQL. Use parameters.
+- **The statistics are lost with a reset.** For the history, save them every hour, or use a monitoring tool.
+- **If the database is calm and the application is slow,** look for the time between them: the network, the pool, or many small queries (N+1).
 
 ## Documentation Links
 

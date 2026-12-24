@@ -1,93 +1,104 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 title: "Troubleshooting com pg_stat_activity, pg_stat_statements e Locks"
-summary: Lendo o estado de conexão ao vivo via pg_stat_activity, encontrando consultas de alta frequência (não só lentas) via pg_stat_statements, e rastreando cadeias de bloqueador-para-bloqueado com pg_locks + pg_blocking_pids(); mais o papel predefinido pg_monitor, que substitui as funções wrapper SECURITY DEFINER feitas à mão do livro.
+summary: Três consultas prontas para investigar um PostgreSQL lento: o que roda agora, quem bloqueia quem e o que gasta mais.
 ---
 ## Objective
 
-Três views embutidas respondem a quase toda pergunta de "o que o banco de dados está fazendo agora, e por que está lento?": `pg_stat_activity` (o que toda conexão está fazendo neste instante), `pg_stat_statements` (desempenho agregado de todo padrão de consulta ao longo do tempo), e `pg_locks` combinado com `pg_blocking_pids()` (quem está bloqueando quem). Nenhuma delas exige ferramental externo; fazem parte do próprio PostgreSQL, mas duas das três vêm trancadas por padrão e precisam de configuração deliberada antes de um não superusuário poder usá-las para monitoramento rotineiro.
+"O banco está lento." Três perguntas resolvem a maioria dos casos: o que está rodando **agora**, quem está esperando por quem, e qual consulta gasta mais tempo **ao longo do dia**. Esta lição tem uma consulta pronta para cada uma e uma ordem para investigar.
 
 ## Use Cases
 
-- Diagnosticar um pico súbito em conexões ativas ou duração de consulta em tempo real via `pg_stat_activity`, sem esperar os logs se atualizarem.
-- Encontrar a consulta que é silenciosamente responsável por 50% da carga total do banco de dados, não porque alguma execução individual seja lenta, mas porque roda constantemente (`pg_stat_statements`, ordenada por `calls` ou tempo total).
-- Rastrear exatamente qual sessão está bloqueando uma transação travada, e qual consulta ela está rodando, em vez de adivinhar só pelos sintomas (`pg_locks` + `pg_blocking_pids()`).
-- Construir um dashboard de monitoramento ou uma regra de alerta que precisa de acesso de leitura a esses dados sem conceder privilégios completos de superusuário à conta de monitoramento.
+- Investigar uma lentidão que está acontecendo agora.
+- Descobrir qual consulta otimizar primeiro.
+- Dar acesso para alguém ver a atividade sem ser administrador.
 
 ## Deep Dive
 
-### `pg_stat_activity`: o que toda conexão está fazendo agora mesmo
+Rodei tudo com PostgreSQL 17.
+
+### 1. O que está rodando agora?
 
 ```sql
-SELECT pid, usename, state, wait_event, query_start, query
-  FROM pg_stat_activity;
+select pid, state, wait_event_type, wait_event,
+       age(now(), query_start) as running_for,
+       left(query, 80) as query
+from pg_stat_activity
+where state <> 'idle' and pid <> pg_backend_pid()
+order by query_start;
 ```
 
-Colunas-chave: `pid` (o process id do SO, útil para `kill`/correlacionar com `strace`), `state` (`active`, `idle`, `idle in transaction`, ou o mais alarmante `idle in transaction (aborted)`: uma transação que sofreu um erro e nunca foi revertida ou desconectada, um sintoma clássico de vazamento de conexão), `wait_event` (o que uma consulta bloqueada está esperando: um lock, I/O de disco, um worker em segundo plano), e `query`/`query_start` (a instrução atual ou mais recente e quando começou). `state_change` diz há quanto tempo uma conexão está sentada em seu estado atual: uma sessão travada em `idle in transaction` por horas é um forte sinal de um bug de aplicação mantendo uma transação aberta.
+O `wait_event_type` diz o que ela espera:
 
-### Tornando `pg_stat_activity` e `pg_stat_statements` seguros para não superusuários
+| Valor | Significado |
+|---|---|
+| vazio | usando o processador |
+| `IO` | lendo ou escrevendo no disco |
+| `Lock` | esperando outra transação |
+| `Client` | esperando a aplicação |
 
-Por padrão, só um superusuário consegue ver o conteúdo completo dessas views (o texto da consulta e os detalhes de conexão ficam escondidos de outros usuários, por um bom motivo: podem vazar dados sensíveis). A técnica histórica para delegar acesso de leitura sem conceder superusuário era uma função wrapper `SECURITY DEFINER`:
+`Client` com `idle in transaction` é a aplicação que abriu uma transação e parou.
+
+### 2. Quem está esperando por quem?
 
 ```sql
-CREATE OR REPLACE FUNCTION pg_stat_activity() RETURNS SETOF pg_stat_activity AS $$
-    SELECT * FROM pg_stat_activity;
-$$ LANGUAGE sql SECURITY DEFINER;
-
-REVOKE ALL ON FUNCTION pg_stat_activity() FROM PUBLIC;
-
-CREATE USER db_mon WITH PASSWORD 'somepass';
-GRANT EXECUTE ON FUNCTION pg_stat_activity() TO db_mon;
+select w.pid as waiting, left(w.query, 50) as waiting_query,
+       b.pid as blocking, b.state as blocking_state, left(b.query, 50) as last_query
+from pg_stat_activity w
+cross join lateral unnest(pg_blocking_pids(w.pid)) as x(pid)
+join pg_stat_activity b on b.pid = x.pid;
 ```
 
-`SECURITY DEFINER` faz a função executar com os privilégios de quem a *criou* (um superusuário), não de quem a *chama*, então uma função criada por `postgres` e depois concedida a `db_mon` deixa `db_mon` ver o conteúdo irrestrito da view através da função, sem nunca ser superusuário ele mesmo. O mesmo padrão se aplica ao pé da letra a `pg_stat_statements`.
+Se a lista está vazia, ninguém está bloqueado, e o problema é outro. Para tirar quem bloqueia, veja `postgresql-terminating-rogue-connections`.
 
-### `pg_stat_statements`: desempenho agregado de consulta ao longo do tempo
+Para ter o histórico, ligue o `log_lock_waits`. O log passa a dizer:
+
+```text
+process 291 still waiting for ShareLock on transaction 753 after 1005.783 ms
+```
+
+### 3. Qual consulta gasta mais?
 
 ```sql
--- one-time setup: postgresql.conf, then restart
-shared_preload_libraries = 'pg_stat_statements'
+select calls,
+       round(total_exec_time::numeric)    as total_ms,
+       round(mean_exec_time::numeric, 2)  as average_ms,
+       left(query, 80)                    as query
+from pg_stat_statements
+order by total_exec_time desc
+limit 10;
 ```
+
+Em 4 segundos de carga:
+
+| calls | total_ms | average_ms | query |
+|---|---|---|---|
+| 35346 | **4083** | 0.12 | `UPDATE pgbench_branches ...` |
+| 35346 | 1131 | 0.03 | `UPDATE pgbench_tellers ...` |
+| 35346 | 785 | 0.02 | `UPDATE pgbench_accounts ...` |
+
+Ordene pelo **total**, não pela média. A primeira consulta leva 0,12 ms e nunca aparece em um log de consultas lentas. Mesmo assim, foi onde a maior parte do tempo passou.
+
+Para ligar, coloque `pg_stat_statements` no `shared_preload_libraries`, reinicie e rode `create extension pg_stat_statements`. Para medir um período, rode `select pg_stat_statements_reset()` no começo.
+
+### 4. E só então, o plano
+
+Com a consulta na mão, o `explain (analyze, buffers)` mostra por que ela é lenta. Procure a diferença entre o `rows` estimado e o real, e um `Seq Scan` com muitas linhas descartadas.
+
+### Acesso sem ser administrador
+
 ```sql
-CREATE EXTENSION pg_stat_statements;
-
-SELECT query, calls, total_exec_time, rows
-  FROM pg_stat_statements
- ORDER BY calls DESC
- LIMIT 10;
+grant pg_monitor to support;
 ```
 
-Diferente de `log_min_duration_statement` (que só captura consultas *lentas*), `pg_stat_statements` agrega *todo* padrão de consulta distinto (com os literais normalizados) — `calls`, tempo total de execução, linhas retornadas — independentemente da velocidade. Uma consulta que individualmente leva 2ms mas roda 50.000 vezes por segundo pode dominar a carga do servidor sem nunca disparar uma entrada de log de consulta lenta; ordenar por `calls` ou tempo total é como esse padrão de fato é encontrado. `SELECT pg_stat_statements_reset();` limpa as estatísticas acumuladas quando uma baseline nova é necessária (por exemplo, depois de um deploy).
-
-### Encontrando o que está bloqueando o quê: `pg_locks` e `pg_blocking_pids()`
-
-```sql
--- what's locked, and is the lock granted or waiting?
-SELECT pid, locktype, mode, granted,
-       relation::REGCLASS::TEXT AS locked_object
-  FROM pg_locks
- WHERE relation IS NOT NULL
- ORDER BY relation, granted DESC;
-
--- the actual blocker → blocked relationship (PostgreSQL 9.6+)
-SELECT p.pid, p.query, s.pid AS blocker_pid, s.query AS blocker_query
-  FROM pg_stat_activity p
-  JOIN pg_stat_activity s ON (s.pid = ANY(pg_blocking_pids(p.pid)));
-```
-
-`pg_locks` sozinha só mostra disputa por recurso (dois PIDs querendo o mesmo objeto) sem declarar causa e efeito. `pg_blocking_pids(pid)` (adicionada no PostgreSQL 9.6) fecha essa lacuna diretamente: dado o PID de um processo bloqueado, ela retorna o array de PIDs de fato bloqueando-o, que a segunda consulta une de volta contra `pg_stat_activity` para mostrar as duas consultas lado a lado: a consulta travada e a que segura o lock que ela está esperando.
+Um usuário comum vê as outras sessões, mas não o texto das consultas delas. A role `pg_monitor` dá essa visão, sem dar acesso às tabelas.
 
 ## Trade-offs
 
-- **`idle in transaction (aborted)` é invisível antes do PostgreSQL 9.2**: esse valor de `state` não existe em versões mais antigas, que só reportam `current_query` sem rastreamento de estado separado; ao fazer triagem de uma versão antiga e sem suporte do PostgreSQL, o sinal diagnóstico simplesmente não está lá.
-- **`pg_stat_statements` trunca o texto da consulta e limita os padrões rastreados**: a coluna `query` mostra até 1.024 caracteres, e o módulo só lembra os primeiros N padrões de consulta distintos que vê (`pg_stat_statements.max`, com padrão de vários milhares) antes de descartar os menos usados; uma carga de trabalho com variância extremamente alta na forma das consultas (por exemplo, SQL gerado dinamicamente com literais não parametrizados) pode ultrapassar isso e perder visibilidade sobre padrões mais raros.
-```sql
--- raise the tracked-pattern ceiling (requires a restart)
--- postgresql.conf: pg_stat_statements.max = 10000
-```
-- **Uma função wrapper `SECURITY DEFINER` é poderosa e fácil de errar**: esquecer o passo `REVOKE ALL ... FROM PUBLIC` deixa a função de privilégio elevado chamável por *qualquer* usuário autenticado, efetivamente distribuindo visibilidade em nível de superusuário sobre toda consulta no servidor por acidente.
-- **Livro vs. hoje**: a dança de função wrapper `SECURITY DEFINER` para `pg_stat_activity`/`pg_stat_statements` é anterior aos **papéis predefinidos** embutidos do PostgreSQL (`pg_monitor`, `pg_read_all_stats`, `pg_read_all_settings`), introduzidos no **PostgreSQL 10**, antes da própria versão-base PostgreSQL 12 deste livro. Hoje, a configuração de função customizada inteira se reduz a uma linha: `GRANT pg_monitor TO db_mon;` concede a uma conta de monitoramento acesso de leitura completo a `pg_stat_activity`, `pg_stat_statements` e outras views de estatística diretamente, sem função wrapper, sem `REVOKE`, e sem risco de esquecer o passo de revogação. A técnica manual do livro ainda funciona e vale a pena entender (é o mesmo mecanismo de base que muitas configurações de monitoramento mais antigas ou customizadas ainda usam), mas não é o caminho atual mais simples.
+- **O texto das consultas pode ter dados pessoais,** se a aplicação junta valores no SQL. Use parâmetros.
+- **As estatísticas se perdem com um reset.** Para ter o histórico, salve-as a cada hora, ou use uma ferramenta de monitoramento.
+- **Se o banco está calmo e a aplicação está lenta,** procure o tempo entre os dois: a rede, o pool, ou muitas consultas pequenas (N+1).
 
 ## Documentation Links
 

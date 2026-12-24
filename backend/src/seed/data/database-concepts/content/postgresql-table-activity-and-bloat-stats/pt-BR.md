@@ -1,89 +1,108 @@
 ---
-version: 1.0
-updatedAt: 2026-08-01
+version: 1.1
+updatedAt: 2026-12-24
 title: "Encontrando Suas Tabelas Mais Movimentadas: Estatísticas de Atividade e Bloat no PostgreSQL"
-summary: Como ranquear tabelas e índices por tamanho (pg_total_relation_size), por atividade de escrita/leitura (pg_stat_user_tables, pg_stat_user_indexes), e por bloat (a extensão pgstattuple), e como as colunas last_seq_scan/last_idx_scan do PostgreSQL 16 resolvem a própria reclamação do livro de que contadores de atividade não têm timestamp associado.
+summary: Por que uma tabela cresce sem receber dados, como ver e limpar o desperdício e como achar índices que ninguém usa.
 ---
 ## Objective
 
-Antes de uma tabela ou índice virar um incidente de produção, as próprias views de estatística do PostgreSQL já conseguem dizer quais são grandes, quais estão quentes e quais estão bloated, sem nenhuma ferramenta externa necessária. Saber isso com antecedência transforma "por que o banco está lento" em uma pergunta direcionada em vez de um jogo de adivinhação.
+Uma tabela com 500.000 linhas foi de 67 MB para 269 MB sem receber uma única linha nova. No PostgreSQL, atualizar cria uma cópia nova da linha, e a antiga continua ocupando espaço. Esta lição mostra como ver esse desperdício, como limpá-lo e por que o arquivo não diminui.
 
 ## Use Cases
 
-- Decidir quais tabelas merecem seu próprio tablespace ou configurações de `autovacuum` mais agressivas, com base em tamanho e volume de escrita reais em vez de achismo.
-- Identificar um índice raramente usado e seguro de apagar, versus um lido constantemente e que vale a pena proteger de remoção acidental.
-- Confirmar que uma tabela que todo mundo presume ser "só para logging" é na verdade a maior fonte de carga de escrita do banco inteiro.
-- Medir exatamente quanto do espaço em disco de uma tabela é espaço morto reutilizável antes de decidir se ela precisa de um `VACUUM FULL`/`CLUSTER`.
+- Descobrir por que uma tabela cresce sem receber dados.
+- Decidir se o `autovacuum` precisa de um ajuste.
+- Achar índices que ninguém usa.
 
 ## Deep Dive
 
-### Ranqueando tabelas e índices por tamanho
+Rodei tudo com PostgreSQL 17. Desliguei o `autovacuum` nesta tabela para ver o efeito.
+
+### O desperdício
+
+Atualizei todas as linhas 3 vezes:
+
+| | Antes | Depois |
+|---|---|---|
+| Tabela | 67 MB | **269 MB** |
+| Índice | 11 MB | 21 MB |
+| `select count(*)` | 16 ms | 80 ms |
+
+### Veja
 
 ```sql
-SELECT oid::regclass::text AS table_name,
-       pg_size_pretty(pg_total_relation_size(oid)) AS total_size
-  FROM pg_class
- WHERE relkind = 'r'
-   AND relpages > 0
- ORDER BY pg_total_relation_size(oid) DESC
- LIMIT 20;
+select relname,
+       pg_size_pretty(pg_total_relation_size(relid)) as size,
+       n_live_tup, n_dead_tup,
+       last_autovacuum
+from pg_stat_user_tables
+order by n_dead_tup desc
+limit 10;
 ```
 
-`pg_total_relation_size` inclui os dados TOAST de uma tabela e todo índice sobre ela, então o ranking reflete o espaço real ocupado pelo objeto, não só o heap. A consulta equivalente contra `pg_index` (usando `pg_relation_size(indexrelid)`) ranqueia índices da mesma forma; índices grandes que não são chave primária são bons candidatos para revisão: um índice parcial ou uma chave composta mais seletiva pode cobrir as mesmas consultas de forma bem mais barata.
-
-### Ranqueando por atividade de escrita
+Ele mostrou 500.000 vivas e 1.500.000 mortas. É uma estimativa, e é barata. Para uma medida exata, use o `pgstattuple`, que lê a tabela inteira:
 
 ```sql
-SELECT relid::regclass AS table_name,
-       n_tup_ins AS inserts,
-       n_tup_hot_upd + n_tup_upd AS updates,
-       n_tup_del AS deletes
-  FROM pg_stat_user_tables
- ORDER BY (n_tup_ins + n_tup_upd + n_tup_hot_upd + n_tup_del) DESC
- LIMIT 20;
+create extension pgstattuple;
+select tuple_percent, dead_tuple_percent, free_percent from pgstattuple('orders');
+-- 23.54 | 0 | 72.75
 ```
 
-Tabelas com uma taxa alta de rotatividade de linhas são as mais propensas a precisar de ajuste manual de `autovacuum`/`autoanalyze`: uma tabela que o `autovacuum` não consegue acompanhar é uma fonte constante de bloat.
+Olhe também o `free_percent`: as linhas mortas já tinham sido removidas dentro das páginas, e o que sobrou foi **73% de espaço vazio**.
 
-### Ranqueando por atividade de leitura
+### Limpe
+
+| Comando | Tamanho depois | Bloqueia a tabela? |
+|---|---|---|
+| `vacuum` | 270 MB, com o espaço livre para reuso | não |
+| `vacuum full` | **67 MB** | **sim**, até a leitura |
+
+Depois do `vacuum` comum, atualizei tudo de novo e a tabela continuou em 270 MB: o espaço foi reaproveitado. Esse é o estado normal. O `vacuum full` é só para uma tabela que não vai crescer de novo. A extensão `pg_repack` faz o mesmo, bloqueando por muito pouco tempo.
+
+### Quando o `vacuum` não limpa
+
+Deixei uma transação aberta em outra conexão e rodei o `vacuum`:
+
+```text
+tuples: 0 removed, 1000000 remain, 500000 are dead but not yet removable
+```
+
+Ele não pôde remover nada, porque aquela transação ainda poderia precisar das linhas antigas. Uma transação esquecida, ou um slot de replicação abandonado, faz **todas** as tabelas crescerem. Veja a mais antiga:
 
 ```sql
-SELECT relid::regclass AS table_name,
-       coalesce(seq_scan, 0) AS sequential_scans,
-       coalesce(idx_scan, 0) AS index_scans,
-       coalesce(seq_tup_read, 0) AS table_matches,
-       coalesce(idx_tup_fetch, 0) AS index_matches
-  FROM pg_stat_user_tables
- ORDER BY (coalesce(seq_scan, 0) + coalesce(idx_scan, 0)) DESC,
-          (coalesce(seq_tup_read, 0) + coalesce(idx_tup_fetch, 0)) DESC
- LIMIT 20;
+select pid, state, age(now(), xact_start) as open_for, left(query, 60)
+from pg_stat_activity
+where xact_start is not null
+order by xact_start
+limit 5;
 ```
 
-Uma tabela alta em scans sequenciais em relação a scans de índice ou está sem um índice útil ou tem um padrão de consulta para o qual o planejador não consegue usar um. A mesma consulta contra `pg_stat_user_indexes` (ordenada por `idx_scan`) revela o outro lado: índices que quase nunca são usados, que custam overhead de escrita sem nenhum benefício de leitura.
+### Ajuste para uma tabela grande
 
-### Resetando contadores para medir uma taxa, não um total acumulado
+Por padrão, o `autovacuum` age quando 20% da tabela está morta. Em 100 milhões de linhas, são 20 milhões. Reduza só nessa tabela:
 
 ```sql
-SELECT pg_stat_reset();
+alter table events set (autovacuum_vacuum_scale_factor = 0.02);
 ```
 
-Todo contador acima acumula desde a inicialização do servidor (ou o último reset) sem nenhum timestamp associado; comparar "inserts hoje" contra "inserts este ano" exige resetar primeiro ou tirar um snapshot e calcular a diferença você mesmo.
-
-### Bloat exato com pgstattuple
+### Índices que ninguém usa
 
 ```sql
-CREATE EXTENSION pgstattuple;
-
-SELECT * FROM pgstattuple('orders');
+select indexrelname, idx_scan, last_idx_scan,
+       pg_size_pretty(pg_relation_size(indexrelid)) as size
+from pg_stat_user_indexes
+order by idx_scan, pg_relation_size(indexrelid) desc;
 ```
 
-`pgstattuple()` realiza uma varredura completa da tabela e retorna números exatos: `dead_tuple_percent`, `free_percent`, e assim por diante. Um `free_percent` alto significa que a tabela é majoritariamente espaço vazio reutilizável e é uma forte candidata a `CLUSTER` ou `VACUUM FULL`; uma tabela que continua acumulando bloat apesar de execuções regulares de `autovacuum` vale a pena sinalizar para a equipe dona do schema, já que o conserto muitas vezes é uma mudança no padrão de acesso em nível de aplicação, não uma configuração do banco.
+Cada índice deixa as escritas mais lentas. Antes de apagar um com zero usos, confira também as réplicas, que têm a própria contagem, e se ele garante uma regra `unique`.
+
+Uma atualização que não muda uma coluna indexada, com espaço livre na página, não mexe nos índices. Com `fillfactor = 70`, 8.691 de 10.000 atualizações usaram esse caminho. Depois que criei um índice na coluna alterada: **zero**.
 
 ## Trade-offs
 
-- **A exatidão do `pgstattuple()` custa uma varredura completa da tabela.** Em uma tabela de vários GB sob carga de produção, essa varredura em si adiciona pressão de I/O; o `pgstattuple_approx()` (disponível desde o PostgreSQL 9.5, não mencionado nesta receita) troca um pouco de precisão por uma estimativa muito mais barata, sem varredura completa, e geralmente é a melhor primeira checagem antes de recorrer à versão exata.
-- **Todas essas views são por banco de dados.** Uma instância PostgreSQL com uma dúzia de bancos precisa de uma dúzia de conexões para construir um panorama completo em nível de instância; não existe uma view agregada entre bancos de dados.
-- **Livro vs. hoje**: a própria reclamação do livro ("não há timestamp associado" a esses contadores, forçando um fluxo manual de reset-e-diferença para medir uma taxa) tem uma solução parcial desde o **PostgreSQL 16**: `pg_stat_user_tables` (e a view de índice equivalente) ganharam colunas `last_seq_scan` e `last_idx_scan`, dando uma resposta direta a "quando essa tabela foi varrida dessa forma pela última vez" sem resetar nada. Isso não substitui `pg_stat_reset()` para medir uma taxa de mudança, mas fecha a lacuna específica de "quão recente é essa atividade" que o livro aponta como limitação.
+- **Um pouco de desperdício é normal e saudável.** Preocupe-se quando passar da metade da tabela.
+- **Para apagar dados antigos por data, use partições:** remover uma não deixa desperdício.
+- **Nunca desligue o `autovacuum`.** Se ele incomoda, costuma ser porque roda pouco.
 
 ## Documentation Links
 

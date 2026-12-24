@@ -1,99 +1,93 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 title: "Pooling e Proxy de Conexões: HAProxy e PgBouncer"
-summary: Dimensionar um pool de conexões a partir de princípios básicos de RAM, CPU e disco, rotear escritas e leituras por pares frontend-backend do HAProxy com balanceamento leastconn, e multiplexar muitos clientes em poucas conexões reais do PostgreSQL com as trocas de pool_mode session/transaction/statement do PgBouncer.
+summary: Como o PgBouncer atende 100 clientes com 10 conexões, e o que para de funcionar quando você o coloca no meio.
 ---
 ## Objective
 
-Uma conexão PostgreSQL é cara: cada uma é um processo completo do sistema operacional com sua própria pegada de memória, e o desempenho degrada quando as conexões ativas passam de aproximadamente 2-3x o número de núcleos de CPU. As aplicações, enquanto isso, querem abrir conexões à vontade. Duas camadas fecham essa lacuna: o HAProxy fica na frente do cluster para abstrair *com qual servidor* um cliente fala (roteando escritas para o primário e espalhando leituras pelas réplicas), e o PgBouncer fica na frente do próprio PostgreSQL para abstrair *quantas conexões reais* são de fato necessárias, multiplexando muitas conexões de clientes em um pool muito menor de conexões com o banco.
+Cada conexão do PostgreSQL é um processo, e a quantidade é limitada. Com várias instâncias da aplicação, o limite acaba rápido. O PgBouncer recebe centenas de clientes e usa poucas conexões reais. Esta lição mede o ganho e mostra o que **para de funcionar** quando você o coloca no meio.
 
 ## Use Cases
 
-- Impedir que uma frota de servidores de aplicação (cada um com seu próprio pool de conexões) sobrecarregue coletivamente o PostgreSQL com muito mais conexões do que o hardware consegue atender com eficiência.
-- Rotear tráfego somente leitura entre várias réplicas standby via balanceamento `leastconn` do HAProxy, para que as réplicas façam trabalho útil em vez de ficarem ociosas como alvos de failover puros.
-- Reduzir o custo por conexão em aplicações que abrem (e abandonam) conexões com frequência, fazendo o PgBouncer reciclar um pequeno conjunto de conexões reais do PostgreSQL em vez de o sistema operacional criar um novo processo de backend por cliente.
-- Dimensionar um pool de conexões a partir de princípios básicos (RAM disponível, núcleos de CPU, discos) em vez de chutar um número redondo.
+- Resolver o erro `too many clients already`.
+- Preparar o banco para muitas instâncias ou para funções serverless.
+- Mandar as escritas para o servidor certo depois de uma falha.
 
 ## Deep Dive
 
-### Dimensionando o pool antes de configurar qualquer coisa
+Rodei tudo com PostgreSQL 17, com um limite de 60 conexões, e PgBouncer 1.26.
 
-A fórmula do livro: estime a RAM por conexão como 8 MB de base mais 4× o `work_mem` e veja quantas delas cabem em metade da RAM do servidor; separadamente, estime um teto ligado a CPU/E/S como `2 × núcleos + discos` (+100 se for SSD). O *menor* dos dois números é o teto prático de conexões: o recurso mais escasso define o limite.
+### O ganho
 
-```
-Baseado em RAM:  (RAM_MB / 2) / (8 + 4 × work_mem_MB)
-Baseado em CPU:  (2 × núcleos) + discos   (+100 se for SSD)
-pool_size = min(baseado em RAM, baseado em CPU)
-```
+| Teste | Direto | Com PgBouncer, 10 conexões reais |
+|---|---|---|
+| 100 clientes | **erro**, `too many clients already` | 47.943 consultas por segundo |
+| 50 clientes, abrindo uma conexão para cada consulta | 2.494 por segundo | 6.959 por segundo |
 
-Um exemplo resolvido do livro: 32 GB de RAM, 8 núcleos, 8 discos, `work_mem = 8MB` → a RAM permite cerca de 409 conexões, mas CPU/E/S limitam a 24. O número menor vence: o pool deveria mirar algo próximo de 24, não 409, porque CPU/E/S é o gargalo real aqui.
+Cem clientes dividiram 10 conexões. Isso funciona porque cada consulta é curta: a conexão fica livre a maior parte do tempo.
 
-### HAProxy: roteando para o nó certo
-
-```
-frontend ft_postgresql
-    bind *:5432
-    default_backend bk_db
-
-backend bk_db
-    option pgsql-check user haproxy_check
-    server postgresql_primary pgha1:5432 check
-```
-
-Um frontend escuta em uma porta e encaminha para um backend; o backend lista os servidores PostgreSQL candidatos e como verificar sua saúde (`pgsql-check`, usando um role dedicado só de login que não precisa de acesso ao banco, apenas o suficiente para provar que o servidor responde). Para escalar leituras, um segundo par frontend/backend em outra porta (por exemplo `5500`) lista todas as réplicas com `balance leastconn`, enviando cada nova sessão para o nó que tiver menos conexões no momento:
-
-```
-frontend ft_pg_ro
-    bind *:5500
-    default_backend bk_pg_ro
-
-backend bk_pg_ro
-    balance leastconn
-    option pgsql-check user haproxy_check
-    server postgresql_pgha1 pgha1:5432 check
-    server postgresql_pgha2 pgha2:5432 check
-    server postgresql_pgha3 pgha3:5432 check
-```
-
-Aplicações que toleram atraso das réplicas apontam o tráfego pesado de leitura para a porta de leitura; o tráfego de escrita fica na porta exclusiva do primário. É o mesmo princípio de abstração de um IP virtual (esconder qual nó físico é "o" primário), mas estendido para balancear carga entre muitas réplicas de leitura ao mesmo tempo, algo que um único IP virtual não consegue fazer.
-
-### PgBouncer: multiplexando muitos clientes em poucas conexões reais
+### A configuração
 
 ```ini
 [databases]
-* = host=pgha1
+app = host=10.0.0.10 port=5432
 
 [pgbouncer]
-listen_addr = *
-auth_type = md5
-admin_users = postgres
+listen_port = 6432
+pool_mode = transaction
 max_client_conn = 1000
-default_pool_size = 25
-reserve_pool_size = 5
+default_pool_size = 10
+max_prepared_statements = 100
 ```
 
-`default_pool_size` é por usuário e por banco: a contagem ideal de conexões calculada pela fórmula de dimensionamento acima. `max_client_conn` limita quantas conexões de *clientes* o próprio PgBouncer aceita (muito mais que o pool real, já que os clientes esperam em uma fila interna em vez de cada um ocupar uma conexão real do PostgreSQL). A autenticação é tratada por um arquivo `userlist.txt` separado que o próprio PgBouncer mantém, já que ele não é uma extensão do PostgreSQL e não tem acesso direto a `pg_authid`.
+O `pool_mode` decide quando a conexão volta para o pool:
 
-### `pool_mode`: a configuração que muda a compatibilidade com a aplicação
+| Modo | Volta | Para |
+|---|---|---|
+| `session` | quando o cliente desconecta | compatibilidade total, pouco ganho |
+| `transaction` | no fim de cada transação | a escolha comum |
 
-- **`session`** (padrão): uma conexão fica atribuída a um cliente até ele desconectar. É o mais seguro, mas um cliente que nunca desconecta (ou uma aplicação com má higiene de conexões) pode monopolizar uma vaga indefinidamente.
-- **`transaction`**: uma conexão volta ao pool assim que uma transação faz commit ou abort, permitindo que muito mais clientes compartilhem o mesmo pool pequeno. A contrapartida: estado de sessão (como um `SET` que não é desfeito, ou um cursor que deveria persistir entre transações) quebra, porque a próxima instrução pode cair em outra conexão física.
-- **`statement`**: liberada após cada instrução; transações com várias instruções não são permitidas. Raramente é a escolha certa para uma carga PostgreSQL de propósito geral.
+### O que quebra no modo `transaction`
 
-O modo `transaction` é o que de fato entrega o benefício de multiplexação do PgBouncer em escala, e é por isso que o livro dedica sua seção "there's more" às ressalvas necessárias para usá-lo com segurança.
+A próxima transação pode usar outra conexão, e o que você deixou na anterior fica para **outra pessoa**. Rodei `set work_mem = '77MB'` em um cliente. Outro cliente, logo depois, perguntou o valor: **77MB**.
+
+| Não use | Troque por |
+|---|---|
+| `set ...` | `set local ...`, dentro da transação |
+| `pg_advisory_lock` | `pg_advisory_xact_lock` |
+| `listen` | uma conexão direta |
+| tabela temporária entre transações | tudo em uma transação |
+
+O caso do `set` é grave se você o usa para dizer quem é o cliente atual, na segurança por linha: um cliente pode ver os dados de outro. Com `set local`, o valor acabou junto com a transação no meu teste.
+
+Os prepared statements, que antes eram um problema, funcionam desde a versão 1.21, com `max_prepared_statements` maior que zero. No meu teste: 45.350 por segundo, sem erros.
+
+### Quantas conexões?
+
+Comece com o dobro do número de núcleos do processador. Mais conexões que isso costumam só criar uma fila dentro do banco. Lembre-se de somar: 10 instâncias com um pool de 20 são 200 conexões, antes de qualquer PgBouncer.
+
+### E se o servidor muda?
+
+O PgBouncer não sabe qual servidor é o principal. O HAProxy verifica isso a cada 3 segundos, perguntando ao Patroni:
+
+```text
+listen postgres_write
+    bind *:5000
+    option httpchk GET /primary
+    http-check expect status 200
+    default-server inter 3s fall 3 rise 2 on-marked-down shutdown-sessions
+    server pg1 10.0.0.10:5432 check port 8008
+    server pg2 10.0.0.11:5432 check port 8008
+```
+
+Só o principal responde 200 em `/primary`. Depois de uma falha, as conexões novas vão para o servidor novo. Para leitura, crie outra entrada com `GET /replica`.
 
 ## Trade-offs
 
-- **O balanceamento `leastconn` não leva em conta o atraso das réplicas.** A verificação de saúde do HAProxy confirma que uma réplica está *alcançável*, não que está *em dia*; uma aplicação sensível a leituras desatualizadas precisa de sua própria noção de atraso (verificar `pg_last_wal_replay_lsn()`/`pg_stat_replication` antes de confiar em uma réplica), o que o HAProxy sozinho não fornece.
-- **O pool_mode `transaction` troca recursos de sessão por escala.** Qualquer coisa que dependa de estado no escopo da conexão (advisory locks mantidos entre instruções, `LISTEN`/`NOTIFY`, variáveis `SET` de sessão, cursores que deveriam durar mais que uma transação) pode se comportar mal em silêncio no modo `transaction`, porque a próxima instrução do cliente não tem garantia de cair na mesma conexão de backend.
-```ini
-; só é seguro quando a aplicação realmente não depende de estado de sessão
-; entre transações:
-pool_mode = transaction
-```
-- **Regenerar o `userlist.txt` do PgBouncer não acontece automaticamente.** Como o PgBouncer não faz parte do sistema de autenticação do PostgreSQL, um novo role ou uma senha alterada exige reexportar e redistribuir esse arquivo (ou delegar para LDAP/PAM), um passo operacional fácil de esquecer depois da gestão rotineira de usuários.
-- **Livro vs. hoje**: o material de origem trata prepared statements como fundamentalmente incompatíveis com o pool_mode `transaction` ("we generally don't suggest using transaction mode while prepared statements... are present"). Desde o **PgBouncer 1.21** (2023), essa ressalva está em grande parte desatualizada para prepared statements em nível de protocolo: a configuração `max_prepared_statements` (padrão 200 nas versões recentes) permite ao PgBouncer acompanhar e guardar em cache os prepared statements de cada cliente entre conexões do pool, preparando-os de novo automaticamente em qualquer backend em que o cliente cair. Isso fecha exatamente a lacuna sobre a qual o livro alerta, no caso comum de consultas preparadas em nível de protocolo (não em nível de instrução SQL `PREPARE`).
+- **Se a aplicação tem uma instância só, o pool dela basta** (o HikariCP, por exemplo).
+- **O PgBouncer vira mais um ponto de falha.** Tenha dois, ou coloque um ao lado de cada aplicação.
+- **Migrations e backups devem se conectar direto,** sem passar pelo pool.
 
 ## Documentation Links
 
