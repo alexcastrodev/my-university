@@ -1,8 +1,10 @@
 ---
+version: 1.1
+updatedAt: 2026-12-24
 title: "Object Storage and the Direct-Upload Pattern"
-description: Why large files should never be streamed through your application server or stored as blobs in a relational database — and how presigned URLs let clients upload straight to object storage while your database only ever holds metadata.
+description: "Five uploads of 200 MB took the server to 1.2 GB of memory. Passing the data through in pieces, 121 MB. Sending straight to the storage, almost nothing. The signed address and the checks that it requires."
 difficulty: Intermediate
-readingTime: 11
+readingTime: 5
 tags:
   - Object Storage
   - Scalability
@@ -20,80 +22,93 @@ related:
 
 ## Overview
 
-A relational database is built to index and query small, structured rows fast — it is not built to hold a 2 GB video file as a blob column, and streaming large uploads through an application server before they land anywhere permanent wastes server memory, connection slots, and time on work that has nothing to do with the server's actual job. **Object storage** (S3, Google Cloud Storage, Azure Blob Storage) is a separate system purpose-built for storing large, immutable-ish files cheaply and serving them back efficiently. The pattern that makes this work end to end is: the file's *bytes* go straight from the client to object storage, and only the file's *metadata* — name, size, owner, storage location — ever touches your database.
+I sent five files of 200 MB at the same time to a Node.js 24 server, in two ways:
 
-## Why Not Upload Through the Server
+| How the server receives | Memory peak |
+|---|---|
+| Joins everything and then saves | **1,192 MB** |
+| Passes each piece along (*stream*) | 121 MB |
 
-Routing a large file through the application server on its way to storage has three concrete costs: the server holds a connection and buffers (or streams) the request body for as long as the upload takes, which for a large file over a slow connection can be minutes; the server's own request timeout has to be tuned to tolerate uploads instead of the fast API calls it otherwise handles; and every byte the client sends passes through infrastructure that gains nothing from seeing it, since a video file isn't going to be validated, transformed, or joined against anything at that layer. Doing this at scale means upload traffic directly competes with — and can starve — the compute the server needs for everything else it does, which is exactly the "uploads made our API slow" complaint that motivates this pattern in practice.
+Many frameworks do the first by default. The second solves the memory, but each byte still passes through your server, and occupies the network twice: in and out.
 
-## The Presigned URL Flow
+The third way is not to receive it. The phone sends **straight** to the storage, and your server only gives permission.
 
-Instead, the server's only job is to hand the client a short-lived, pre-authorized URL that points directly at the storage bucket, and then get out of the way:
+## What Object Storage Is
+
+S3, R2, Google Cloud Storage and others keep files by a name. You save the whole object and read it, without a folder and without changing the middle. It is cheap, keeps copies in several places and accepts any quantity.
+
+| Where | For what |
+|---|---|
+| Object storage | the bytes |
+| Database | who owns it, name, size, type, state, where it is |
+
+Files inside the database make backups and copies slow. For small and few things, such as an icon, it does no harm.
+
+## The Signed Address
 
 ```mermaid
 sequenceDiagram
-    participant Client
-    participant Server
-    participant Storage as Object Storage
-
-    Client->>Server: POST /api/files (filename, size)
-    Server->>Server: create metadata row (status: pending)
-    Server->>Storage: generate presigned PUT URL<br/>(10 min TTL, max 500MB)
-    Storage-->>Server: presigned uploadUrl
-    Server-->>Client: { fileId, uploadUrl }
-    Client->>Storage: PUT bytes directly to uploadUrl
-    Storage-->>Client: 200 OK
-    Note over Server: never sees the file bytes
+    participant C as Phone
+    participant S as Server
+    participant A as Storage
+    C->>S: I want to send photo.jpg, 3 MB
+    S->>S: Check the permission and the size
+    S->>S: Save as pending
+    S-->>C: Address valid for 10 minutes
+    C->>A: PUT with the bytes
+    C->>S: Finished
+    S->>A: Does it exist? What size?
+    S->>S: Change to ready
 ```
 
-The presigned URL is a signature, generated with credentials only the server holds, that grants time-limited permission to perform one specific operation (a PUT to one specific object key) without the uploader needing storage credentials of its own. Constraining it tightly — short expiry, a maximum size, sometimes a required content type — bounds how much damage a leaked or reused URL could do, since anyone holding the URL before it expires could use it.
+```javascript
+const s3 = new S3Client({ requestChecksumCalculation: 'WHEN_REQUIRED' });
 
-## What Goes in the Database vs. the Bucket
-
-The split is deliberate and consistent with treating each store for what it's good at (see Polyglot Persistence): the database holds the searchable, relational, small facts about a file, and the bucket holds the large, opaque bytes.
-
-```
--- files table (relational DB)
-id            UUID PRIMARY KEY
-name          TEXT
-size_bytes    BIGINT
-content_type  TEXT
-owner_id      UUID REFERENCES users(id)
-storage_key   TEXT       -- e.g. "uploads/2026/08/04/<uuid>.mp4"
-status        TEXT       -- 'pending' | 'uploaded' | 'failed'
-created_at    TIMESTAMP
+const uploadUrl = await getSignedUrl(
+  s3,
+  new PutObjectCommand({
+    Bucket: 'uploads',
+    Key: `users/7/${randomUUID()}`,
+    ContentLength: size,
+  }),
+  { expiresIn: 600 },
+);
 ```
 
-`storage_key` is the only link between the two systems — the database never holds the file bytes themselves, only a pointer to where they live in the bucket. Serving the file back later follows the same shape in reverse: look up the row to get `storage_key`, ask the bucket for a presigned *GET* URL (or serve it via a CDN sitting in front of the bucket, per Caching Strategies and CDNs), and hand that URL to the client instead of proxying the bytes through the server.
+The server calculates a signature with its secret key, without even talking to the storage. Whoever has the address can do **that** operation, on **that** name, until the deadline.
 
-## Reacting to a Completed Upload
+The option on the first line avoids an error that is difficult to understand. By default, the current AWS SDK puts into the address the checksum of an **empty** body, and the storage refuses the real file with `BadDigest`. I tested it with SeaweedFS: with the option, the file of the declared size entered (`200`), and a larger one was refused (`403`).
 
-The server hands out the presigned URL before the upload happens, so it doesn't know synchronously when the bytes actually land — the client uploads directly to the bucket, bypassing the server entirely for that step. Object storage systems solve this with **event notifications**: the bucket itself emits an event (e.g. "object created") that the rest of the system can react to, which is what triggers work like generating a video thumbnail or notifying other devices that a new file synced in.
+## The Checks
 
-The naive approach — the bucket calling each interested service directly — doesn't hold up: if the thumbnail service is briefly down or slow, that upload's thumbnail silently never gets generated, with no retry and no record that anything went wrong. This is the same reliability problem Message Brokers: Queues vs. Log-Based Streaming solves in general — the bucket publishes one event to a broker, the broker guarantees at-least-once delivery with retries and a dead-letter queue for anything that can't be delivered, and any number of independent consumers (thumbnailing, real-time sync, push notifications) subscribe to it without the storage layer needing to know any of them exist:
+- **You choose the name**, and it is random. If the name comes from the user, one overwrites the file of another.
+- **Put the size in the signature** (`ContentLength`). Without this, the address accepts any size. The alternative is a `POST` with a policy, which accepts a range.
+- **Do not believe the "finished"** of the phone. Ask the storage whether the object exists and its size.
+- **The declared type can lie.** Look at the first bytes, and open images and documents in an isolated process.
+- **The bucket is private.** To read, use another signed address or a CDN.
+- **Serve the files from another domain.** An HTML or SVG sent by a user, opened on your domain, runs scripts as if it were you.
+- **Allow the origin of your site** in the CORS of the bucket, or the browser refuses.
 
-```mermaid
-flowchart LR
-    Bucket["Bucket<br/>object created event"] --> Broker["Broker<br/>(topic: file-uploaded)"]
-    Broker --> T["thumbnail-svc<br/>generates preview"]
-    Broker --> R["realtime-svc<br/>pushes to other devices"]
-    Broker --> N["notification-svc<br/>sends push notification"]
-```
+## What Is Left Halfway
+
+The phone can ask for an address and disappear. Every day, delete the `pending` records that are more than 24 hours old, together with their objects. For uploads in parts, create a rule in the bucket that removes the incomplete ones: they do not appear in the list, and are charged.
+
+To delete, first mark it in the database and then delete the object. In the opposite order, a failure leaves a record that points to nothing.
+
+Large files need to continue from where they stopped: see [Upload in Parts](chunked-upload-deduplication-and-delta-sync).
 
 ## Trade-offs
 
-- **Direct upload keeps the application server stateless and fast, at the cost of a more involved client** — the client (or its SDK) has to implement a two-step flow (request a URL, then upload to it) instead of a single POST, and has to handle the upload failing independently of the metadata request succeeding.
-- **Presigned URLs avoid distributing storage credentials, but a leaked URL is valid until it expires** — tight scoping (short TTL, one object key, a size ceiling) limits the blast radius but doesn't eliminate it the way a fully server-mediated upload would.
-- **Event-driven post-processing decouples storage from every consumer, but means "uploaded" and "fully processed" (e.g. thumbnail exists) are different points in time** — the client and any UI have to account for a file existing before its thumbnail does, typically via the `status` field or a follow-up event.
-- **Keeping only metadata in the relational database keeps it fast and small, but means file existence and metadata correctness can drift from what's actually in the bucket** — an upload that never completed but left a `pending` metadata row, or a bucket object deleted out-of-band, both require reconciliation logic somewhere.
+- **Straight to the storage**: your server is free, and the checks come later.
+- **Through the server, in pieces**: you check while it arrives, and pay with network and time.
+- **For small files**, such as a 100 KB avatar, passing through the server is simpler.
 
 ## Interview Questions
 
-- Why shouldn't a large file be streamed through the application server on its way to storage, even if the server could technically handle the bandwidth?
-- What does a presigned URL actually grant, and what specifically bounds the risk if one leaks before it expires?
-- Why does the database only store a `storage_key` rather than the file itself, and what does that have in common with the reasoning behind polyglot persistence?
-- Why is calling the thumbnail service directly from the object storage event a worse design than publishing to a broker, and what specific failure does the broker protect against?
-- What does it mean for a file to be "uploaded" but not yet "processed," and how would you represent that distinction in the data model?
+- Why does joining everything in memory take down the server?
+- Who can use a signed address?
+- Why does the server choose the name of the file?
+- How can an SVG sent by a user attack your site?
 
 ## References
 
