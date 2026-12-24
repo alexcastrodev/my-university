@@ -1,49 +1,90 @@
 ---
-version: 1.0
-updatedAt: 2026-09-01
+version: 1.1
+updatedAt: 2026-12-24
 title: "Dois Ponteiros: Varreduras Convergentes e Fast/Slow"
-description: "Dois índices percorrendo uma estrutura em vez de um só — convergindo a partir das extremidades opostas em dados ordenados, ou se movendo em velocidades diferentes para detectar ciclos e encontrar pontos médios — transformando uma varredura aninhada O(n²) em uma única passada O(n), provada correta por um argumento de troca específico para cada problema."
+description: "Achar dois números com uma certa soma entre 200 mil levou 4 segundos com dois laços e 0,16 ms com dois ponteiros. Por que é seguro descartar um número sem testar, e o que quebra se a lista não está em ordem."
 ---
 ## Objetivo
 
-Entenda a técnica de dois ponteiros: percorrer uma estrutura com dois índices em vez de um — convergindo a partir das extremidades opostas ou se movendo na mesma direção em velocidades diferentes — para substituir uma varredura aninhada O(n²) por uma única passada O(n). O truque só funciona por causa de uma garantia estrutural específica (geralmente ordenação, ou um link "next"); não é um botão mágico de O(n) para qualquer loop aninhado.
+Uma lista em ordem, com 200 mil números. Existem dois que somam um certo valor? Quando não existem, o código precisa olhar tudo. Medido no Java 25:
+
+| Como | 50 mil | 200 mil |
+|---|---|---|
+| Dois laços, testando todos os pares | 249 ms | **4.000 ms** |
+| Busca binária para cada número | 1,8 ms | 7,1 ms |
+| `HashMap` | 2,0 ms | 12,7 ms |
+| Dois ponteiros | 0,04 ms | **0,16 ms** |
+
+Dois ponteiros são duas posições que andam pela lista. Cada passo descarta um número para sempre, então são no máximo n passos.
+
+Esta lição mostra por que descartar é seguro, e três jeitos de usar a ideia.
 
 ## Casos de Uso
 
-- **Two Sum em array ordenado** — encontrar o par que soma um valor alvo sem checar todo par.
-- **Container With Most Water / trapping rain water** — a menor das duas paredes de fronteira é sempre a que deve se mover.
-- **3Sum** — fixe um elemento, aplique dois ponteiros no restante (já ordenado).
-- **Merge de dois arrays ordenados** — isso não é um truque separado; é exatamente o mecanismo que o `merge()` do [Mergesort](mergesort) já usa.
-- **Ponteiros fast e slow** — detecção de ciclo e localização do ponto médio de uma lista encadeada em uma única passada, sem memória extra.
+- Achar pares em uma lista em ordem.
+- Juntar duas listas em ordem, como faz o [mergesort](mergesort).
+- Tirar itens repetidos sem criar outra lista.
+- Descobrir se uma lista encadeada anda em círculo.
 
 ## Aprofundamento
 
-### Ponteiros nas extremidades opostas: o argumento de troca
-
-`Two Sum II` (entrada ordenada): `lo` começa no índice 0, `hi` no último índice. Se `a[lo] + a[hi]` é pequeno demais, `lo` precisa se mover pra direita — `a[lo]` combinado com *qualquer* índice que ele poderia alcançar agora é comprovadamente pequeno demais, porque todo outro candidato a `hi` é ≤ o `hi` atual. Simetricamente, se a soma é grande demais, `hi` precisa se mover pra esquerda. Cada comparação elimina um índice da consideração por completo, então os ponteiros podem se mover no máximo n passos combinados antes de se encontrarem — O(n) total, não O(n) por passo.
+### Um em cada ponta
 
 ```java
-public static int[] twoSumSorted(int[] a, int target) {
+static int[] pairWithSum(int[] a, int target) {   // a is in ascending order
     int lo = 0, hi = a.length - 1;
     while (lo < hi) {
-        int sum = a[lo] + a[hi];
-        if (sum == target) return new int[] { lo, hi };
-        if (sum < target) lo++;
-        else hi--;
+        long sum = (long) a[lo] + a[hi];
+        if (sum == target) return new int[] {lo, hi};
+        if (sum < target) lo++;   // a[lo] is too small even with the largest one
+        else hi--;                // a[hi] is too large even with the smallest one
     }
-    return new int[] { -1, -1 };
+    return null;
 }
 ```
 
-`Container With Most Water` usa a mesma estrutura com um argumento de troca mais afiado: a área entre `lo` e `hi` é limitada por `min(a[lo], a[hi]) * (hi - lo)`. Mover a parede *mais alta* só pode diminuir a largura enquanto a altura continua limitada pela mesma parede mais baixa (ou piora) — toda configuração que ela poderia alcançar já é dominada por uma já verificada. Mover a parede *mais baixa* é o único movimento que pode possivelmente encontrar algo mais alto. É por isso que o ponteiro a mover nunca é uma escolha — é forçado.
+Procure 18 em `[2, 7, 11, 15]`:
 
-### Ponteiros na mesma direção: fast e slow
+| `lo` | `hi` | Soma | O que fazer |
+|---|---|---|---|
+| 2 | 15 | 17 | Pequena demais: mova o `lo` |
+| 7 | 15 | 22 | Grande demais: mova o `hi` |
+| 7 | 11 | 18 | Achou |
 
-Uma estrutura bem diferente: os dois ponteiros começam no mesmo lugar e avançam, um no dobro da velocidade do outro. Em uma lista encadeada, se existe um ciclo, o ponteiro rápido eventualmente dá a volta e colide com o lento dentro do laço. Se não existe ciclo, o ponteiro rápido chega em `null` primeiro. Esse é o algoritmo de detecção de ciclo de Floyd, e a mesma relação fast/slow encontra o ponto médio de uma lista em uma única passada: quando `fast` chega ao final, `slow` está exatamente no meio.
+### Por que é seguro descartar
+
+No primeiro passo, 2 + 15 é pequeno demais. O 15 é o **maior** disponível. Então o 2 não serve com ninguém, e pode sair sem mais testes. No segundo, o 7 é o menor disponível, e mesmo assim 7 + 15 é grande demais. Então o 15 pode sair.
+
+Esse raciocínio é o que faz o algoritmo estar certo. Em um problema novo, pergunte: **o que este passo prova sobre o item que estou descartando?** Se não houver resposta, dois ponteiros não servem ali.
+
+### Se a lista não está em ordem
+
+Com `[5, 1, 4]` e alvo 5, a resposta é 1 + 4. O código responde que não existe. Não há exceção nem aviso: ele só está errado.
+
+Ordenar antes custa n × log n, e ainda é muito melhor que dois laços. Mas, se você precisa das posições originais, o `HashMap` é mais simples.
+
+### Um lê, o outro escreve
+
+Os dois podem começar do mesmo lado. Aqui um ponteiro lê tudo, e o outro marca onde escrever o próximo item bom:
 
 ```java
-public static boolean hasCycle(ListNode head) {
-    ListNode slow = head, fast = head;
+static int removeRepeated(int[] a) {   // a is in ascending order
+    int write = 0;
+    for (int read = 0; read < a.length; read++)
+        if (write == 0 || a[read] != a[write - 1]) a[write++] = a[read];
+    return write;   // the answer is in a[0] .. a[write - 1]
+}
+```
+
+`[1, 1, 2, 2, 2, 3]` vira `[1, 2, 3]` no começo do mesmo array, e o método devolve 3. Nenhuma outra lista foi criada. Serve para filtrar qualquer coisa: só a condição muda.
+
+### Um lento, o outro rápido
+
+Uma lista encadeada termina, ou volta para um item anterior? Um ponteiro anda 1 passo, o outro 2. Se há um fim, o rápido chega lá. Se há um círculo, o rápido alcança o lento, porque a distância entre eles cai 1 a cada passo.
+
+```java
+static boolean hasCycle(Node head) {
+    Node slow = head, fast = head;
     while (fast != null && fast.next != null) {
         slow = slow.next;
         fast = fast.next.next;
@@ -53,23 +94,19 @@ public static boolean hasCycle(ListNode head) {
 }
 ```
 
-### Veja acontecendo: convergindo no Two Sum II
+Com 5 milhões de itens, comparado com guardar os já visitados:
 
-Buscando em `[2, 7, 11, 15]` um par que some `18`:
-
-| Passo | lo | hi | a[lo] + a[hi] | Movimento |
-|---|---|---|---|---|
-| 1 | 0 (2) | 3 (15) | 17 | pequeno demais — lo++ |
-| 2 | 1 (7) | 3 (15) | 22 | grande demais — hi-- |
-| 3 | 1 (7) | 2 (11) | 18 | encontrado |
-
-Três comparações para um array de 4 elementos; o loop aninhado de força bruta teria checado até seis pares, e a diferença só aumenta conforme `n` cresce.
+| Como | Tempo | Memória extra |
+|---|---|---|
+| Conjunto de visitados | 995 ms | 69 MB |
+| Lento e rápido | **14 ms** | nenhuma |
 
 ## Trade-offs
 
-- **A variante de extremidades opostas precisa de entrada ordenada** — se os dados ainda não estão ordenados, você paga O(n log n) pra ordenar primeiro, o que só compensa se a varredura de dois ponteiros que vem depois for barata em comparação (e é, O(n), mas a ordenação domina o custo assintótico de qualquer forma).
-- **A corretude é provada por problema, não uma vez para a técnica inteira** — "mover a parede mais baixa é seguro" e "o ponteiro da soma pequena demais precisa avançar" são dois argumentos de troca diferentes; a *forma* do código se transfere entre problemas, mas a prova de que um determinado movimento de ponteiro nunca perde a resposta não se transfere.
-- **Ponteiros fast/slow precisam de acesso "next" em O(1)** — o valor inteiro da técnica em uma lista encadeada é fazer detecção de ciclo sem um conjunto hash auxiliar O(n); em um array de acesso aleatório, um conjunto de visitados costuma ser mais simples e nem precisa do truque.
+- **Precisa de uma ordem**: ou de outra propriedade que permita descartar. Sem ela, use um `HashMap`.
+- **Estouro**: com `int`, 2 bilhões + 2 bilhões dá -294.967.296, e o ponteiro anda para o lado errado. Por isso o código soma com `long`.
+- **Todos os pares, e não só um**: ao achar um, mova os dois ponteiros e continue. Com valores repetidos, decida se quer pular os iguais.
+- **Três números**: fixe um, e use dois ponteiros no resto. É n², ainda muito melhor que n³.
 
 ## Documentation Links
 

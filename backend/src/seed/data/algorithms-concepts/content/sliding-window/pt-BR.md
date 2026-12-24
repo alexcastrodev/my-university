@@ -1,90 +1,120 @@
 ---
-version: 1.0
-updatedAt: 2026-09-01
+version: 1.1
+updatedAt: 2026-12-24
 title: "Sliding Window: Intervalos Contíguos em O(n) Amortizado"
-description: "Manter uma janela contígua sobre um array ou string com dois ponteiros que só avançam — expandindo pra absorver novos elementos, contraindo pra descartar os inválidos — transforma uma varredura que recalcula toda janela em uma única passada O(n) amortizada, pelo mesmo argumento de análise agregada que torna ArrayList.add O(1) amortizado."
+description: "A maior soma de 10 mil números seguidos levou 4,1 segundos somando tudo de novo e 0,8 ms deslizando a janela. Como atualizar em vez de recalcular, e por que números negativos quebram a versão que cresce e encolhe."
 ---
 ## Objetivo
 
-Entenda a técnica de sliding window (janela deslizante): manter um intervalo contíguo sobre um array ou string com dois ponteiros que só avançam — nunca retrocedem — expandindo pra absorver novos elementos e contraindo pra descartar os inválidos. Isso transforma "recalcular cada janela do zero" (O(n·k) ou O(n²)) em uma única passada O(n) amortizada, porque nenhum elemento é examinado mais que um número constante de vezes em toda a execução.
+Em uma lista de 1 milhão de números, qual grupo de k números seguidos tem a maior soma? Medido no Java 25:
 
-Ao contrário de binary search ou DFS, esse não é um nome de capítulo de livro-texto numerado — o termo se cristalizou na cultura de programação competitiva e entrevistas técnicas pra descrever uma forma recorrente. A garantia de O(n) por trás dela, porém, é exatamente o método agregado de [Amortized Analysis](amortized-analysis), transplantado de um array que cresce para um par de índices de array.
+| Tamanho do grupo | Somando tudo de novo | Deslizando |
+|---|---|---|
+| 10 | 4,5 ms | 0,8 ms |
+| 1.000 | 413 ms | 0,8 ms |
+| 10.000 | **4.143 ms** | **0,8 ms** |
+
+Dois grupos vizinhos são quase iguais: um número sai e outro entra. Uma **janela deslizante** atualiza a soma com esses dois, e não repete o resto. O tamanho do grupo deixa de importar.
+
+Esta lição mostra a janela de tamanho fixo, a que cresce e encolhe, e quando a ideia dá uma resposta errada.
 
 ## Casos de Uso
 
-- **Longest Substring Without Repeating Characters** — janela de tamanho variável, contrai quando um duplicado entra.
-- **Minimum Window Substring** — janela de tamanho variável buscando o *menor* intervalo válido em vez do maior.
-- **Maximum Sum Subarray of Size K** — janela de tamanho fixo, o caso mais simples.
-- **Longest Substring with At Most K Distinct Characters** — janela de tamanho variável com uma checagem de validade via mapa de frequência.
+- A média dos últimos 7 dias, para cada dia.
+- Limitar requisições: quantas este cliente fez no último minuto.
+- O maior ou o menor trecho de uma lista ou texto que atende a uma condição.
 
 ## Aprofundamento
 
-### Janela de tamanho fixo: um entra, um sai
-
-O caso mais simples nunca redimensiona a janela, só desliza ela. Mantenha uma soma (ou contagem, ou o que for a métrica) corrente de forma incremental: somar o novo elemento à direita e remover o que acabou de sair pela esquerda é O(1) por deslize, contra O(k) pra ressomar uma janela nova de k elementos a cada passo.
+### Tamanho fixo
 
 ```java
-public static int maxSumFixedWindow(int[] a, int k) {
-    int windowSum = 0;
-    for (int i = 0; i < k; i++) windowSum += a[i];
-    int best = windowSum;
-    for (int i = k; i < a.length; i++) {
-        windowSum += a[i] - a[i - k];   // um entra, um sai — nunca ressomado
-        best = Math.max(best, windowSum);
+static long maxSum(int[] a, int size) {   // size from 1 to a.length
+    long sum = 0;
+    for (int i = 0; i < size; i++) sum += a[i];
+    long best = sum;
+    for (int i = size; i < a.length; i++) {
+        sum += a[i] - a[i - size];   // one enters, one leaves
+        best = Math.max(best, sum);
     }
     return best;
 }
 ```
 
-### Janela de tamanho variável: expandir, depois contrair
+Cada número entra uma vez e sai uma vez. São 2 operações por número, com uma janela de 10 ou de 10 mil.
 
-A forma geral tem um ponteiro `right` que só cresce a janela, e um ponteiro `left` que só a encolhe, com uma checagem de validade entre os dois:
+### Uma janela que cresce e encolhe
 
-1. Avance `right`, absorvendo mais um elemento no estado corrente da janela.
-2. Enquanto a janela estiver inválida (ou, para um problema de minimização, enquanto ainda estiver válida e puder encolher mais), avance `left`, removendo a contribuição do seu elemento e descartando-o da janela.
-3. Registre a resposta quando a janela estiver no estado que o problema pede.
+Qual é o maior trecho de um texto sem letras repetidas? Agora o tamanho muda. O lado direito sempre avança. O lado esquerdo só avança quando a janela quebra a regra.
 
 ```java
-public static int lengthOfLongestSubstring(String s) {
-    int[] lastSeen = new int[128];
-    Arrays.fill(lastSeen, -1);
+static int longestWithoutRepeat(String s) {
+    var last = new HashMap<Character, Integer>();
     int left = 0, best = 0;
     for (int right = 0; right < s.length(); right++) {
-        char c = s.charAt(right);
-        if (lastSeen[c] >= left) left = lastSeen[c] + 1;   // contrai passando o duplicado
-        lastSeen[c] = right;
+        Integer seen = last.put(s.charAt(right), right);
+        if (seen != null && seen >= left) left = seen + 1;
         best = Math.max(best, right - left + 1);
     }
     return best;
 }
 ```
 
-### Veja acontecendo: maior substring sem repetição, em "abcabcbb"
+Com `abcabcbb`:
 
-| right | char | left antes | duplicado? | left depois | tamanho da janela |
-|---|---|---|---|---|---|
-| 0 | a | 0 | não | 0 | 1 |
-| 1 | b | 0 | não | 0 | 2 |
-| 2 | c | 0 | não | 0 | 3 |
-| 3 | a | 0 | sim (a em 0) | 1 | 3 |
-| 4 | b | 1 | sim (b em 1) | 2 | 3 |
-| 5 | c | 2 | sim (c em 2) | 3 | 3 |
-| 6 | b | 3 | sim (b em 4) | 5 | 2 |
-| 7 | b | 5 | sim (b em 6) | 7 | 1 |
+| Entra | Janela | Tamanho |
+|---|---|---|
+| a | `a` | 1 |
+| b | `ab` | 2 |
+| c | `abc` | **3** |
+| a | `bca` | 3 |
+| b | `cab` | 3 |
+| c | `abc` | 3 |
+| b | `cb` | 2 |
+| b | `b` | 1 |
 
-`left` só avança — ao longo dos oito passos ele avança um total de 7 posições, nunca mais que o tamanho da string, e é exatamente por isso que isso é O(n) e não O(n) *por passo*.
+A condição `seen >= left` é fácil de esquecer. A última posição de uma letra pode ser de **antes** da janela, e aí ela não importa.
 
-### Por que isso é O(n): o mesmo argumento de um ArrayList que cresce
+### O menor que basta
 
-`left` nunca retrocede, então ao longo de toda a varredura ele pode avançar no máximo n vezes no total, não importa como os avanços se distribuam entre as iterações — alguns passos o movem zero vezes, um passo perto do fim poderia movê-lo muitas vezes, mas a *soma* fica limitada a n. Esse é exatamente o argumento do método agregado que [Amortized Analysis](amortized-analysis) usa pra mostrar que `ArrayList.add` é O(1) amortizado apesar de redimensionamentos ocasionalmente caros: cobre o custo do orçamento total, não do pior passo isolado.
+A pergunta contrária: qual é o menor trecho com soma de pelo menos `target`? Agora encolha enquanto a janela **ainda** atende à condição:
 
-O bug mais comum é derrubar essa garantia sem querer: recalcular a soma da janela, o mapa de frequência de caracteres, ou a checagem de validade do zero dentro do loop transforma uma atualização incremental O(1) de volta em uma O(k), degradando silenciosamente o algoritmo inteiro de volta pra O(n·k).
+```java
+static int shortestWithSum(int[] a, long target) {   // a has no negative numbers
+    int left = 0, best = Integer.MAX_VALUE;
+    long sum = 0;
+    for (int right = 0; right < a.length; right++) {
+        sum += a[right];
+        while (left <= right && sum >= target) {
+            best = Math.min(best, right - left + 1);
+            sum -= a[left++];
+        }
+    }
+    return best == Integer.MAX_VALUE ? -1 : best;
+}
+```
+
+### Por que dois laços não são n²
+
+Há um `while` dentro do `for`, mas o `left` nunca volta. Na execução inteira ele avança no máximo n vezes, não importa em qual passo. Some os n passos do `right`, e são no máximo 2n. É o mesmo raciocínio da [análise amortizada](amortized-analysis).
+
+### Quando dá uma resposta errada
+
+A janela que encolhe supõe que tirar um número diminui a soma. Com um número negativo, tirar **aumenta**. Com `[5, -4, 3, 4]` e alvo 7:
+
+- o código responde 4, a lista inteira;
+- a resposta certa é 2, com `3 + 4`.
+
+Quando o 4 entra, a soma é 8. O código tira o 5, a soma cai para 3, e ele para. Ele nunca vê que, tirando também o -4, a soma voltaria para 7.
+
+A regra: a janela que cresce e encolhe funciona quando **aumentá-la só empurra para um lado**. Com negativos, você precisa de outra técnica, como somas acumuladas. A janela de tamanho fixo não tem esse problema, porque não toma decisões.
 
 ## Trade-offs
 
-- **Só é correto quando a validade é monotônica no conteúdo da janela** — encolher pela esquerda nunca pode precisar reconsiderar um elemento já descartado. Se a condição de "válido" de um problema não tem essa propriedade, sliding window silenciosamente produz uma resposta errada em vez de um erro; é preciso uma formulação diferente (ou nova varredura explícita).
-- **Lida só com intervalos contíguos** — uma restrição de *subsequência* (elementos não precisam ser adjacentes) é um problema fundamentalmente diferente; veja [Longest Common Subsequence](longest-common-subsequence) pra ferramenta de DP indicada nesse caso.
-- **Exige um estado corrente reversível em O(1)** — uma soma ou uma contagem de frequência pode ser "desfeita" em O(1) quando a janela encolhe; uma métrica que não pode ser desfeita barato (por exemplo, uma mediana corrente) perde a garantia O(n) e precisa de outra estrutura auxiliar.
+- **Só itens vizinhos**: se você pode pular itens, é outro tipo de problema, como a [maior subsequência comum](longest-common-subsequence).
+- **É preciso poder desfazer**: uma soma se desfaz subtraindo. O máximo não: quando o maior sai, quem é o novo maior? Para isso, guarde uma fila com os candidatos.
+- **Números decimais acumulam erro**: com `double`, a soma da janela em `[1e16, 1, 1]` com tamanho 2 terminou em 0, e o certo é 2. Recalcule de vez em quando.
+- **Letras e `char`**: `ação` funciona, mas um emoji usa dois `char` em Java. Para texto real, use `codePoints()`.
 
 ## Documentation Links
 

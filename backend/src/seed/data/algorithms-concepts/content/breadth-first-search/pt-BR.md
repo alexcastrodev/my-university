@@ -1,80 +1,131 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 title: "Busca em Largura (BFS)"
-description: "Como a BFS visita vértices em ordem de distância a partir de uma origem usando uma fila em vez da pilha da DFS, garantindo caminhos mais curtos num grafo não ponderado, traçada contra o próprio grafo de exemplo de Sedgewick."
+description: "Em uma grade de só 144 lugares, marcar os visitados no momento errado pôs 2,7 milhões de itens na fila em vez de 143. Como achar o caminho com menos passos, e a linha que faz a diferença."
 ---
 ## Objetivo
 
-Entenda a busca em largura (BFS): uma travessia de grafo que visita vértices em ordem de distância a partir de uma origem — um salto de distância, depois dois saltos, depois três — o que a torna a forma padrão de encontrar um caminho mais curto (menos arestas) num grafo não ponderado, algo que a busca em profundidade não consegue garantir de jeito nenhum.
+Qual é o caminho com **menos passos** entre dois lugares? A busca em largura (**BFS**) responde andando em círculos para fora: primeiro tudo a 1 passo, depois tudo a 2 passos, e assim por diante. Quando ela chega ao destino, não havia caminho mais curto.
+
+Em uma grade de 1.000 por 1.000 lugares, ela calculou a distância até todos em 65 ms, no Java 25.
+
+Mas uma linha no lugar errado estraga tudo. Em uma grade pequena, de 12 por 12:
+
+| Quando você marca como visitado | Itens que entraram na fila |
+|---|---|
+| Quando **entra** na fila | 143 |
+| Quando sai da fila | **2.704.154** |
+
+Esta lição mostra como ela funciona, como recuperar o caminho, e por que isso acontece.
 
 ## Casos de Uso
 
-- Encontrar o caminho mais curto (menos saltos) entre dois vértices num grafo não ponderado — os "graus de separação" de uma rede social, um quebra-cabeça de escada de palavras, a rota de saída mais curta de um labirinto.
-- O bloco de construção de travessia que outros algoritmos reaproveitam diretamente: o algoritmo de árvore geradora mínima de Prim e o algoritmo de caminho mais curto de Dijkstra generalizam a ideia central da BFS (explorar em seguida o item não explorado mais próximo).
-- Processamento em ordem de nível de qualquer grafo ou estrutura em formato de árvore — em qualquer lugar onde "tudo à distância k antes de qualquer coisa à distância k+1" importe.
+- O menor número de conexões entre duas pessoas, ou entre dois aeroportos.
+- A saída de um labirinto, ou o movimento de uma peça em um jogo.
+- Seguir links, começando pelos mais próximos.
 
 ## Aprofundamento
 
-### Uma fila em vez de uma pilha é a diferença inteira em relação à DFS
+### Uma fila e nada mais
 
-A busca em profundidade explora o mais fundo possível antes de retroceder, usando uma pilha (explícita ou a pilha de chamadas via recursão) — dentre as passagens ainda não exploradas, ela sempre continua pela *mais recentemente* encontrada. A BFS faz a pergunta oposta: dentre as passagens ainda não exploradas, continue pela *menos recentemente* encontrada — o que só significa trocar a pilha por uma fila FIFO. Essa única mudança é o que força a ordem de exploração a ser "tudo à distância 1, depois tudo à distância 2, ..." em vez da ordem imprevisível-em-relação-à-distância da DFS.
+Quem entra primeiro sai primeiro. Isso basta para visitar por distância: os que estão a 2 passos só entram depois de todos os que estão a 1.
 
-### O laço central
-
-O `bfs()` de Sedgewick e Wayne mantém uma fila de vértices descobertos-mas-ainda-não-expandidos:
-
+```java
+static int[] distances(List<List<Integer>> graph, int start) {
+    int[] distance = new int[graph.size()];
+    Arrays.fill(distance, -1);          // -1: not reached yet
+    var queue = new ArrayDeque<Integer>();
+    distance[start] = 0;
+    queue.add(start);
+    while (!queue.isEmpty()) {
+        int now = queue.remove();
+        for (int next : graph.get(now))
+            if (distance[next] == -1) {
+                distance[next] = distance[now] + 1;   // mark when it ENTERS the queue
+                queue.add(next);
+            }
+    }
+    return distance;
+}
 ```
-coloque o vértice de origem na fila, marque-o
-enquanto a fila não estiver vazia:
-    remova o próximo vértice v da fila
-    para cada vértice w adjacente a v ainda não marcado:
-        marque w, defina edgeTo[w] = v, coloque w na fila
-```
 
-O pseudocódigo `BFS` do CLRS expressa o mesmo laço com um esquema de três cores em vez de um array booleano `marked[]`: todo vértice começa **branco** (não descoberto); no momento em que é alcançado pela primeira vez ele fica **cinza** (na fronteira, sentado na fila) e recebe um `d` (distância) e `π` (pai) registrados; assim que todos os seus vizinhos foram examinados ele fica **preto** (totalmente processado, atrás da fronteira). Vocabulário diferente, algoritmo idêntico — `marked[]`/`edgeTo[]` e branco-cinza-preto/`d`/`π` são a mesma contabilidade sob dois nomes.
+`graph.get(3)` é a lista dos vizinhos do lugar 3.
 
-### Veja acontecendo: BFS a partir do vértice 0
-
-O próprio grafo de exemplo de Sedgewick (`tinyG.txt`, vértices 0-5) — observe a travessia guiada pela fila descobrir todo vértice em ordem de distância a partir de 0, construindo a árvore de caminhos mais curtos (arestas azuis) conforme avança:
+### Veja acontecer
 
 ```viz
 type: graph
-node 0 0 2 0
-node 1 1 3 1
-node 2 2 1 1
-node 5 5 2 1
-node 3 3 1 2
-node 4 4 2 2
-edge 0 2
-edge 0 1
-edge 0 5
-edge 1 2
-edge 2 3
-edge 2 4
-edge 3 5
-edge 3 4
+node A A 0 1
+node B B 1 0
+node C C 1 2
+node D D 2 1
+node E E 3 0
+node F F 3 2
+edge A B
+edge A C
+edge B D
+edge C D
+edge B E
+edge D F
+edge E F
 ---
-visit 0 | Desenfileira "0" (a origem) -- marca como visitado.
-traverse 0 2 | Descobre "2" via "0" -- enfileira, aresta de árvore definida.
-traverse 0 1 | Descobre "1" via "0" -- enfileira.
-traverse 0 5 | Descobre "5" via "0" -- enfileira.
-visit 2 | Desenfileira "2" -- "0" e "1" já marcados; "3" e "4" são novos.
-traverse 2 3 | Descobre "3" via "2".
-traverse 2 4 | Descobre "4" via "2".
-visit 1 | Desenfileira "1" -- ambos os vizinhos ("0", "2") já marcados, nada novo.
-visit 5 | Desenfileira "5" -- ambos os vizinhos ("3", "0") já marcados, nada novo.
-visit 3 | Desenfileira "3" -- todos os vizinhos já marcados.
-visit 4 | Desenfileira "4" -- todos os vizinhos já marcados. BFS completa.
+visit A | A sai da fila, na distância 0.
+traverse A B | B é novo: distância 1, e entra na fila.
+traverse A C | C é novo: distância 1, e entra na fila.
+visit B | B sai da fila, na distância 1.
+traverse B D | D é novo: distância 2, e entra na fila.
+traverse B E | E é novo: distância 2, e entra na fila.
+visit C | C sai da fila, na distância 1.
+visit D | D sai da fila, na distância 2.
+traverse D F | F é novo: distância 3, e entra na fila.
+visit E | E sai da fila, na distância 2.
+visit F | F sai da fila, na distância 3.
 ```
 
-A ordem de visita — 0, 2, 1, 5, 3, 4 — é exatamente a ordem que o próprio traçado do livro produz, e as arestas azuis da árvore (0-2, 0-1, 0-5, 2-3, 2-4) são a árvore de caminhos mais curtos: o caminho único de 0 até qualquer vértice seguindo só arestas azuis é um caminho mais curto até ele no grafo original.
+O D tem dois caminhos do mesmo tamanho, por B e por C. O primeiro que chega ganha, e o outro encontra o D já marcado.
+
+### A linha no lugar errado
+
+Se você só marca quando o item **sai** da fila, ele entra de novo cada vez que um vizinho o vê. E cada cópia põe novas cópias. Em uma grade, o número de cópias é o número de caminhos diferentes, e isso explode.
+
+O resultado ainda estaria certo. O programa só fica muito mais lento, e um dia a memória acaba. Em um teste com 10 lugares ninguém percebe.
+
+### Recuperar o caminho
+
+Guarde **de onde cada um veio**. No fim, ande para trás a partir do destino:
+
+```java
+static List<Integer> shortestPath(List<List<Integer>> graph, int start, int end) {
+    int[] from = new int[graph.size()];
+    Arrays.fill(from, -1);
+    from[start] = start;
+    var queue = new ArrayDeque<Integer>(List.of(start));
+    while (!queue.isEmpty() && from[end] == -1) {
+        int now = queue.remove();
+        for (int next : graph.get(now))
+            if (from[next] == -1) { from[next] = now; queue.add(next); }
+    }
+    if (from[end] == -1) return List.of();   // there is no path
+    var path = new ArrayList<Integer>();
+    for (int n = end; n != start; n = from[n]) path.add(n);
+    path.add(start);
+    return path.reversed();
+}
+```
+
+Ela também para assim que chega ao destino.
+
+### Comparada com a profundidade
+
+A [busca em profundidade](depth-first-search) também chega a tudo, mas não acha o caminho mais curto. Na mesma grade de 1 milhão, ela chegou ao vizinho do lado depois de **999.999 passos**. A BFS, depois de 1.
 
 ## Trade-offs
 
-- **O(V + E) de tempo — linear no tamanho do grafo, não um custo escondido** — o CLRS prova isso diretamente a partir da estrutura do algoritmo: a inicialização é O(V), e como cada vértice é enfileirado (e sua lista de adjacência varrida) exatamente uma vez, o trabalho total ao longo de toda a execução é O(V + E), não O(V²) ou pior.
-- **A BFS encontra *um* caminho mais curto só quando toda aresta tem o mesmo peso** — ela conta arestas, não distâncias ponderadas; um caminho com mais saltos mas peso total menor seria completamente ignorado. O algoritmo de Dijkstra é o que generaliza essa ideia para grafos ponderados.
-- **O custo de memória é proporcional à fronteira mais larga, não ao caminho mais profundo** — a fila da BFS pode guardar todo vértice na distância atual simultaneamente, o que para um grafo largo e raso (uma rede social densamente conectada, por exemplo) pode usar significativamente mais memória no pico do que a pilha da DFS, que só guarda um caminho raiz-até-nó-atual de cada vez.
+- **Todos os passos precisam custar o mesmo**: com estradas de comprimentos diferentes, menos passos não é menos distância. Use o [Dijkstra](dijkstra-shortest-paths).
+- **Memória**: a fila guarda um círculo inteiro por vez. Em uma rede em que cada pessoa conhece 100, o terceiro círculo já pode ter 1 milhão.
+- **Um único destino**: buscar das duas pontas ao mesmo tempo, até elas se encontrarem, visita muito menos lugares.
+- **De vários pontos de partida**: ponha todos na fila no começo, com distância 0. Isso dá a distância até o mais próximo.
 
 ## Documentation Links
 

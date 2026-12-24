@@ -1,88 +1,118 @@
 ---
-version: 1.0
-updatedAt: 2026-09-01
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand the sliding window technique: maintaining a contiguous range over an array or string with two pointers that only ever move forward, expanding to absorb new elements and contracting to drop invalid ones — turning "recompute every window from scratch" (O(n·k) or O(n²)) into a single O(n) amortized pass, because no element is ever examined more than a constant number of times across the whole run.
+In a list of 1 million numbers, which group of k numbers in a row has the largest sum? Measured in Java 25:
 
-Unlike binary search or DFS, this isn't a technique from a numbered textbook chapter — the name crystallized in competitive-programming and interview culture to describe a recurring shape. The O(n) guarantee behind it, though, is exactly [Amortized Analysis](amortized-analysis)'s aggregate method, transplanted from a growable array onto a pair of array indices.
+| Size of the group | Adding everything again | Sliding |
+|---|---|---|
+| 10 | 4.5 ms | 0.8 ms |
+| 1,000 | 413 ms | 0.8 ms |
+| 10,000 | **4,143 ms** | **0.8 ms** |
+
+Two neighboring groups are almost equal: one number leaves and another enters. A **sliding window** updates the sum with these two, and does not repeat the rest. The size of the group stops mattering.
+
+This lesson shows the window with a fixed size, the one that grows and shrinks, and when the idea gives a wrong answer.
 
 ## Use Cases
 
-- **Longest Substring Without Repeating Characters** — variable-size window, contract when a duplicate enters.
-- **Minimum Window Substring** — variable-size window searching for the *smallest* valid range instead of the largest.
-- **Maximum Sum Subarray of Size K** — fixed-size window, the simplest case.
-- **Longest Substring with At Most K Distinct Characters** — variable-size window with a frequency-map validity check.
+- The average of the last 7 days, for each day.
+- Limiting requests: how many this client made in the last minute.
+- The longest or shortest stretch of a list or text that meets a condition.
 
 ## Deep Dive
 
-### Fixed-size window: one in, one out
-
-The simplest case never resizes the window, only slides it. Maintain a running sum (or count, or whatever the metric is) incrementally: adding the new right-hand element and removing the element that just fell off the left is O(1) per slide, versus O(k) to resum a fresh k-element window every step.
+### Fixed size
 
 ```java
-public static int maxSumFixedWindow(int[] a, int k) {
-    int windowSum = 0;
-    for (int i = 0; i < k; i++) windowSum += a[i];
-    int best = windowSum;
-    for (int i = k; i < a.length; i++) {
-        windowSum += a[i] - a[i - k];   // one in, one out — never resummed
-        best = Math.max(best, windowSum);
+static long maxSum(int[] a, int size) {   // size from 1 to a.length
+    long sum = 0;
+    for (int i = 0; i < size; i++) sum += a[i];
+    long best = sum;
+    for (int i = size; i < a.length; i++) {
+        sum += a[i] - a[i - size];   // one enters, one leaves
+        best = Math.max(best, sum);
     }
     return best;
 }
 ```
 
-### Variable-size window: expand, then contract
+Each number enters once and leaves once. There are 2 operations per number, with a window of 10 or of 10 thousand.
 
-The general shape has a `right` pointer that only ever grows the window, and a `left` pointer that only ever shrinks it, with a validity check between them:
+### A window that grows and shrinks
 
-1. Advance `right`, absorbing one more element into the window's running state.
-2. While the window is invalid (or, for a minimization problem, while it's still valid and can be shrunk further), advance `left`, removing its element's contribution and dropping it from the window.
-3. Record the answer once the window is in the state the problem asks for.
+What is the longest stretch of a text without repeated letters? Now the size changes. The right side always advances. The left side advances only when the window breaks the rule.
 
 ```java
-public static int lengthOfLongestSubstring(String s) {
-    int[] lastSeen = new int[128];
-    Arrays.fill(lastSeen, -1);
+static int longestWithoutRepeat(String s) {
+    var last = new HashMap<Character, Integer>();
     int left = 0, best = 0;
     for (int right = 0; right < s.length(); right++) {
-        char c = s.charAt(right);
-        if (lastSeen[c] >= left) left = lastSeen[c] + 1;   // contract past the duplicate
-        lastSeen[c] = right;
+        Integer seen = last.put(s.charAt(right), right);
+        if (seen != null && seen >= left) left = seen + 1;
         best = Math.max(best, right - left + 1);
     }
     return best;
 }
 ```
 
-### Watch it happen: longest substring without repeating characters, on "abcabcbb"
+With `abcabcbb`:
 
-| right | char | left before | duplicate? | left after | window length |
-|---|---|---|---|---|---|
-| 0 | a | 0 | no | 0 | 1 |
-| 1 | b | 0 | no | 0 | 2 |
-| 2 | c | 0 | no | 0 | 3 |
-| 3 | a | 0 | yes (a at 0) | 1 | 3 |
-| 4 | b | 1 | yes (b at 1) | 2 | 3 |
-| 5 | c | 2 | yes (c at 2) | 3 | 3 |
-| 6 | b | 3 | yes (b at 4) | 5 | 2 |
-| 7 | b | 5 | yes (b at 6) | 7 | 1 |
+| Enters | Window | Size |
+|---|---|---|
+| a | `a` | 1 |
+| b | `ab` | 2 |
+| c | `abc` | **3** |
+| a | `bca` | 3 |
+| b | `cab` | 3 |
+| c | `abc` | 3 |
+| b | `cb` | 2 |
+| b | `b` | 1 |
 
-`left` only ever moves forward — across all eight steps it advances a total of 7 positions, never more than the string length, which is exactly why this is O(n) rather than O(n) *per step*.
+The condition `seen >= left` is easy to forget. The last position of a letter may be from **before** the window, and then it does not matter.
 
-### Why this is O(n): the same argument as a growable ArrayList
+### The shortest one that is enough
 
-`left` never moves backward, so across the entire scan it can advance at most n times total, no matter how the advances are distributed across iterations — some steps move it zero times, one step near the end could move it many times, but the *sum* is capped at n. That is precisely the aggregate-method argument [Amortized Analysis](amortized-analysis) uses to show `ArrayList.add` is O(1) amortized despite occasional expensive resizes: charge the cost to the total budget, not to the single worst step.
+The opposite question: what is the shortest stretch with a sum of at least `target`? Now shrink while the window **still** meets the condition:
 
-The most common bug is defeating this guarantee by accident: recomputing the window's sum, character-frequency map, or validity check from scratch inside the loop turns an incremental O(1) update back into an O(k) one, silently degrading the whole algorithm back to O(n·k).
+```java
+static int shortestWithSum(int[] a, long target) {   // a has no negative numbers
+    int left = 0, best = Integer.MAX_VALUE;
+    long sum = 0;
+    for (int right = 0; right < a.length; right++) {
+        sum += a[right];
+        while (left <= right && sum >= target) {
+            best = Math.min(best, right - left + 1);
+            sum -= a[left++];
+        }
+    }
+    return best == Integer.MAX_VALUE ? -1 : best;
+}
+```
+
+### Why two loops are not n²
+
+There is a `while` inside the `for`, but `left` never goes back. In the whole run it advances at most n times, no matter in which step. Add the n steps of `right`, and it is at most 2n. It is the same reasoning of [amortized analysis](amortized-analysis).
+
+### When it gives a wrong answer
+
+The shrinking window assumes that removing a number makes the sum smaller. With a negative number, removing makes it **larger**. With `[5, -4, 3, 4]` and target 7:
+
+- the code answers 4, the whole list;
+- the right answer is 2, with `3 + 4`.
+
+When 4 enters, the sum is 8. The code removes the 5, the sum falls to 3, and it stops. It never sees that, removing the -4 as well, the sum would go back to 7.
+
+The rule: the window that grows and shrinks works when **making it larger only pushes to one side**. With negatives, you need another technique, such as cumulative sums. The window with a fixed size has no such problem, because it does not make decisions.
 
 ## Trade-offs
 
-- **Only correct when validity is monotonic in the window's contents** — shrinking from the left must never need to reconsider an element already dropped. If a problem's "valid" condition doesn't have that property, sliding window silently produces a wrong answer rather than an error; a different formulation (or explicit re-scanning) is needed instead.
-- **Handles contiguous ranges only** — a *subsequence* constraint (elements don't need to be adjacent) is a fundamentally different problem; see [Longest Common Subsequence](longest-common-subsequence) for the DP tool that one calls for.
-- **Requires an O(1)-reversible running state** — a sum or a frequency count can be un-added in O(1) when the window shrinks; a metric that can't be cheaply undone (e.g., a running median) loses the O(n) guarantee and needs a different auxiliary structure.
+- **Only neighboring items**: if you can skip items, it is another kind of problem, such as the [longest common subsequence](longest-common-subsequence).
+- **It must be possible to undo**: a sum can be undone by subtracting. The maximum cannot: when the largest one leaves, who is the new largest? For this, keep a queue with the candidates.
+- **Decimal numbers accumulate errors**: with `double`, the sum of the window over `[1e16, 1, 1]` with size 2 ended in 0, and the right one is 2. Recalculate from time to time.
+- **Letters and `char`**: `ação` works, but an emoji uses two `char` in Java. For real text, use `codePoints()`.
 
 ## Documentation Links
 

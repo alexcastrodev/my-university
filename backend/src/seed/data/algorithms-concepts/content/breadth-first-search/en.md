@@ -1,78 +1,129 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand breadth-first search (BFS): a graph traversal that visits vertices in order of distance from a source — one edge away, then two edges away, then three — which makes it the standard way to find a shortest path (fewest edges) in an unweighted graph, something depth-first search can't guarantee at all.
+What is the path with the **fewest steps** between two places? Breadth-first search (**BFS**) answers by going outwards in circles: first everything 1 step away, then everything 2 steps away, and so on. When it reaches the destination, there was no shorter path.
+
+In a grid of 1,000 by 1,000 places, it calculated the distance to all of them in 65 ms, in Java 25.
+
+But one line in the wrong place ruins everything. In a small grid, 12 by 12:
+
+| When you mark as visited | Items that entered the queue |
+|---|---|
+| When it **enters** the queue | 143 |
+| When it leaves the queue | **2,704,154** |
+
+This lesson shows how it works, how to recover the path, and why this happens.
 
 ## Use Cases
 
-- Finding the shortest path (fewest hops) between two vertices in an unweighted graph — a social network's "degrees of separation," a word-ladder puzzle, a maze's shortest exit route.
-- The traversal building block other algorithms reuse directly: Prim's minimum-spanning-tree algorithm and Dijkstra's shortest-path algorithm both generalize BFS's core idea (explore the closest unexplored thing next).
-- Level-order processing of any graph or tree-shaped structure — anywhere "everything at distance k before anything at distance k+1" matters.
+- The fewest connections between two people, or between two airports.
+- The way out of a maze, or the movement of a piece in a game.
+- Following links, starting with the closest ones.
 
 ## Deep Dive
 
-### A queue instead of a stack is the entire difference from DFS
+### A queue and nothing else
 
-Depth-first search explores as deep as possible before backtracking, using a stack (explicit or the call stack via recursion) — of the passages not yet explored, it always continues down the *most recently* found one. BFS asks the opposite question: of the passages not yet explored, continue down the *least recently* found one — which just means swapping the stack for a FIFO queue. That single change is what forces the exploration order into "everything at distance 1, then everything at distance 2, ..." instead of DFS's unpredictable-relative-to-distance order.
+Whoever enters first leaves first. This is enough to visit by distance: those at distance 2 only enter after all those at distance 1.
 
-### The core loop
-
-Sedgewick and Wayne's `bfs()` maintains a queue of discovered-but-not-yet-expanded vertices:
-
+```java
+static int[] distances(List<List<Integer>> graph, int start) {
+    int[] distance = new int[graph.size()];
+    Arrays.fill(distance, -1);          // -1: not reached yet
+    var queue = new ArrayDeque<Integer>();
+    distance[start] = 0;
+    queue.add(start);
+    while (!queue.isEmpty()) {
+        int now = queue.remove();
+        for (int next : graph.get(now))
+            if (distance[next] == -1) {
+                distance[next] = distance[now] + 1;   // mark when it ENTERS the queue
+                queue.add(next);
+            }
+    }
+    return distance;
+}
 ```
-put the source vertex on the queue, mark it
-while the queue is not empty:
-    remove the next vertex v from the queue
-    for each unmarked vertex w adjacent to v:
-        mark w, set edgeTo[w] = v, put w on the queue
-```
 
-CLRS's `BFS` pseudocode expresses the same loop with a three-color scheme instead of a boolean `marked[]` array: every vertex starts **white** (undiscovered); the moment it's first reached it turns **gray** (on the frontier, sitting in the queue) and gets a `d` (distance) and `π` (parent) recorded; once all of its neighbors have been examined it turns **black** (fully processed, behind the frontier). Different vocabulary, identical algorithm — `marked[]`/`edgeTo[]` and white-gray-black/`d`/`π` are the same bookkeeping under two names.
+`graph.get(3)` is the list of the neighbors of place 3.
 
-### Watch it happen: BFS from vertex 0
-
-Sedgewick's own worked example graph (`tinyG.txt`, vertices 0-5) — watch the queue-driven traversal discover every vertex in order of distance from 0, building the shortest-path tree (blue edges) as it goes:
+### Watch it
 
 ```viz
 type: graph
-node 0 0 2 0
-node 1 1 3 1
-node 2 2 1 1
-node 5 5 2 1
-node 3 3 1 2
-node 4 4 2 2
-edge 0 2
-edge 0 1
-edge 0 5
-edge 1 2
-edge 2 3
-edge 2 4
-edge 3 5
-edge 3 4
+node A A 0 1
+node B B 1 0
+node C C 1 2
+node D D 2 1
+node E E 3 0
+node F F 3 2
+edge A B
+edge A C
+edge B D
+edge C D
+edge B E
+edge D F
+edge E F
 ---
-visit 0 | Dequeue "0" (the source) -- mark it visited.
-traverse 0 2 | Discover "2" via "0" -- enqueue it, tree edge set.
-traverse 0 1 | Discover "1" via "0" -- enqueue it.
-traverse 0 5 | Discover "5" via "0" -- enqueue it.
-visit 2 | Dequeue "2" -- "0" and "1" already marked; "3" and "4" are new.
-traverse 2 3 | Discover "3" via "2".
-traverse 2 4 | Discover "4" via "2".
-visit 1 | Dequeue "1" -- both neighbors ("0", "2") already marked, nothing new.
-visit 5 | Dequeue "5" -- both neighbors ("3", "0") already marked, nothing new.
-visit 3 | Dequeue "3" -- all neighbors already marked.
-visit 4 | Dequeue "4" -- all neighbors already marked. BFS complete.
+visit A | A leaves the queue, at distance 0.
+traverse A B | B is new: distance 1, and it enters the queue.
+traverse A C | C is new: distance 1, and it enters the queue.
+visit B | B leaves the queue, at distance 1.
+traverse B D | D is new: distance 2, and it enters the queue.
+traverse B E | E is new: distance 2, and it enters the queue.
+visit C | C leaves the queue, at distance 1.
+visit D | D leaves the queue, at distance 2.
+traverse D F | F is new: distance 3, and it enters the queue.
+visit E | E leaves the queue, at distance 2.
+visit F | F leaves the queue, at distance 3.
 ```
 
-The visit order — 0, 2, 1, 5, 3, 4 — is exactly the order the book's own trace produces, and the blue tree edges (0-2, 0-1, 0-5, 2-3, 2-4) are the shortest-path tree: the unique path from 0 to any vertex following only blue edges is a shortest path to it in the original graph.
+D has two paths of the same size, through B and through C. The first to arrive wins, and the other one finds D already marked.
+
+### The line in the wrong place
+
+If you only mark when the item **leaves** the queue, it enters again each time a neighbor sees it. And each copy puts new copies. In a grid, the number of copies is the number of different paths, and this explodes.
+
+The result would still be correct. The program is just much slower, and one day the memory ends. In a test with 10 places nobody notices.
+
+### Recover the path
+
+Store **where each one came from**. At the end, walk backwards from the destination:
+
+```java
+static List<Integer> shortestPath(List<List<Integer>> graph, int start, int end) {
+    int[] from = new int[graph.size()];
+    Arrays.fill(from, -1);
+    from[start] = start;
+    var queue = new ArrayDeque<Integer>(List.of(start));
+    while (!queue.isEmpty() && from[end] == -1) {
+        int now = queue.remove();
+        for (int next : graph.get(now))
+            if (from[next] == -1) { from[next] = now; queue.add(next); }
+    }
+    if (from[end] == -1) return List.of();   // there is no path
+    var path = new ArrayList<Integer>();
+    for (int n = end; n != start; n = from[n]) path.add(n);
+    path.add(start);
+    return path.reversed();
+}
+```
+
+It also stops as soon as it reaches the destination.
+
+### Compared with depth
+
+[Depth-first search](depth-first-search) also reaches everything, but it does not find the shortest path. In the same grid of 1 million, it reached the neighbor next door after **999,999 steps**. BFS, after 1.
 
 ## Trade-offs
 
-- **O(V + E) time — linear in the graph's size, not a hidden cost** — CLRS proves this directly from the algorithm's structure: initialization is O(V), and because each vertex is enqueued (and its adjacency list scanned) exactly once, the total work across the whole run is O(V + E), not O(V²) or worse.
-- **BFS finds *a* shortest path only when every edge has the same weight** — it counts edges, not weighted distances; a path with more hops but lower total weight would be missed entirely. Dijkstra's algorithm is what generalizes this idea to weighted graphs.
-- **Memory cost is proportional to the widest frontier, not the deepest path** — BFS's queue can hold every vertex at the current distance simultaneously, which for a wide, shallow graph (a densely connected social network, for instance) can use significantly more memory at its peak than DFS's stack, which only ever holds one root-to-current-node path at a time.
+- **All steps must cost the same**: with roads of different lengths, fewer steps is not less distance. Use [Dijkstra](dijkstra-shortest-paths).
+- **Memory**: the queue holds a whole circle at a time. In a network where each person knows 100, the third circle can already have 1 million.
+- **One destination only**: searching from both ends at the same time, until they meet, visits far fewer places.
+- **From several starting points**: put them all in the queue at the start, with distance 0. It gives the distance to the nearest one.
 
 ## Documentation Links
 

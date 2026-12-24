@@ -1,77 +1,161 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand red-black trees: a self-balancing binary search tree that guarantees O(log n) height in the worst case — not just on average — by constraining node colors during every insert and delete, which is exactly the guarantee a plain BST (covered separately) doesn't give.
+How many levels does a tree with 1 million keys have? Each search goes down one level at a time, so this is the cost. Measured in Java 25:
+
+| Keys arrive | Ideal | `TreeMap` | [Simple tree](binary-search-trees) |
+|---|---|---|---|
+| Shuffled | 20 | 24 | 49 to 53 |
+| In order | 20 | **37** | 1,000,000 |
+
+The 1,000,000 is calculated: each new key would hang below the previous one.
+
+`TreeMap` is a **red-black tree**. It is a search tree that paints each node red or black, and rearranges itself when the colors break a rule. The rules guarantee that the height never passes about 2 × log₂ n. For 1 million, it is 40.
+
+This lesson shows the rules, the rotation that fixes the tree, and the code.
 
 ## Use Cases
 
-- Understanding what `TreeMap`/`TreeSet` actually are underneath — the JDK implements both as red-black trees specifically to get a worst-case height guarantee a plain BST can't offer.
-- A standard advanced data-structures topic — expect to be asked to state the five properties from memory and trace an insertion by hand.
-- The conceptual gateway to other guaranteed-balance structures (AVL trees, B-trees) — red-black trees are the one most production databases and language runtimes actually ship.
+- Understanding `TreeMap` and `TreeSet`, and when to choose them.
+- Keeping keys in order with a guarantee of time, no matter how they arrive.
+- Understanding the balance of [B-trees](b-trees-disk-based-search), used in databases: the idea is the same.
 
 ## Deep Dive
 
-### The five properties
+### The rules
 
-CLRS defines a red-black tree as a binary search tree with one extra bit per node — its color — satisfying five properties:
-
-```
-1. Every node is either red or black.
+1. Each node is red or black.
 2. The root is black.
-3. Every leaf (NIL) is black.
-4. If a node is red, both its children are black.        (no two reds in a row)
-5. Every path from a node to any descendant leaf has      (equal black-height
-   the same number of black nodes.                         on every path)
+3. A red node does not have a red child.
+4. From the root to any empty place, the number of **black** nodes is the same.
+
+Rule 4 says that, counting only the black ones, the tree is perfectly even. Rule 3 says that the reds never come two in a row. So the longest path, alternating black and red, has at most **twice** the length of the shortest one, which has only blacks.
+
+### Rotation
+
+A rotation exchanges a parent and a child, without breaking the order of the keys:
+
+```mermaid
+graph LR
+  subgraph B["Before"]
+    X["2"] --> A1["1"]
+    X --> Y["4"]
+    Y --> B1["3"]
+    Y --> C1["5"]
+  end
+  subgraph D["After"]
+    Y2["4"] --> X2["2"]
+    Y2 --> C2["5"]
+    X2 --> A2["1"]
+    X2 --> B2["3"]
+  end
+  B --> D
 ```
 
-Property 5 is the one doing the real work: it guarantees the *shortest* possible root-to-leaf path can't be less than half the length of the *longest* one, because property 4 caps how many consecutive red nodes can appear between two black nodes on any path. CLRS proves from this that a red-black tree with n nodes has height at most 2·log₂(n+1) — O(log n), guaranteed, not just expected.
+The 4 went up and the 2 went down. The 3, which was between them, changed parents. It is still true that the left is smaller and the right is larger. Only 3 links change, no matter the size of the tree.
 
-### Insertion: insert red, then fix violations
+### The code
 
-`RB-INSERT` does an ordinary BST insert (same walk-down-and-attach shown in the plain BST concept), then colors the new node **red**, then calls `RB-INSERT-FIXUP` to repair whatever that coloring choice might have broken. Coloring the new node red (rather than black) is deliberate: it can only ever violate property 2 (if it's the root) or property 4 (if its parent is also red) — never property 5, since a red node with two black `NIL` children doesn't change any path's black count.
+The version in the JDK has many cases. This one, by Robert Sedgewick, adds a rule: **red only on the left**. With it, 3 checks are enough:
 
-`RB-INSERT-FIXUP` handles a red-red violation with three cases, checked in order:
+```java
+static class RedBlack {
+    static class Node {
+        int key;
+        Node left, right;
+        boolean red = true;   // a new node is always red
+        Node(int key) { this.key = key; }
+    }
+    Node root;
 
+    void add(int key) {
+        root = add(root, key);
+        root.red = false;
+    }
+
+    static boolean red(Node n) { return n != null && n.red; }
+
+    static Node add(Node n, int key) {
+        if (n == null) return new Node(key);
+        if (key < n.key) n.left = add(n.left, key);
+        else if (key > n.key) n.right = add(n.right, key);
+
+        if (red(n.right) && !red(n.left)) n = rotateLeft(n);        // red only on the left
+        if (red(n.left) && red(n.left.left)) n = rotateRight(n);    // two reds in a row
+        if (red(n.left) && red(n.right)) {                          // two red children
+            n.red = true;
+            n.left.red = n.right.red = false;
+        }
+        return n;
+    }
+
+    static Node rotateLeft(Node n) {
+        Node up = n.right;
+        n.right = up.left;
+        up.left = n;
+        up.red = n.red;
+        n.red = true;
+        return up;
+    }
+
+    static Node rotateRight(Node n) {
+        Node up = n.left;
+        n.left = up.right;
+        up.right = n;
+        up.red = n.red;
+        n.red = true;
+        return up;
+    }
+}
 ```
-Case 1 — the new node's uncle is red:    recolor parent and uncle black, grandparent red,
-                                           then continue fixing up from the grandparent.
-Case 2 — uncle is black, new node is a   rotate to turn this into Case 3.
-          "zigzag" (inner) grandchild:
-Case 3 — uncle is black, new node is a   recolor parent black and grandparent red,
-          "straight-line" grandchild:    then rotate at the grandparent. Done.
-```
 
-Case 1 pushes the problem up the tree without any rotation (cheap, but the violation might recur higher up). Cases 2-3 use exactly the rotations from the plain-BST rotation mechanism to fix things in place, in at most two rotations total, ending the fixup. The very last line of `RB-INSERT-FIXUP` unconditionally recolors the root black — Case 1 can turn the root red if the violation propagates all the way up, and this line is what restores property 2 afterward.
+A new node enters as red because this does not change the count of blacks. At most, it creates two reds in a row, and this is fixed on the way back up.
 
-### Watch it happen: inserting 10, 20, 30, 15 into an empty tree
+### Watch it
 
-Traced by hand against CLRS's own `RB-INSERT-FIXUP` cases — every recolor and rotation below is exactly what the algorithm does, not a shortcut:
+The keys 1 to 5, in order, which would be the worst case in a simple tree:
 
 ```viz
 type: tree
-insert 10 10 color=red | New node always starts red -- RB-INSERT colors it red first.
-recolor 10 black | Root must always be black (property 2) -- the fixup's last line unconditionally blackens the root.
-insert 20 20 parent=10 side=right color=red | "20" > "10" -- inserted right, red. Parent ("10") is black: no violation, no fixup needed.
-insert 30 30 parent=20 side=right color=red | "30" > "20" -- inserted right, red. Parent ("20") is red: violation. Uncle (10's other child, NIL) is black.
-recolor 20 black | Case 3 (uncle black, straight line): recolor parent black...
-recolor 10 red | ...and grandparent red...
-rotate-left 10 | ...then rotate left at the grandparent. "20" takes "10"'s old position.
-insert 15 15 parent=10 side=right color=red | "15" > "10", "15" < "20" -- inserted as "10"'s right child, red. Parent ("10") is red: violation. Uncle ("30") is red too.
-recolor 10 black | Case 1 (uncle red): recolor parent black...
-recolor 30 black | ...and uncle black...
-recolor 20 red | ...and grandparent red, then continue fixing up from the grandparent.
-recolor 20 black | "20" is the root -- the final fixup line blackens it again.
+insert 1 1 color=red | 1 enters as red.
+recolor 1 black | The root is always black.
+insert 2 2 parent=1 side=right color=red | 2 enters as red.
+rotate-left 1 | The red one is on the right: rotate, and 2 goes up.
+recolor 2 black | They exchange colors.
+recolor 1 red | They exchange colors.
+insert 3 3 parent=2 side=right color=red | 3 enters as red.
+recolor 1 black | Two red children: the red goes up one level.
+recolor 3 black | Two red children: the red goes up one level.
+recolor 2 red | Two red children: the red goes up one level.
+recolor 2 black | The root is always black.
+insert 4 4 parent=3 side=right color=red | 4 enters as red.
+rotate-left 3 | The red one is on the right: rotate, and 4 goes up.
+recolor 4 black | They exchange colors.
+recolor 3 red | They exchange colors.
+insert 5 5 parent=4 side=right color=red | 5 enters as red.
+recolor 3 black | Two red children: the red goes up one level.
+recolor 5 black | Two red children: the red goes up one level.
+recolor 4 red | Two red children: the red goes up one level.
+rotate-left 2 | The red one is on the right: rotate, and 4 goes up.
+recolor 4 black | They exchange colors.
+recolor 2 red | They exchange colors.
 ```
+
+It ended with 3 levels, and not 5.
+
+### Why 37 is not a problem
+
+With keys in order, `TreeMap` was far from the ideal of 20, but within the limit of 40. The code above, in the same test, gave 20 with keys in order and 28 with shuffled ones. Each version distributes the height in its own way. What they all guarantee is the limit.
 
 ## Trade-offs
 
-- **Guaranteed O(log n) height, at the cost of extra bookkeeping every insert/delete** — a plain BST's insert is a simple walk-and-attach; a red-black insert is that same walk plus a fixup pass that can trigger recoloring and up to two rotations. The payoff is that a red-black tree can't degrade to a linked-list shape the way an unlucky-insertion-order plain BST can.
-- **Book vs. book, not book vs. today**: Sedgewick and Wayne cover a different formulation — the **left-leaning red-black BST**, derived from 2-3 trees, where color lives on *links* rather than *nodes* and every red link must lean left by construction. It's provably equivalent in the guarantees it gives (same O(log n) height bound), but the invariants and rebalancing code look different from CLRS's per-node coloring shown above — don't mix the two rule sets when implementing one or the other from memory.
-- **`TreeMap`/`TreeSet` use red-black trees, not the plain BST from the companion concept** — this is the direct payoff of the height guarantee: a `TreeMap` built from already-sorted input stays O(log n) for every operation, where the equivalent plain BST would degrade to O(n).
-- **Deletion is harder than insertion, and out of scope here** — `RB-DELETE-FIXUP` has four cases instead of three and can require up to three rotations; the core recolor-and-rotate toolkit is the same one insertion uses, but the case analysis is denser and worth its own dedicated pass rather than a one-paragraph summary.
+- **If you do not need order, use `HashMap`**: reading 1 million keys took 27 ms with `HashMap` and 391 ms with `TreeMap`.
+- **Compared with [AVL](avl-trees)**: AVL is more strict and a little lower. Red-black accepts more imbalance, and moves less when adding and removing.
+- **Not for several threads**: `TreeMap` needs a lock. `ConcurrentSkipListMap` uses a [skip list](skip-lists).
+- **Do not write your own**: removal is much more complicated than insertion. Study the idea, and use `TreeMap`.
 
 ## Documentation Links
 

@@ -1,8 +1,10 @@
 ---
+version: 1.1
+updatedAt: 2026-12-24
 title: "Chunked Upload, Deduplication, and Delta Sync"
-description: How Dropbox-style sync products handle files too large for a single request and avoid re-transferring bytes the server already has — by splitting files into content-addressed chunks, fingerprinting each one, and syncing only what changed.
+description: "One byte at the beginning of a 100 MB file forced 100 MB to be sent again. Cutting by the content, 0.9 MB. How to divide files, continue a stopped upload and not store the same thing twice."
 difficulty: Advanced
-readingTime: 12
+readingTime: 5
 tags:
   - Object Storage
   - Scalability
@@ -19,93 +21,104 @@ related:
 
 ## Overview
 
-The Direct-Upload Pattern (see Object Storage and the Direct-Upload Pattern) solves how bytes get from a client to a bucket without routing them through the application server, but it still treats a file as one indivisible blob: one presigned URL, one PUT, one all-or-nothing transfer. That's fine for a 2 MB profile picture. It breaks down for a sync product — a 20 GB video, a spotty connection that drops mid-upload, or a user who edits three lines in a 500-page document and now has to somehow avoid re-uploading the other 499 pages. The fix in all three cases is the same underlying move: stop treating the file as one blob and start treating it as a set of smaller, independently addressable **chunks**.
+I divided a 100 MB file into pieces, changed a little of it and counted what would need to be sent again:
 
-## Fixed-Size Chunking
+| Change | Pieces of exactly 1 MB | Cut by the content |
+|---|---|---|
+| 1 byte at the beginning | **100.0 MB** | 0.9 MB |
+| One phrase in the middle | 53.0 MB | **0.3 MB** |
 
-The first step is mechanical: split the file into fixed-size pieces — typically 5-10MB — and upload them independently, in parallel, each to its own object key or via a storage provider's native multipart upload API (S3's Multipart Upload API is the common case: each part is uploaded with a part number, validated via an ETag, and the parts are stitched into one object server-side once all are present).
+With fixed pieces, one new byte pushes all the others, and every piece after it becomes different. This lesson shows the two ways of cutting, and when the simple one is enough.
 
-```
-movie.mp4 (214 MB)
-  chunk-0 [0MB   - 10MB)  -> upload -> ETag: a1b2...
-  chunk-1 [10MB  - 20MB)  -> upload -> ETag: c3d4...
-  chunk-2 [20MB  - 30MB)  -> upload -> ETag: e5f6...
-  ...
-  chunk-21 [210MB - 214MB) -> upload -> ETag: 9f8e...
-```
+The tests are in Node.js 24.
 
-This alone buys two things a single-request upload can't: a **progress indicator** the client can render honestly (22 of 22 chunks done, not a fake percentage estimated from elapsed time), and **resumability** — if the connection drops after chunk 14, the client re-requests only chunks 15-21 instead of restarting a 214 MB transfer from zero. Both follow directly from the same principle behind the direct-upload pattern: give the client something narrow and resumable to do, and keep the server out of the byte path.
+## Fixed Pieces: To Continue
 
-## Content-Defined Chunking: Fixing the Edit Problem
-
-Fixed-size chunking has a specific failure mode: it draws chunk boundaries by *offset*, not by *content*. Insert one byte at the start of a file and every chunk boundary after that point shifts — chunk 1 no longer starts where it used to, so its hash changes, and so does every chunk after it, even though the actual content is 99.9% identical to the previous version. For a sync product, where "the user changed one paragraph" needs to translate into "re-transfer one chunk," this is disqualifying.
-
-**Content-Defined Chunking (CDC)** fixes this by choosing chunk boundaries based on the file's *content* using a rolling hash (e.g. a Rabin fingerprint) scanned byte-by-byte over the file: whenever the rolling hash of the last N bytes matches a fixed pattern (say, its low 13 bits are all zero — which happens on average once every 2^13 bytes), that byte position becomes a chunk boundary. Because the boundary is a function of local content rather than a distance from the start of the file, inserting or deleting bytes only shifts the boundaries *immediately around* the edit — every chunk before and after that neighborhood stays byte-identical to the previous version, and keeps the same hash.
-
-```
-Fixed-size chunking (insert 1 byte at offset 0):
-  v1: [AAAAAAAAAA][BBBBBBBBBB][CCCCCCCCCC]
-  v2: [XAAAAAAAAA][ABBBBBBBBB][BCCCCCCCCC]   <- every chunk changed
-
-Content-defined chunking (same edit):
-  v1: [AAAAAAAAAA][BBBBBBBBBB][CCCCCCCCCC]
-  v2: [XAAAAAAAAA][BBBBBBBBBB][CCCCCCCCCC]   <- only the touched chunk changed
-```
-
-## Fingerprinting and Deduplication
-
-Once a file is chunked, each chunk gets a content hash — SHA-256 is the common choice — computed client-side before upload. That hash is the chunk's fingerprint, and it does two jobs at once. First, it's the integrity check: after upload, the server (or the client, on download) re-hashes and compares, catching silent corruption in transit. Second, and more valuably, it's a dedup key: before uploading a chunk, the client asks the server "do you already have a chunk with this hash?" If the answer is yes — because another file shares that content, or because this exact chunk already exists from a previous version of this same file — the upload is skipped entirely and the server just adds a reference to the existing chunk.
+The most common reason for dividing is another: the network falls. Without pieces, a failure at 99% loses everything.
 
 ```mermaid
 sequenceDiagram
-    participant Client
-    participant Server
-
-    Client->>Client: compute chunk hashes [h1, h2, h3, h4]
-    Client->>Server: POST /api/chunks/check { hashes }
-    Server-->>Client: { missing: [h3] }
-    Note over Server: h1, h2, h4 already stored
-    Client->>Server: upload only chunk h3
-    Server->>Server: assemble manifest [h1,h2,h3,h4] -> file
+    participant C as Phone
+    participant S as Server
+    participant A as Storage
+    C->>S: Start, 214 MB
+    S-->>C: Upload 9, addresses of 22 parts
+    C->>A: Parts, 4 at a time
+    Note over C,A: The network falls at part 15
+    C->>S: What is missing from upload 9?
+    S-->>C: 15 to 22
+    C->>A: The rest
+    C->>S: Finish
 ```
 
-This is what makes cross-user and cross-version deduplication possible: two users who both have the same stock PDF template store it once at the chunk level, and a user who saves ten versions of a document while editing pays for the *union* of chunks that ever existed across those versions, not ten full copies. The trade-off is that the server now needs a chunk-reference-count model (a chunk can't be deleted until no file manifest references it anymore) — deletion becomes garbage collection instead of a direct delete.
+In S3 this is called *multipart*: parts from 5 MB (the last one can be smaller), up to 10 thousand. Each part has its signed address: see [Direct Upload](object-storage-and-direct-upload).
 
-## Delta Sync
+For files that **do not change**, such as photos and videos, stop here.
 
-Everything above converges on **delta sync**: when a file changes, only its state is transferred, not its bytes. On save, the client re-runs content-defined chunking on the new version, computes hashes for the new chunk boundaries, and diffs that list against the previous version's manifest — chunks with fingerprints already in the previous manifest need no network operation at all, so only chunks that are new or changed actually get the dedup-check-then-upload flow above.
+## Cutting by the Content
 
+If the file changes, such as a document or a virtual disk, let the content itself say where to cut. The function looks at the last bytes and cuts when a number calculated from them has a certain pattern:
+
+```javascript
+const MIN = 256 * 1024;
+const MAX = 4 * 1024 * 1024;
+
+function split(data) {
+  const chunks = [];
+  let start = 0;
+  let hash = 0;
+  for (let i = 0; i < data.length; i++) {
+    hash = ((hash << 1) + GEAR[data[i]]) >>> 0;
+    const size = i - start + 1;
+    if ((size >= MIN && hash >>> 12 === 0) || size >= MAX) {
+      chunks.push(data.subarray(start, i + 1));
+      start = i + 1;
+      hash = 0;
+    }
+  }
+  if (start < data.length) chunks.push(data.subarray(start));
+  return chunks;
+}
 ```
-Sync state after edit:
-  old manifest: [h1, h2, h3,     h4]
-  new manifest: [h1, h2, h3_new, h4]
-                          |
-                          v
-              only h3_new goes through
-              the dedup-check-then-upload flow;
-              h1, h2, h4 require zero network I/O
-```
 
-The same manifest diff runs in reverse for other devices: instead of re-downloading the whole file, a device compares its local manifest to the new one, finds it already holds three of the four chunks, and only fetches the one chunk it's missing — which is why editing a single paragraph in a large document syncs to other devices in seconds instead of minutes.
+`GEAR` is a table with 256 random numbers, always the same. The pattern of 20 zero bits appears, on average, every 1 MB. The minimum and the maximum avoid very small or giant pieces.
 
-## Client-Side Compression
+As the cut depends only on the bytes near it, a change disturbs its piece, and the following cuts fall in the same places as before.
 
-Chunks are commonly compressed (e.g. with Zstandard) before upload, on top of chunking and dedup rather than instead of them — compression and content-defined chunking don't conflict, since compression happens per-chunk after boundaries are already decided by content. The benefit is content-dependent: text, source code, and other low-entropy formats compress well and shrink transfer size significantly; already-compressed formats like video, images, or zip archives gain little to nothing and can even grow slightly, so it's typically applied conditionally by content type rather than unconditionally.
+It costs processing: about 130 MB per second in this code. Optimized versions (FastCDC) are much faster.
+
+## Not Storing Twice
+
+Calculate the SHA-256 of each piece, and use it as the name. Equal pieces have equal names:
+
+1. The phone sends the list of hashes.
+2. The server answers which ones it does not have.
+3. The phone sends only those.
+4. The file becomes a **list of hashes** in the right order.
+
+A new version of the file is a new list, and almost all the pieces are already there. The history of versions becomes cheap.
+
+Two cares:
+
+- **"I already have it" is information.** If the question is valid for all the users, somebody discovers whether a certain document exists in your system. And whoever only knows the hash could claim the file. Make the comparison **only among the files of the same user**.
+- **Check the hash on the server** upon receiving. Otherwise, somebody saves a wrong content under the name of another.
+
+## Deleting
+
+A piece can belong to several files, so deleting a file does not delete its pieces. From time to time, look for the pieces that no list uses, and delete only the ones that are more than some days old. Without this waiting, you delete the piece of an upload that is still finishing.
 
 ## Trade-offs
 
-- **Content-defined chunking makes edits cheap to sync, at the cost of variable, unpredictable chunk sizes** — unlike fixed-size chunking, you can't assume every chunk is exactly 10MB, which complicates progress estimation and means the rolling-hash scan itself costs CPU on every save, not just on first upload.
-- **Chunk-level deduplication saves storage and bandwidth across users and versions, but turns deletion into reference counting** — a chunk can only be reclaimed once no manifest anywhere still points to it, which means storage reclamation is eventually consistent, not immediate, and requires a garbage-collection pass.
-- **Delta sync minimizes bytes transferred, but requires every client to maintain accurate local chunk manifests** — if a client's manifest drifts from what the server actually has (a failed partial sync, a bug), the diff is wrong, and getting back to a correct state requires either re-fingerprinting the whole file or trusting a full resync as a fallback.
-- **Client-side compression trades CPU for bandwidth, and that trade isn't universally worth making** — applying it unconditionally wastes CPU on already-compressed media for little to no size reduction, so it needs to be content-type-aware rather than blanket policy.
+- **Fixed pieces**: simple and supported by the storage itself, and an insertion changes everything after it.
+- **By the content**: resends little, and costs processing and more code.
+- **Small pieces** save more network, and create more names to keep.
 
 ## Interview Questions
 
-- Why does fixed-size chunking make single-byte edits expensive to sync, and what specifically does content-defined chunking change to fix that?
-- How does a rolling hash decide where a chunk boundary goes, and why does that make boundaries stable across edits elsewhere in the file?
-- What does chunk-level deduplication require the server to track that whole-file deduplication doesn't, and why does that make deletion harder?
-- Walk through what happens end-to-end when a user changes one paragraph in a large document that's synced across three devices.
-- When would client-side compression before upload not be worth doing, and how would you decide whether to apply it?
+- Why does one byte at the beginning change all the fixed pieces?
+- How does the phone know where to continue from?
+- What can leak when the comparison is among all the users?
+- Why not delete the pieces together with the file?
 
 ## References
 

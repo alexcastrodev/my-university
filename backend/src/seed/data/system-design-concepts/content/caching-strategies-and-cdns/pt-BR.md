@@ -1,8 +1,10 @@
 ---
+version: 1.1
+updatedAt: 2026-12-24
 title: Estratégias de Caching e CDNs
-description: O punhado de padrões de caching — cache-aside, write-through, write-behind — que cobre a maioria dos cenários de entrevista e produção, além do que uma CDN adiciona sobre um cache dentro do datacenter.
+description: "Uma chave popular venceu e 1.000 leituras juntas viraram 1.000 idas ao banco. Com uma trava, uma só. Os padrões de cache, como um valor antigo fica preso no cache, e o que uma CDN precisa saber."
 difficulty: Intermediate
-readingTime: 8
+readingTime: 7
 tags:
   - Caching
   - Performance
@@ -19,109 +21,112 @@ related:
 
 ## Visão Geral
 
-Um cache troca uma pequena quantidade de risco de desatualização por uma grande redução de latência e carga no banco de dados: em vez de toda leitura atingir o armazenamento primário de dados, uma camada rápida, geralmente em memória, responde à maioria das requisições, e apenas uma fração passa até a fonte da verdade. Quase toda decisão de caching em uma entrevista ou em produção é uma escolha entre um punhado de padrões bem conhecidos — cache-aside, write-through, write-behind — mais a pergunta de como você invalida um valor em cache uma vez que os dados subjacentes mudam, o que é de forma confiável a parte difícil.
+Uma chave popular venceu no cache, e 1.000 pessoas pediram por ela ao mesmo tempo. O banco recebeu **1.000** consultas iguais. Com uma mudança pequena, recebeu **uma**.
 
-## Cache-Aside (Carregamento Preguiçoso)
+Um cache guarda uma cópia dos dados em um lugar mais rápido. Ele dá velocidade e cobra um preço: a cópia pode estar velha. Esta lição mostra os padrões e os dois problemas que mais aparecem: muitas idas ao banco e valores antigos que não saem.
 
-A aplicação, não o cache, é responsável por popular o cache em um miss:
+Fiz os testes com o Redis 8.
 
-```python
-def get_user(user_id):
-    user = cache.get(f"user:{user_id}")
-    if user is not None:
-        return user                      # cache hit
-    user = db.query("SELECT * FROM users WHERE id = %s", user_id)
-    cache.set(f"user:{user_id}", user, ttl=300)
-    return user                          # cache miss, agora populado
-```
-
-Este é o padrão default para dados intensivos em leitura: o cache só mantém o que realmente foi requisitado (sem memória desperdiçada em dados frios), e uma queda do cache degrada para "toda leitura atinge o banco de dados" em vez de perder dados — o banco de dados continua sendo a fonte da verdade e nada foi escrito cache-first.
+## Os Padrões
 
 ```mermaid
 flowchart LR
-    R["get_user(id)"] --> C{Cache hit?}
-    C -->|sim| Return[Retorna valor em cache]
-    C -->|não| DB[(Consulta banco de dados)]
-    DB --> Populate["cache.set(key, value, ttl)"]
-    Populate --> Return
+    R["Leitura"] --> C{"Está no cache?"}
+    C -->|"sim"| V["Devolve"]
+    C -->|"não"| D[("Banco")]
+    D --> P["Guarda no cache com um prazo"]
+    P --> V
 ```
 
-## Write-Through e Write-Behind
+| Padrão | Como funciona | Atenção |
+|---|---|---|
+| **Cache-aside** (o desenho) | a aplicação lê o cache e, se faltar, o banco | o mais comum, e a primeira leitura é lenta |
+| **Write-through** | grava no banco e no cache juntos | cada escrita fica mais lenta |
+| **Write-behind** | grava no cache, e no banco depois | se o cache cair antes, o dado se perde |
 
-**Write-through** escreve no cache e no banco de dados de forma síncrona, como uma operação lógica, então o cache nunca fica desatualizado após uma escrita da qual participou:
+Comece com cache-aside. Use write-behind só para o que pode ser perdido, como um contador de visitas.
 
-```python
-def update_user(user_id, data):
-    db.execute("UPDATE users SET ... WHERE id = %s", user_id)
-    cache.set(f"user:{user_id}", data, ttl=300)   # mesma requisição, antes de retornar
+## Muitas Idas ao Banco
+
+É o problema do começo, chamado de *cache stampede*. Mandei 1.000 leituras juntas para uma chave vencida, e cada consulta levava 100 ms:
+
+| Como | Consultas no banco |
+|---|---|
+| Cache-aside simples | 1.000 |
+| Com uma trava no Redis | 1 |
+| Com uma consulta por processo, dividida por quem espera | 1 para cada processo |
+
+```javascript
+async function getUser(id) {
+  const key = `user:${id}`;
+  for (;;) {
+    const cached = await redis.get(key);
+    if (cached) return JSON.parse(cached);
+
+    if (await redis.set(`${key}:lock`, '1', 'PX', 3000, 'NX')) {
+      const user = await loadFromDatabase(id);
+      const ttl = 3600 + Math.floor((Math.random() - 0.5) * 720);
+      await redis.set(key, JSON.stringify(user), 'EX', ttl);
+      await redis.del(`${key}:lock`);
+      return user;
+    }
+    await sleep(20);
+  }
+}
 ```
 
-**Write-behind (write-back)** confirma a escrita depois de atualizar apenas o cache, e sincroniza com o banco de dados de forma assíncrona em lotes:
+Só o primeiro consegue a trava e consulta o banco. Os outros esperam 20 ms e olham de novo. Se o primeiro morrer, a trava some sozinha em 3 segundos.
 
-```python
-def update_user(user_id, data):
-    cache.set(f"user:{user_id}", data, ttl=300)
-    write_queue.enqueue(("users", user_id, data))  # sincronizado ao BD por um worker em background
-    return  # o chamador vê sucesso antes da escrita no BD ter acontecido
+Se a consulta levar mais de 3 segundos, uma segunda pessoa pode consultar também. Aqui isso é só uma consulta a mais, então não importa.
+
+**O prazo também tem uma parte sorteada.** Calculei 10.000 chaves guardadas juntas por 1 hora: sem a parte sorteada, todas vencem no mesmo segundo. Com 10% a mais ou a menos, no máximo 26 por segundo.
+
+## O Valor Antigo Que Não Sai
+
+Quando o dado muda, apague a chave do cache. A ordem importa, mas nenhuma ordem é perfeita:
+
+| Ordem | O que eu vi |
+|---|---|
+| Apaga do cache, depois grava no banco | alguém lê no meio e guarda o valor antigo de novo |
+| Grava no banco, depois apaga do cache | uma leitura que já tinha começado guarda o valor antigo depois da exclusão |
+
+Prefira a segunda: o intervalo é muito menor. E use **sempre** um prazo, porque é ele que corrige o resto. Sem prazo, um valor antigo pode ficar lá para sempre.
+
+O write-through também não resolve isso. Duas escritas juntas podem chegar ao cache na ordem contrária.
+
+## CDN
+
+Uma CDN é um cache espalhado pelo mundo, perto dos usuários. O servidor diz o que ela pode guardar, no cabeçalho:
+
+```
+Cache-Control: public, max-age=60, s-maxage=3600, stale-while-revalidate=30
 ```
 
-Write-behind é o caminho de escrita de menor latência dos três, e agrupa muitas escritas em menos idas e voltas ao banco de dados — ao custo de uma lacuna real de durabilidade: se o nó de cache morrer antes que a escrita enfileirada chegue ao banco de dados, essa atualização se perde. Aparece em cargas de trabalho que toleram isso (contadores de métricas, contagens de visualização) e raramente em qualquer coisa parecida com dinheiro.
+- `max-age`: quanto tempo o navegador guarda, em segundos.
+- `s-maxage`: quanto tempo a CDN guarda.
+- `stale-while-revalidate`: nesse tempo, ela pode entregar a cópia velha enquanto busca a nova.
+- `private`: só o navegador daquele usuário pode guardar.
+- `no-store`: ninguém guarda.
 
-## Invalidação: A Parte Difícil
+**O erro perigoso** é deixar uma página com dados pessoais como `public`. A CDN guarda a página de um usuário e entrega para outro. Para o que depende de login, use `private` ou `no-store`.
 
-A frase de Phil Karlton — "há apenas duas coisas difíceis em ciência da computação: invalidação de cache e nomear coisas" — é um clichê precisamente porque é precisa. Três abordagens práticas:
+Para imagens, CSS e JavaScript, coloque um código do conteúdo no nome (`app.3f9a.js`) e um prazo de um ano. Quando o arquivo muda, o nome muda, e não há nada para apagar.
 
-- **Expiração por TTL (time-to-live)** — a mais simples e comum: todo valor em cache expira após N segundos independentemente de os dados subjacentes terem realmente mudado. Limita a desatualização a uma janela conhecida com zero coordenação, ao custo de desatualização garantida por até essa janela mesmo quando nada mudou.
-- **Invalidação explícita na escrita** — o caminho de escrita apaga ou atualiza a chave de cache ao mesmo tempo que escreve no banco de dados (esta é a prima só-de-invalidação do write-through: `cache.delete(key)` em vez de `cache.set(key, ...)`). Precisa, mas só tão completa quanto todo caminho de escrita que foi atualizado para lembrar de fazê-lo — um caminho de escrita adicionado depois que esquece de invalidar é um bug silencioso e difícil de notar.
-- **Invalidação orientada a eventos** — um stream de change-data-capture ou uma mensagem a partir do banco de dados (veja o padrão outbox) dispara invalidação de cache como um efeito colateral da escrita, desacoplando "lembrar de invalidar" de cada ponto de escrita individual. Mais partes móveis, mas imune ao modo de falha "alguém adicionou um novo caminho de escrita e esqueceu" acima.
-
-## CDN: Caching na Borda
-
-Uma CDN (Content Delivery Network) é a mesma ideia — servir de uma camada rápida em vez da origem — aplicada geograficamente: dezenas a centenas de localizações de borda cacheiam respostas fisicamente próximas dos usuários finais, então uma requisição de Tóquio não faz ida e volta a um servidor de origem na Virgínia a cada acerto. Os cabeçalhos de resposta `Cache-Control` e `ETag`/`Last-Modified` dizem à CDN (e aos navegadores) por quanto tempo uma resposta é fresca e como validá-la barato uma vez que expira:
-
-```
-Cache-Control: public, max-age=86400, stale-while-revalidate=3600
-ETag: "33a64df551425fcc55e4d42a148795d9f25f89d"
-```
-
-`stale-while-revalidate` permite que a CDN sirva a cópia em cache (agora expirada) imediatamente enquanto busca uma nova em background — trocando uma quantidade limitada de desatualização extra por zero latência adicionada na requisição que por acaso dispara a revalidação. CDNs são um encaixe natural para ativos estáticos (imagens, bundles JS) e cada vez mais para respostas de API personalizadas-mas-cacheáveis via computação de borda (Cloudflare Workers, Lambda@Edge) que variam a chave de cache por usuário ou região em vez de cachear uma resposta global única.
-
-## Cache Stampede / Thundering Herd
-
-Quando uma chave quente expira, toda requisição concorrente para ela erra no mesmo instante e passa para o banco de dados simultaneamente — uma estampida que pode derrubar exatamente o banco de dados que o cache existe para proteger, precisamente no momento em que o TTL de um item popular expira:
-
-```python
-def get_user(user_id):
-    key = f"user:{user_id}"
-    user = cache.get(key)
-    if user is not None:
-        return user
-    lock = cache.acquire_lock(f"lock:{key}", ttl=5)
-    if lock:
-        user = db.query(...)
-        cache.set(key, user, ttl=300)
-        cache.release_lock(f"lock:{key}")
-        return user
-    else:
-        time.sleep(0.05)             # alguém já está repopulando esta chave
-        return get_user(user_id)     # tenta de novo, provavelmente acerta o cache agora quente
-```
-
-Um lock de curta duração por chave garante que apenas uma requisição repopule uma dada chave na expiração enquanto o resto espera brevemente e depois atinge o cache agora quente, em vez de todos atingirem o banco de dados. `stale-while-revalidate` (acima) e TTLs "com jitter" aleatorizados (para que um lote de chaves definidas ao mesmo tempo não expire todas no mesmo instante) são as outras duas mitigações padrão, frequentemente usadas juntas.
+Esta parte da CDN segue a documentação: não medi.
 
 ## Trade-offs
 
-- **Cache-aside deixa uma janela de corrida em leituras e escritas concorrentes** — uma leitura que erra, depois uma escrita concorrente, depois a busca desatualizada da leitura terminando e sobrescrevendo o cache com dados antigos, é uma janela de inconsistência real (embora estreita) que write-through evita por construção.
-- **Write-through adiciona latência a toda escrita, não apenas a misses de cache** — toda escrita agora paga por duas operações síncronas (BD + cache) em vez de uma, que é o custo direto de nunca deixar o cache ficar desatualizado após suas próprias escritas.
-- **Um TTL mais longo significa menos carga no banco de dados mas uma janela de desatualização mais ampla** — esse número único geralmente é a decisão de caching mais consequente em um sistema, e o valor certo é uma propriedade da tolerância real de desatualização dos dados, não um padrão que vale a pena copiar de outro serviço.
+- **Prazo maior**: menos consultas, e dados mais velhos. Decida para cada tipo de dado.
+- **O cache não é o lugar da verdade.** O sistema precisa funcionar, mesmo devagar, com o cache vazio.
+- **Um cache vazio depois de reiniciar** manda tudo para o banco de uma vez. Teste isso antes que aconteça.
+- **Antes de colocar um cache**, olhe a consulta. Às vezes falta um índice.
 
 ## Perguntas de Entrevista
 
-- Percorra o que acontece em um cache miss sob cache-aside versus write-through.
-- Qual é o risco real de durabilidade do caching write-behind, e para que tipo de dado ele é aceitável?
-- Por que a invalidação baseada em TTL é ao mesmo tempo a mais simples e a menos precisa das estratégias de invalidação?
-- O que causa uma cache stampede, e cite duas mitigações independentes para ela.
-- O que uma CDN adiciona sobre um cache em nível de aplicação que não é apenas "a mesma coisa, mais longe"?
+- O que acontece no banco quando uma chave popular vence?
+- Por que apagar a chave depois de gravar no banco, e não antes?
+- Por que colocar uma parte sorteada no prazo?
+- O que pode acontecer se uma página com dados pessoais sai com `public`?
 
 ## Referências
 

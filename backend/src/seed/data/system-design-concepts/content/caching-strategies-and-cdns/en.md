@@ -1,8 +1,10 @@
 ---
+version: 1.1
+updatedAt: 2026-12-24
 title: Caching Strategies and CDNs
-description: The handful of caching patterns — cache-aside, write-through, write-behind — that cover most interview and production scenarios, plus what a CDN adds on top of an in-datacenter cache.
+description: "A popular key expired and 1,000 reads together became 1,000 trips to the database. With a lock, one. The caching patterns, how an old value stays in the cache, and what a CDN needs to know."
 difficulty: Intermediate
-readingTime: 8
+readingTime: 7
 tags:
   - Caching
   - Performance
@@ -19,109 +21,112 @@ related:
 
 ## Overview
 
-A cache trades a small amount of staleness risk for a large amount of latency and database-load reduction: instead of every read hitting the primary data store, a fast, usually in-memory layer answers most requests, and only a fraction fall through to the source of truth. Almost every caching decision in an interview or in production is a choice between a handful of well-known patterns — cache-aside, write-through, write-behind — plus the question of how you invalidate a cached value once the underlying data changes, which is reliably the hard part.
+A popular key expired in the cache, and 1,000 people asked for it at the same time. The database received **1,000** identical queries. With a small change, it received **one**.
 
-## Cache-Aside (Lazy Loading)
+A cache keeps a copy of the data in a faster place. It gives speed, and it charges a price: the copy can be old. This lesson shows the patterns and the two problems that appear most: many trips to the database and old values that do not leave.
 
-The application, not the cache, is responsible for populating the cache on a miss:
+I ran the tests with Redis 8.
 
-```python
-def get_user(user_id):
-    user = cache.get(f"user:{user_id}")
-    if user is not None:
-        return user                      # cache hit
-    user = db.query("SELECT * FROM users WHERE id = %s", user_id)
-    cache.set(f"user:{user_id}", user, ttl=300)
-    return user                          # cache miss, now populated
-```
-
-This is the default pattern for read-heavy data: the cache only ever holds what's actually been requested (no wasted memory on cold data), and a cache outage degrades to "every read hits the database" rather than losing data — the database is still the source of truth and nothing was ever written cache-first.
+## The Patterns
 
 ```mermaid
 flowchart LR
-    R["get_user(id)"] --> C{Cache hit?}
-    C -->|yes| Return[Return cached value]
-    C -->|no| DB[(Query database)]
-    DB --> Populate["cache.set(key, value, ttl)"]
-    Populate --> Return
+    R["Read"] --> C{"In the cache?"}
+    C -->|"yes"| V["Return"]
+    C -->|"no"| D[("Database")]
+    D --> P["Save in the cache with a deadline"]
+    P --> V
 ```
 
-## Write-Through and Write-Behind
+| Pattern | How it works | Attention |
+|---|---|---|
+| **Cache-aside** (the drawing) | the application reads the cache and, if it is missing, the database | the most common, and the first read is slow |
+| **Write-through** | writes to the database and to the cache together | each write is slower |
+| **Write-behind** | writes to the cache, and to the database later | if the cache goes down before, the data is lost |
 
-**Write-through** writes to the cache and the database synchronously, as one logical operation, so the cache is never stale after a write it participated in:
+Start with cache-aside. Use write-behind only for what can be lost, such as a view counter.
 
-```python
-def update_user(user_id, data):
-    db.execute("UPDATE users SET ... WHERE id = %s", user_id)
-    cache.set(f"user:{user_id}", data, ttl=300)   # same request, before returning
+## Many Trips to the Database
+
+This is the problem of the beginning, called *cache stampede*. I sent 1,000 reads together for a key that had expired, and each query took 100 ms:
+
+| How | Queries in the database |
+|---|---|
+| Simple cache-aside | 1,000 |
+| With a lock in Redis | 1 |
+| With one query per process, shared by whoever waits | 1 for each process |
+
+```javascript
+async function getUser(id) {
+  const key = `user:${id}`;
+  for (;;) {
+    const cached = await redis.get(key);
+    if (cached) return JSON.parse(cached);
+
+    if (await redis.set(`${key}:lock`, '1', 'PX', 3000, 'NX')) {
+      const user = await loadFromDatabase(id);
+      const ttl = 3600 + Math.floor((Math.random() - 0.5) * 720);
+      await redis.set(key, JSON.stringify(user), 'EX', ttl);
+      await redis.del(`${key}:lock`);
+      return user;
+    }
+    await sleep(20);
+  }
+}
 ```
 
-**Write-behind (write-back)** acknowledges the write after updating only the cache, and flushes to the database asynchronously in batches:
+Only the first one obtains the lock and consults the database. The others wait 20 ms and look again. If the first one dies, the lock disappears by itself in 3 seconds.
 
-```python
-def update_user(user_id, data):
-    cache.set(f"user:{user_id}", data, ttl=300)
-    write_queue.enqueue(("users", user_id, data))  # flushed to DB by a background worker
-    return  # caller sees success before the DB write has happened
+If the query takes more than 3 seconds, a second person can consult too. Here that is only one more query, so it does not matter.
+
+**The deadline also has a random part.** I calculated 10,000 keys saved together for 1 hour: without the random part, all of them expire in the same second. With 10% more or less, at most 26 per second.
+
+## The Old Value That Does Not Leave
+
+When data changes, delete the key from the cache. The order matters, but neither order is perfect:
+
+| Order | What I saw |
+|---|---|
+| Deletes from the cache, then writes to the database | someone reads in the middle and saves the old value again |
+| Writes to the database, then deletes from the cache | a read that had already started saves the old value after the deletion |
+
+Prefer the second: the interval is much smaller. And **always** use a deadline, because it is what corrects the rest. Without one, an old value can stay there forever.
+
+Write-through does not solve this either. Two writes together can arrive at the cache in the opposite order.
+
+## CDN
+
+A CDN is a cache spread around the world, close to the users. The server says what it can keep, in the header:
+
+```
+Cache-Control: public, max-age=60, s-maxage=3600, stale-while-revalidate=30
 ```
 
-Write-behind is the lowest-latency write path of the three, and batches many writes into fewer database round trips — at the cost of a real durability gap: if the cache node dies before the queued write reaches the database, that update is gone. It shows up in workloads that can tolerate that (metrics counters, view counts) and rarely in anything resembling money.
+- `max-age`: how long the browser keeps it, in seconds.
+- `s-maxage`: how long the CDN keeps it.
+- `stale-while-revalidate`: during this time, it can deliver the old copy while it fetches the new one.
+- `private`: only the browser of that user can keep it.
+- `no-store`: nobody keeps it.
 
-## Invalidation: The Hard Part
+**The dangerous error** is leaving a page with personal data as `public`. The CDN keeps the page of one user and delivers it to another. For what depends on login, use `private` or `no-store`.
 
-Phil Karlton's line — "there are only two hard things in computer science: cache invalidation and naming things" — is a cliché precisely because it's accurate. Three practical approaches:
+For images, CSS and JavaScript, put a code of the content in the name (`app.3f9a.js`) and a deadline of one year. When the file changes, the name changes, and there is nothing to delete.
 
-- **TTL (time-to-live) expiry** — the simplest and most common: every cached value expires after N seconds regardless of whether the underlying data actually changed. Bounds staleness to a known window with zero coordination, at the cost of guaranteed staleness for up to that window even when nothing changed.
-- **Explicit invalidation on write** — the write path deletes or updates the cache key at the same time it writes the database (this is write-through's invalidation-only cousin: `cache.delete(key)` instead of `cache.set(key, ...)`). Precise, but only as complete as every write path that's been updated to remember to do it — a write path added later that forgets to invalidate is a silent, hard-to-notice bug.
-- **Event-driven invalidation** — a change-data-capture stream or message off the database (see the outbox pattern) triggers cache invalidation as a side effect of the write, decoupling "remember to invalidate" from every individual write call site. More moving parts, but immune to the "someone added a new write path and forgot" failure mode above.
-
-## CDN: Caching at the Edge
-
-A CDN (Content Delivery Network) is the same idea — serve from a fast layer instead of the origin — applied geographically: dozens to hundreds of edge locations cache responses physically close to end users, so a request from Tokyo doesn't round-trip to an origin server in Virginia on every hit. `Cache-Control` and `ETag`/`Last-Modified` response headers tell the CDN (and browsers) how long a response is fresh and how to validate it cheaply once it expires:
-
-```
-Cache-Control: public, max-age=86400, stale-while-revalidate=3600
-ETag: "33a64df551425fcc55e4d42a148795d9f25f89d"
-```
-
-`stale-while-revalidate` lets the CDN serve the (now-expired) cached copy immediately while it fetches a fresh one in the background — trading a bounded amount of extra staleness for zero added latency on the request that happens to trigger revalidation. CDNs are a natural fit for static assets (images, JS bundles) and increasingly for personalized-but-cacheable API responses via edge compute (Cloudflare Workers, Lambda@Edge) that vary the cache key per user or region instead of caching one global response.
-
-## Cache Stampede / Thundering Herd
-
-When a hot key expires, every concurrent request for it misses at the same instant and falls through to the database simultaneously — a stampede that can take down the very database the cache exists to protect, precisely at the moment a popular item's TTL lapses:
-
-```python
-def get_user(user_id):
-    key = f"user:{user_id}"
-    user = cache.get(key)
-    if user is not None:
-        return user
-    lock = cache.acquire_lock(f"lock:{key}", ttl=5)
-    if lock:
-        user = db.query(...)
-        cache.set(key, user, ttl=300)
-        cache.release_lock(f"lock:{key}")
-        return user
-    else:
-        time.sleep(0.05)             # someone else is already refilling this key
-        return get_user(user_id)     # retry, likely hits the now-warm cache
-```
-
-A short-lived lock per key ensures only one request repopulates a given key on expiry while the rest wait briefly and then hit the now-warm cache, instead of all of them hitting the database. `stale-while-revalidate` (above) and randomized "jittered" TTLs (so a batch of keys set at the same time don't all expire in the same instant) are the other two standard mitigations, often used together.
+This part of the CDN follows the documentation: I did not measure it.
 
 ## Trade-offs
 
-- **Cache-aside leaves a race window on concurrent writes and reads** — a read that misses, then a concurrent write, then the read's stale fetch finishing and overwriting the cache with old data, is a real (if narrow) inconsistency window that write-through avoids by construction.
-- **Write-through adds latency to every write, not just cache misses** — every write now pays for two synchronous operations (DB + cache) instead of one, which is the direct cost of never letting the cache go stale after its own writes.
-- **A longer TTL means less database load but a wider staleness window** — this single number is usually the most consequential caching decision in a system, and the right value is a property of the data's actual staleness tolerance, not a default worth copying from another service.
+- **Longer deadline**: fewer queries, and older data. Decide for each type of data.
+- **Cache is not the place of the truth.** The system needs to work, even if slowly, with the cache empty.
+- **An empty cache after a restart** sends everything to the database at once. Test this before it happens.
+- **Before adding a cache**, look at the query. Sometimes an index is missing.
 
 ## Interview Questions
 
-- Walk through what happens on a cache miss under cache-aside versus write-through.
-- What's the actual durability risk of write-behind caching, and what kind of data is it acceptable for?
-- Why is TTL-based invalidation both the simplest and the least precise of the invalidation strategies?
-- What causes a cache stampede, and name two independent mitigations for it.
-- What does a CDN add on top of an application-level cache that isn't just "the same thing, farther away"?
+- What happens in the database when a popular key expires?
+- Why delete the key after writing to the database, and not before?
+- Why put a random part in the deadline?
+- What can happen if a page with personal data goes out with `public`?
 
 ## References
 

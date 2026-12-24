@@ -1,8 +1,10 @@
 ---
+version: 1.1
+updatedAt: 2026-12-24
 title: "Stream Processing: Time and Windows"
-description: How stream processors turn unbounded event streams into useful results by separating event time from processing time, using watermarks to reason about late data, and choosing the right window type for rolling analytics, monitoring, and materialized views.
+description: "The network stopped for 5 minutes and the graph showed zero sales, and then 60 thousand in one minute. The time of the event against the time of arrival, how long to wait for the late ones, and the wrong clock of the phone."
 difficulty: Advanced
-readingTime: 14
+readingTime: 5
 tags:
   - Stream Processing
   - Event Time
@@ -21,132 +23,90 @@ related:
 
 ## Overview
 
-A stream processor consumes an unbounded sequence of events and continuously derives answers from it. The input may arrive through [message brokers: queues vs logs](message-brokers-queues-vs-logs), a Kafka topic populated by application events, or a [change data capture](change-data-capture) feed that turns database updates into a stream. The important shift is that the system no longer waits for a complete file or daily batch. It updates its result as new facts arrive.
+The dashboard showed zero sales for 5 minutes, and then a peak of 60 thousand in a single one. The team was called. In reality, the sales were normal the whole time: only the network had stopped, and everything arrived together.
 
-That makes stream processing useful in several recurring situations. **Complex event processing** looks for patterns: three failed logins followed by a success, a fraud signal that combines a card-present purchase with a distant online order, or a sequence of sensor readings that predicts machine failure. **Streaming analytics** maintains rolling counts, percentiles, rates, and top-k lists over recent activity. **Materialized views** keep a derived table, search index, cache, or denormalized read model current as source data changes. **Monitoring** turns logs, metrics, and traces into low-latency alerts before a human notices the outage.
+The dashboard counted by the time of **arrival**. This lesson shows how to count by the time at which each thing **happened**, and what to do with what arrives late.
 
-All of those uses eventually run into the same question: *what time does this event belong to?* If you count requests per minute by the time your processor sees them, a network pause creates fake quiet minutes followed by a fake spike. If you count by the timestamp inside each request, you get a truer historical answer, but now events can arrive late, out of order, or with bad clocks. Windowing is the machinery that makes those choices explicit.
+The numbers are from a simulation with 600 thousand events in one hour.
 
-## Stream Processing Use Cases
+## Two Times
 
-Stream processing is not just “batch, but faster.” It is a different operational model: the output is a living result that changes whenever the input stream advances.
+- **Event time**: when it happened. It comes inside the message.
+- **Processing time**: when your program received it.
 
-### Complex event processing and pattern matching
+| Minute | 19 | 20 to 24 | 25 | 26 |
+|---|---|---|---|---|
+| By arrival | 10,021 | **0** | **60,097** | 9,836 |
+| By event | 10,072 | about 10,000 each | 10,107 | 9,888 |
 
-Complex event processing (CEP) searches for meaningful sequences in noisy event streams. The state is usually temporary and keyed by an entity such as user, account, device, host, or shopping session. A rule might say: if a host emits `disk_full`, then `service_restart`, then `healthcheck_failed` within five minutes, open an incident. A pattern engine needs time semantics because “within five minutes” should normally mean five minutes in the world being observed, not five minutes after the events happened to reach the processor.
+Use the time of the event for everything that is about the **business**. The time of arrival is good for one question: "is my program receiving messages?".
 
-### Streaming analytics and rolling aggregations
+It also protects reprocessing. If you read yesterday's messages again today, by arrival they would all be from today.
 
-Dashboards, anomaly detectors, billing counters, and leaderboards often ask for continuously updated aggregates: requests per minute, purchases per region in the last hour, p95 latency over the most recent ten minutes, or active users in the current session. Since the input never ends, the processor creates finite slices of the stream called windows and emits one result per key per window.
+## Windows
 
-### Maintaining materialized views
+A stream does not end, so you add up by pieces of time:
 
-A stream can also be the write-ahead log for derived state. A CDC stream from an orders database can update a customer summary table, a search document, or a recommendation index. The view may not need a visible “window,” but it still depends on ordering, timestamps, and late updates if downstream readers ask time-bounded questions such as “revenue by minute.”
+| Window | Example |
+|---|---|
+| Fixed | each minute: 10:00, 10:01 |
+| Sliding | the last 5 minutes, updated every minute |
+| Session | while the user is active, until 30 minutes without actions |
 
-### Monitoring and alerting
+## How Long to Wait
 
-Monitoring is the high-pressure version of streaming analytics. Alerts must be timely, but premature alerts are noisy. If one collector is briefly disconnected and uploads old metrics later, a processing-time alert may claim the system recovered with a huge burst of traffic. Event-time processing reduces that artifact, while watermarks decide how long the alerting pipeline waits for stragglers before judging a window.
-
-## Event Time vs Processing Time
-
-**Event time** is when the event actually occurred: the timestamp in the request, sensor reading, log line, transaction, or database row. **Processing time** is when a stream processor observes the event. They are equal only in toy systems. Real streams cross phones, browsers, brokers, queues, replicas, retry loops, and networks that delay or reorder records.
-
-Processing time is tempting because it is easy. The processor’s local clock is available, monotonic enough for many operational tasks, and does not require trusting clients. It is also wrong for many analytics questions. Suppose a service has an outage from 12:03 to 12:07. During the outage, clients keep trying requests, but the events cannot reach the analytics pipeline. At 12:07 the network recovers and the backlog drains. A processing-time one-minute window may show four minutes of silence followed by a giant spike. The spike is a property of delivery, not user behavior.
-
-The same problem appears with offline devices. A fitness tracker records heart-rate samples every second while disconnected, then uploads an hour of data when the phone reconnects. Processing-time windows put the entire workout in the upload minute. Event-time windows put each sample back where it belongs.
+It is 10:01. Can I close the window of 10:00? There may be messages on the way. The program uses a **watermark**: "I believe I have already received everything up to this time". In general, it is the largest time seen, minus a tolerance.
 
 ```mermaid
 flowchart LR
-    subgraph ET[Event-time axis]
-        E1[12:00 event] --> E2[12:01 event] --> E3[12:02 event] --> E4[12:03 event]
-        W[Window 12:00-12:04]
-    end
-    subgraph PT[Processing-time arrival]
-        A1[12:00 arrives] --> A2[12:01 arrives] --> Gap[network pause] --> A4[12:08 late backlog arrives]
-    end
-    E1 -.same record.-> A1
-    E2 -.same record.-> A2
-    E3 -.delayed.-> A4
-    E4 -.delayed.-> A4
+    E["Event of 10:00:58, arrives late"] --> Q{"Has the watermark passed 10:01?"}
+    Q -->|"no"| I["Enters the window"]
+    Q -->|"yes"| L["Late: discard, correct or set aside"]
 ```
 
-Event time gives better answers, but it moves complexity into the pipeline. The processor must extract timestamps, tolerate out-of-order arrivals, keep window state open for a while, and decide what to do after it has already emitted a result and an older event shows up.
+In the simulation, 2% were up to 2 minutes late and 0.2% more than 10 minutes, as phones without signal:
 
-## Watermarks and Late Events
+| Tolerance | Events that found the window closed |
+|---|---|
+| 0 s | 2.91% |
+| 5 s | 1.44% |
+| 60 s | 0.61% |
+| 120 s | **0.18%** |
 
-For any event-time window, the processor wants to know when it is safe to close the window. In a distributed system it can never be perfectly certain. A record with timestamp 12:03 might be stuck behind a retry, sitting on a phone, delayed in one Kafka partition, or waiting behind a slow shard. If the processor waits forever, it never emits final answers. If it closes too early, it misses late data.
+Waiting more loses less and delays the result. And it **never reaches zero**: some phone will turn on tomorrow.
 
-A **watermark** is the system’s progress estimate in event time: “I believe no more events earlier than time *t* will arrive.” Frameworks such as Flink, Beam, and Dataflow use watermarks to decide when event-time timers fire and when windows are eligible to produce output. The wording matters: a practical watermark is often a heuristic or contract, not a proof. It is a way to make a bounded bet about lateness.
+So decide what to do with the late ones:
 
-Once a window’s watermark passes its end, the processor has two broad choices for events that still arrive late:
+- **Discard and count how many.** Good for monitoring.
+- **Correct the result already published.** Whoever reads needs to accept a number that changes.
+- **Set them aside**, and calculate again at night in a [batch](batch-processing-in-distributed-systems). Good for invoices.
 
-- **Drop or ignore late events** — this gives stable outputs and bounded state, but the result is knowingly incomplete. It can be acceptable for monitoring dashboards where old corrections are more confusing than useful.
-- **Emit corrections** — the processor updates the previously emitted aggregate and sends a retraction, delta, or replacement. This gives more accurate analytics but requires downstream consumers to handle mutable results.
+A common problem: if a partition stops receiving messages, the watermark does not advance, and **no window closes**. Configure the time to ignore a stopped source (`withIdleness`, in Flink).
 
-Watermarks therefore define a product decision as much as an implementation detail. A fraud detector may wait longer for accuracy; an incident alert may fire early and correct later; a billing job may require a long allowed-lateness period and auditable corrections.
+## The Wrong Clock of the Phone
 
-## Whose Clock Should You Trust?
+The time of the event comes from the user's device, and it can be wrong. Send three times: that of the event, that of sending, both by the phone, and note the arrival on the server.
 
-Event time is only as good as the clock that produced it. Server-side timestamps are often trustworthy for requests that reached the service immediately, but they still describe arrival at the server, not necessarily when the user acted. Client-side timestamps capture user action and device measurements, but phones, browsers, and embedded devices can have clocks that are wrong by seconds, hours, or years.
+`correct = event + (arrival - sending)`
 
-One practical mitigation is the three-timestamp technique. The device records:
+With a clock 2 hours late, an event from 5 minutes before appeared as from 2 hours and 5 minutes before. With the correction, the error was 1 second, which was the time of the trip.
 
-1. the event timestamp according to the device clock;
-2. the device clock value at upload time;
-3. the server clock value when the upload is received.
+## Do You Need It?
 
-The server estimates the device’s clock offset by comparing the upload-time device timestamp with the upload-time server timestamp. It then shifts the original event timestamps by that offset. This does not solve every problem — network delay and clock drift remain — but it is far better than blindly trusting a stale client clock or overwriting all event times with upload time.
-
-Clock choice should be explicit in the schema. Events should carry the timestamp used for event-time processing, the source that assigned it, and sometimes the ingestion timestamp as a diagnostic. When analytics look strange, being able to distinguish “users did this then” from “we received it then” is essential.
-
-## Tumbling Windows
-
-A **tumbling window** has a fixed length and no overlap. With one-minute tumbling windows, the stream is split into `[12:00, 12:01)`, `[12:01, 12:02)`, `[12:02, 12:03)`, and so on. Each event belongs to exactly one window based on its event-time timestamp.
-
-Tumbling windows are the simplest choice for reports such as “requests per minute,” “orders per hour,” or “bytes written per day.” They are easy to explain, cheap to compute, and produce a predictable number of results. Their downside is boundary sensitivity. Two events one second apart can land in different windows if they happen at 12:00:59 and 12:01:00, while two events 59 seconds apart can land in the same window.
-
-Use tumbling windows when the business question already has natural bucket boundaries or when downstream systems expect one aggregate per fixed interval.
-
-## Hopping Windows
-
-A **hopping window** has a fixed length and a fixed hop interval smaller than the length, so windows overlap. For example, “a one-minute window every ten seconds” creates windows `[12:00:00, 12:01:00)`, `[12:00:10, 12:01:10)`, `[12:00:20, 12:01:20)`, and so on. An event at 12:00:45 contributes to several windows.
-
-Hopping windows are useful when you want smoother rolling metrics but still want discrete result times. A dashboard can refresh every ten seconds with the count from the previous minute. Internally, many systems implement this efficiently by first aggregating small tumbling windows — for example, ten-second buckets — and then combining the last six buckets for each one-minute result.
-
-The trade-off is duplication of work and output. The shorter the hop relative to the window length, the more windows each event updates.
-
-## Sliding Windows
-
-A **sliding window** groups events that occur within a duration of each other, often producing a continuously moving view rather than fixed buckets. With a one-minute sliding interval, an event at 12:00:30 can be grouped with events from 11:59:30 through 12:00:30, and an event at 12:00:31 shifts the interval forward by one second.
-
-Sliding windows are useful for questions where every event can be a potential boundary: “did this user make five failed logins within any one-minute interval?” or “did latency exceed a threshold for any continuous minute?” They avoid the artificial boundary effects of tumbling windows, but they can be more expensive because the system may need to update results for many distinct event times or maintain ordered per-key state.
-
-In practice, APIs differ in terminology. Some frameworks use “sliding” for fixed-length overlapping windows with a slide period, while others distinguish those as hopping windows. The design question is the same: do you need continuous interval semantics, or are periodic overlapping buckets good enough?
-
-## Session Windows
-
-A **session window** groups bursts of activity separated by inactivity gaps. It has variable length. For example, with a one-minute inactivity gap, user events at 12:00:05, 12:00:20, and 12:00:55 belong to one session. If the next event arrives at 12:02:10, the previous session closes because more than one minute of inactivity passed; the new event starts a new session.
-
-Session windows match human and device behavior better than fixed buckets. Web visits, shopping journeys, mobile app usage, IoT device wakeups, and multiplayer game rounds rarely begin on a neat minute boundary. A session window says: keep extending the window while activity continues; close it after the stream has been quiet for the configured gap.
-
-The difficulty is that late events can merge sessions. If a late event arrives inside the inactivity gap between two previously separate sessions, the processor may need to combine their state and emit a correction. That makes watermarks and late-event policy especially visible for session analytics.
+Tools such as Flink and Kafka Streams keep the windows, the state and the recovery. For a few numbers, a table in the database with `GROUP BY` of the minute of the **event** solves it, and the late ones enter by themselves.
 
 ## Trade-offs
 
-- **Event time gives truthful analytics and forces you to manage disorder** — it puts offline uploads, retry backlogs, and delayed broker records back where they happened, but every event-time pipeline needs timestamp extraction, watermarking, retained state, and a late-data policy.
-- **Processing time is operationally simple and semantically fragile** — it is fine for measuring the stream processor itself, but it turns outages, backfills, and client reconnects into fake user behavior.
-- **Watermarks let windows finish by making lateness a bounded bet** — an aggressive watermark produces low-latency results and more corrections or drops; a conservative watermark improves completeness and increases state, memory, and alert latency.
-- **Dropping late data simplifies consumers and bakes in inaccuracy** — immutable dashboards and alert streams are easier to operate, but a straggler can permanently disappear from an aggregate that users treat as fact.
-- **Emitting corrections improves correctness and pushes complexity downstream** — every sink, cache, alert, and materialized view must understand that a previously published result can be revised.
-- **Window type encodes the product question** — tumbling windows fit fixed reporting buckets, hopping windows smooth periodic dashboards, sliding windows find patterns across any interval, and session windows model bursts of activity with variable length.
+- **By event** is the right one, and requires deciding how long to wait.
+- **By arrival** is simple, and lies when there is a delay.
+- **Long windows** keep more data in memory.
 
 ## Interview Questions
 
-- A stream processor counts requests per minute using processing time. During a four-minute network outage the service keeps accepting requests, then flushes the backlog when the connection recovers. What artifact appears in the dashboard, and how would event time change the result?
-- Why can a stream processor never be absolutely certain that an event-time window is complete, and what promise does a watermark make?
-- Your pipeline receives a mobile device upload containing one hour of sensor readings. Which timestamps would you store, and how can the three-timestamp technique estimate device clock skew?
-- Compare one-minute tumbling, hopping, sliding, and session windows for a login-failure detector. Which one would you choose for “five failures within any minute,” and why?
-- A late event arrives after a window has already emitted its aggregate. When should you drop it, and when should you emit a correction?
+- Why did the dashboard show a peak that did not exist?
+- What is a watermark?
+- What can you do with an event that arrives after the window closed?
+- How do you correct the time of a phone with the wrong clock?
 
 ## References
 

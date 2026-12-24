@@ -5,7 +5,7 @@
     "session": "Analyzing Algorithms",
     "category": "Fundamentals",
     "title": "Analysis of Algorithms: Order of Growth and Asymptotic Notation",
-    "summary": "How to describe an algorithm's running time independent of hardware and input size, using Sedgewick's tilde/order-of-growth shorthand and Cormen's formal O/Ω/Θ bounds.",
+    "summary": "Doubling the data made one sort 4 times slower and another 2 times. With 200 thousand numbers, 4.5 seconds against 8 ms. How to foresee this before running, what Big O says, and what it hides.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -24,7 +24,7 @@
     "slug": "amortized-analysis",
     "category": "Fundamentals",
     "title": "Amortized Analysis: Aggregate, Accounting, and Potential Methods",
-    "summary": "Learn to prove a rigorous worst-case bound on an operation's average cost across any sequence of operations, even when a single operation is expensive — the aggregate, accounting, and potential methods used to justify claims like ArrayList.add being O(1) amortized, and why amortized is a stronger, different guarantee than average-case.",
+    "summary": "Adding to an ArrayList took 4 ns on average, and one of the 10 million took 19 ms. Why growing by a percentage is cheap, why growing by a fixed amount copies 200 times more, and when the average is not enough.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -82,7 +82,7 @@
     "slug": "recursion-and-recurrence-analysis",
     "category": "Fundamentals",
     "title": "Recursion and Recurrence Relations: Analyzing Self-Referential Algorithms",
-    "summary": "Recursion is a function defined in terms of itself via a base case and a recursive step; the shape of the resulting recurrence — subtracting a constant from n versus dividing n — is what decides whether the running time is linear, exponential, or logarithmic, as concretely shown by factorial, naive Fibonacci, Towers of Hanoi, and binary search. This is the prerequisite the sibling algorithm-analysis-order-of-growth and dynamic-programming-fundamentals concepts both build on without re-deriving.",
+    "summary": "Fibonacci of 45 made 3.6 billion calls, for 45 additions of real work. How to think in recursion, when it is the best way, how to calculate its cost, and why a list of 100 thousand can bring down the program.",
     "publishedAt": "2026-08-18",
     "references": [
       {
@@ -109,8 +109,8 @@
     "id": 2,
     "session": "Sorting",
     "category": "Sorting",
-    "title": "Quicksort: Partitioning, Pivots, and Two Textbook Schemes",
-    "summary": "How quicksort sorts in-place by partitioning around a pivot, why average-case performance is O(n log n) but worst-case is O(n²), and how Sedgewick's two-pointer partition differs from Cormen's Lomuto scheme.",
+    "title": "Quicksort: Partitioning and Choosing the Pivot",
+    "summary": "With the first item as the pivot, a list already in order needed 50 million comparisons, and a random one, 164 thousand. How to divide, why to draw the pivot, and why repeated values need three parts.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -131,7 +131,7 @@
     "session": "Sorting",
     "category": "Sorting",
     "title": "Mergesort: Guaranteed O(n log n) via Divide and Merge",
-    "summary": "How mergesort recursively splits and merges to guarantee O(n log n) in every case (unlike quicksort's O(n²) worst case), Sedgewick's auxiliary-array merge vs. Cormen's sentinel-based merge, and why Java's TimSort is mergesort's real-world descendant.",
+    "summary": "Sorting 1 million objects took 18.6 million comparisons. With the list already in order, 999,999. How to join two sorted halves, why this never has a bad case, and why Java uses the idea for objects.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -150,7 +150,7 @@
     "slug": "elementary-sorts-selection-insertion-shellsort",
     "category": "Sorting",
     "title": "Elementary Sorts: Selection, Insertion, and Shellsort",
-    "summary": "Compares the three elementary array sorts that ground the rest of this module: selection sort (minimal data movement but blind to input order), insertion sort (adaptive to nearly-sorted input, and CLRS's own running example for loop-invariant correctness proofs), and shellsort (insertion sort extended with a shrinking gap sequence, with a worst-case complexity that's still an open problem for many practical gap sequences).",
+    "summary": "In a list almost in order, insertion sort took 0.07 ms, and Arrays.sort, 1.13 ms. With shuffled data, it was 280 times slower. What the simple sorts teach, and why the fast ones use one of them inside.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -176,7 +176,7 @@
     "slug": "quickselect-and-order-statistics",
     "category": "Sorting",
     "title": "Quickselect: Finding the k-th Smallest Element in Linear Time",
-    "summary": "How to find the k-th smallest element of an unsorted array in expected linear time by reusing quicksort's own partition step and recursing into only the one side that contains the target rank, plus Cormen's median-of-medians algorithm that guarantees O(n) even in the worst case.",
+    "summary": "The median of 10 million numbers took 539 ms sorting everything, and 59 ms looking only at the side that matters. How to find the k-th smallest, when a heap is better, and how to never have a bad case.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -202,7 +202,7 @@
     "slug": "counting-sort",
     "category": "Sorting",
     "title": "Counting Sort: Breaking the Comparison-Sort Lower Bound",
-    "summary": "Counting sort assumes every input element is a nonnegative integer in a bounded range 0 to k, and sorts in Theta(n + k) time — Theta(n) when k = O(n) — by counting and prefix-summing rather than comparing, which is exactly how it beats the Omega(n lg n) bound that applies only to comparison sorts.",
+    "summary": "Sorting 10 million grades from 0 to 100 took 163 ms with Arrays.sort and 19 ms counting. How to sort without comparing, how to do it digit by digit for large numbers, and when counting is 370 times slower.",
     "publishedAt": "2026-08-14",
     "references": [
       {
@@ -218,7 +218,7 @@
     "slug": "bucket-sort",
     "category": "Sorting",
     "title": "Bucket Sort: Distribution-Based Sorting",
-    "summary": "A non-comparison sort that scatters n keys — assumed uniformly distributed over a known interval [0, K) — into n equal-width buckets, sorts each bucket individually, and concatenates them; under uniformity each bucket holds O(1) elements on average, giving expected O(n) time, a different structural assumption from the sibling counting-sort (bounded integer range) and radix-sort (fixed-width keys) concepts.",
+    "summary": "With well-spread numbers, separating into buckets sorted 1 million in 7 ms, against 61 ms. With all of them close together, 100 thousand took 835 ms, against 5 ms. How it works, and why the data decides.",
     "publishedAt": "2026-08-18",
     "references": [
       {
@@ -241,7 +241,7 @@
     "session": "Searching Techniques and Number Theory",
     "category": "Fundamentals",
     "title": "Binary Search: O(log n) Lookup on a Sorted Array",
-    "summary": "How repeatedly halving a sorted array's search range finds a target in O(log n) comparisons, Sedgewick's overflow-safe midpoint formula, and CLRS's loop-invariant correctness argument.",
+    "summary": "Among 100 million numbers, binary search took 150 ns, and going one by one, 11 ms. How to write it without the classic errors, how to find the first of the repeated ones, and where else to use the idea.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -297,7 +297,7 @@
     "slug": "two-pointers",
     "category": "Fundamentals",
     "title": "Two Pointers: Converging and Fast/Slow Scans",
-    "summary": "Two indices walking a structure instead of one — converging from opposite ends on sorted input, or moving at different speeds to detect cycles and find midpoints — turning an O(n²) nested scan into a single O(n) pass, proved correct by an exchange argument specific to each problem.",
+    "summary": "Finding two numbers with a certain sum among 200 thousand took 4 seconds with two loops and 0.16 ms with two pointers. Why it is safe to discard a number without testing it, and what breaks if the list is not in order.",
     "publishedAt": "2026-09-01",
     "references": [
       {
@@ -318,7 +318,7 @@
     "slug": "sliding-window",
     "category": "Fundamentals",
     "title": "Sliding Window: Contiguous Ranges in O(n) Amortized",
-    "summary": "Maintaining a contiguous window over an array or string with two forward-only pointers — expanding to absorb new elements, contracting to drop invalid ones — turns a recompute-every-window scan into a single O(n) amortized pass, via the same aggregate-analysis argument that makes ArrayList.add O(1) amortized.",
+    "summary": "The largest sum of 10 thousand numbers in a row took 4.1 seconds adding everything again and 0.8 ms sliding the window. How to update instead of recalculating, and why negative numbers break the version that grows and shrinks.",
     "publishedAt": "2026-09-01",
     "references": [
       {
@@ -341,7 +341,7 @@
     "session": "Data Structures",
     "category": "Data Structures",
     "title": "Binary Search Trees",
-    "summary": "The binary-search-tree property, recursive get/put from both books, why every operation costs O(height) rather than automatically O(log n), and why TreeMap/TreeSet use self-balancing red-black trees instead of a plain BST.",
+    "summary": "Inserting 100 thousand random keys in a simple tree took 42 ms. The same keys, in order, 13 seconds. How a search tree works, how to remove a key, and why TreeMap does not have this problem.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -362,7 +362,7 @@
     "session": "Data Structures",
     "category": "Data Structures",
     "title": "Red-Black Trees: Guaranteed O(log n) Height",
-    "summary": "The five red-black properties, CLRS's insert-fixup cases (recolor and rotate) traced by hand and verified, and why TreeMap/TreeSet use this instead of a plain BST.",
+    "summary": "With 1 million keys in order, a simple tree would have 1 million levels. TreeMap has 37. The rules of colors that guarantee this, how a rotation works, and the code of an insertion.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -381,7 +381,7 @@
     "slug": "union-find-disjoint-sets",
     "category": "Data Structures",
     "title": "Union-Find: From Quick-Find to Near-Constant-Time with Path Compression",
-    "summary": "Traces the union-find data structure through quick-find, quick-union, weighted quick-union, and path compression — the classic dynamic-connectivity problem solved with progressively faster array-backed forests, ending at amortized O(α(n)), effectively constant time in practice.",
+    "summary": "Joining groups 100 thousand times took 4.4 seconds the obvious way and 1.4 ms with union-find. How to know if two things are connected, and the two small ideas that make almost any path have 1 or 2 steps.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -402,7 +402,7 @@
     "slug": "binary-heaps-and-heapsort",
     "category": "Data Structures",
     "title": "Binary Heaps and Heapsort: Array-Backed Priority Order",
-    "summary": "How a binary heap packs a complete binary tree into a plain array with no pointers, using swim/sink to maintain heap order in O(log n), and how that same array-based heap powers heapsort — an in-place sort with a guaranteed O(n log n) worst case.",
+    "summary": "Taking the smallest of 100 thousand items, one by one, took 2.5 seconds scanning a list and 15 ms with a heap. How a tree fits in an array, why building it at once is cheaper, and the traps of PriorityQueue.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -428,7 +428,7 @@
     "slug": "hash-tables-chaining-and-open-addressing",
     "category": "Data Structures",
     "title": "Hash Tables: Chaining, Open Addressing, and Load Factor",
-    "summary": "The algorithmic theory behind hash tables: how a hash function maps keys to array indices, why collisions are mathematically unavoidable, and how separate chaining and open addressing/linear probing resolve them under a bounded load factor — plus hash function design (division method, universal hashing) and why deletion is tricky in open addressing.",
+    "summary": "32 thousand keys with the same hash took 1,042 ms to enter, and normal ones, 0.2 ms. How a key becomes a position, what to do when two want the same one, and why 95% full is a disaster.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -485,7 +485,7 @@
     "slug": "avl-trees",
     "category": "Data Structures",
     "title": "AVL Trees: Height-Balanced Search Trees via Rotation",
-    "summary": "AVL trees are the first self-balancing binary search tree ever published (1962), fixing a plain BST's worst weakness — height, and every operation's cost, depending on insertion order and degrading to O(n) — by capping every node's balance factor at {-1, 0, 1} and restoring it via single or double rotations after each insert/delete, guaranteeing O(log n) height unconditionally.",
+    "summary": "A tree that never lets one side be more than 1 level taller than the other. With 1 million keys in order, it has 20 levels, and TreeMap, 37. How to measure the imbalance, the four rotations, and what it costs.",
     "publishedAt": "2026-08-18",
     "references": [
       {
@@ -501,7 +501,7 @@
     "slug": "skip-lists",
     "category": "Data Structures",
     "title": "Skip Lists: A Probabilistic Alternative to Balanced Trees",
-    "summary": "A sorted linked list augmented with randomized \"express lane\" levels, where each element is independently promoted to level i+1 with probability 1/d; unlike AVL/red-black trees, which guarantee O(log n) height via deterministic rotations/recoloring, a skip list gets O(log n) expected time from randomness alone, with no rebalancing logic at all.",
+    "summary": "With 4 threads, a TreeMap with a lock made 1.2 million operations per second, and a skip list, 5.8 million. With 1 thread, TreeMap wins. How a coin replaces the rotations of a tree.",
     "publishedAt": "2026-08-18",
     "references": [
       {
@@ -527,7 +527,7 @@
     "slug": "bloom-filters",
     "category": "Data Structures",
     "title": "Bloom Filters: Probabilistic Set Membership",
-    "summary": "A Bloom filter answers \"could this key be in the set?\" using a fixed-size bit array and k independent hash functions instead of storing any keys, guaranteeing zero false negatives while accepting a small, precisely tunable false-positive rate — trading exactness for O(k) lookups and O(m) space that never depends on key size or type.",
+    "summary": "One million emails took 107 MB in a HashSet and 1.2 MB in a Bloom filter, which was wrong in 1% of the answers, and always to the same side. How it works, how to choose the size, and what happens when it gets too full.",
     "publishedAt": "2026-08-18",
     "references": [
       {
@@ -553,7 +553,7 @@
     "slug": "monotonic-stack",
     "category": "Data Structures",
     "title": "Monotonic Stack: Nearest Greater/Smaller in O(n)",
-    "summary": "A stack kept strictly increasing or decreasing by popping violators before every push — turns \"nearest larger/smaller element\" from an O(n²) backward scan per element into O(n) total, using the exact aggregate-analysis argument CLRS proves for a stack with a MULTIPOP operation.",
+    "summary": "In how many days will it be warmer? For 200 thousand days getting colder, two loops took 2.5 seconds, and a stack, 0.16 ms. How to store only who is still waiting, and the same idea for the largest rectangle.",
     "publishedAt": "2026-09-01",
     "references": [
       {
@@ -697,7 +697,7 @@
     "session": "Graph Traversal and Orderings",
     "category": "Graphs",
     "title": "Breadth-First Search",
-    "summary": "How BFS visits vertices in order of distance from a source using a queue instead of DFS's stack, guaranteeing shortest paths in an unweighted graph, traced against Sedgewick's own worked example graph.",
+    "summary": "In a grid of only 144 places, marking the visited ones at the wrong moment put 2.7 million items in the queue instead of 143. How to find the path with the fewest steps, and the line that makes the difference.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -716,7 +716,7 @@
     "slug": "depth-first-search",
     "category": "Graphs",
     "title": "Depth-First Search: Recursive Traversal, Components, and Edge Classification",
-    "summary": "Understand depth-first search (DFS): a graph traversal that pushes as deep as possible along one branch before backtracking, typically using the recursive call stack itself instead of BFS's explicit queue. Covers the recursive formulation, finding connected components via repeated DFS, discovery/finish-time timestamping and the parenthesis structure, and edge classification (tree, back, forward, cross) — including how back edges reveal cycles and how reverse finish-time order underlies topological sort.",
+    "summary": "A path with 200 thousand places brought down the recursive search with StackOverflowError. The version with its own stack took 1.4 ms. How to go as deep as possible, count separate parts, and find cycles.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -737,7 +737,7 @@
     "slug": "minimum-spanning-trees",
     "category": "Graphs",
     "title": "Minimum Spanning Trees: The Cut Property, Prim's, and Kruskal's",
-    "summary": "How Prim's and Kruskal's algorithms both exploit the cut property to greedily build a minimum spanning tree -- Prim's growing one tree via a priority queue, Kruskal's sorting all edges and using union-find to skip cycle-closing ones -- traced on a hand-verified 6-vertex example and contrasted for dense vs. sparse graphs.",
+    "summary": "Connecting 1,000 houses with cable, one after another, used 521 km. The minimum spanning tree used 20.8 km. Why always taking the cheapest one works here, and the two ways to do it.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -758,7 +758,7 @@
     "slug": "topological-sort",
     "category": "Graphs",
     "title": "Topological Sort: Ordering a DAG via DFS Finish Times",
-    "summary": "Order the vertices of a directed acyclic graph so every edge points forward, by running DFS and reading vertices off in reverse order of finish time -- the same O(V+E) traversal the sibling DFS concept already builds, with one push per vertex added.",
+    "summary": "100 thousand tasks with 300 thousand dependencies were put in order in 7 ms, and could be done in only 21 rounds. How to find a valid order, how to discover a cycle, and what can run at the same time.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -784,7 +784,7 @@
     "slug": "strongly-connected-components",
     "category": "Graphs",
     "title": "Strongly Connected Components: Two DFS Passes with Kosaraju's Algorithm",
-    "summary": "Understand strongly connected components (SCCs) -- the directed-graph generalization of the sibling DFS concept's single-pass undirected connected components, needed because directed reachability is asymmetric. Covers the graph transpose and why it preserves SCCs, Kosaraju's algorithm (DFS on the reverse graph to get reverse postorder, then DFS on the original graph in that order, with each resulting DFS tree exactly one SCC), a hand-verified two-cycle example traced with the graph viz engine, why the algorithm is correct, and its O(V+E) running time.",
+    "summary": "With 1 million places and 1 million random links, the largest group where everyone reaches everyone had 357. Doubling the links, it had 635 thousand. How to find these groups with two searches.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -810,7 +810,7 @@
     "slug": "dijkstra-shortest-paths",
     "category": "Graphs",
     "title": "Dijkstra's Algorithm: BFS Generalized to Weighted Graphs",
-    "summary": "Dijkstra's algorithm finds shortest paths in a weighted graph with non-negative edges by replacing BFS's FIFO queue with a priority queue ordered by cumulative distance, repeatedly finalizing the closest unprocessed vertex via edge relaxation.",
+    "summary": "The shortest path to 50 thousand places took 13 ms with a heap and 1.6 seconds without one. How to always choose the closest one, why old notes stay in the queue, and what a negative cost does.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -831,7 +831,7 @@
     "slug": "dag-shortest-paths",
     "category": "Graphs",
     "title": "Shortest Paths in a DAG: Topological Order Beats a Priority Queue",
-    "summary": "On a directed acyclic graph, relaxing every vertex's outgoing edges once in topological order finds shortest paths in O(V + E) — faster than Dijkstra's priority queue and correct even with negative edge weights, since a DAG can never contain the negative cycle that would make shortest paths ill-defined.",
+    "summary": "In a graph without cycles, the shortest paths to 1 million places took 36 ms, and Dijkstra, 823 ms. One pass in the right order is enough. And the same idea says which tasks can delay a project.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -852,7 +852,7 @@
     "slug": "bellman-ford-shortest-paths",
     "category": "Graphs",
     "title": "Bellman-Ford: Shortest Paths with Negative Edges and Cycle Detection",
-    "summary": "Bellman-Ford solves the fully general single-source shortest-path problem — any graph, any mix of positive and negative edge weights — by relaxing every edge V-1 times instead of relying on Dijkstra's priority-queue ordering, and gets negative-cycle detection for free with one extra relaxation pass.",
+    "summary": "Exchanging dollars for euros, yens and back gave a profit of 0.5%. In a graph, this is a negative cycle, and Bellman-Ford finds it. How it works, and why it took 12 rounds and not 10 thousand.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -873,7 +873,7 @@
     "slug": "floyd-warshall-all-pairs-shortest-paths",
     "category": "Graphs",
     "title": "Floyd-Warshall: All-Pairs Shortest Paths as Dynamic Programming",
-    "summary": "Learn the all-pairs shortest-paths problem and the Floyd-Warshall dynamic-programming algorithm that solves it in Θ(V³) time by restricting each shortest path's intermediate vertices to a growing set {1, ..., k}, rather than repeating a single-source algorithm once per vertex.",
+    "summary": "The distance between all the pairs of 1,000 places, in three loops, took 222 ms. With the loops in the wrong order, 60% of the answers were wrong, without any error. Why the place in the middle comes first.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -894,7 +894,7 @@
     "slug": "johnsons-algorithm-sparse-all-pairs",
     "category": "Graphs",
     "title": "Johnson's Algorithm: All-Pairs Shortest Paths for Sparse Graphs",
-    "summary": "Solve all-pairs shortest paths in O(V^2 lg V + VE) time by reweighting every edge to be nonnegative via one auxiliary Bellman-Ford run, then running Dijkstra once from every vertex — a composition that beats Floyd-Warshall's O(V^3) on sparse graphs.",
+    "summary": "Distances between all the pairs of 2,000 places, with some negative costs: 1.8 seconds with Floyd-Warshall, 0.6 with Johnson. How to remove negative costs without changing which path is the best.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -915,7 +915,7 @@
     "slug": "max-flow-min-cut-ford-fulkerson",
     "category": "Graphs",
     "title": "Max-Flow Min-Cut: Augmenting Paths and Ford-Fulkerson",
-    "summary": "How Ford-Fulkerson finds the maximum flow through a capacitated network by repeatedly pushing flow along augmenting paths in a residual graph, and why the max-flow min-cut theorem guarantees the algorithm's stopping point is provably optimal.",
+    "summary": "Giving 200 tasks to 200 people, taking the first free one, 163 got a task. With maximum flow, 185. How much passes through a network, why it must be possible to give back, and where the bottleneck is.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -941,7 +941,7 @@
     "slug": "stable-marriage-gale-shapley",
     "category": "Graphs",
     "title": "The Stable-Marriage Problem and the Gale-Shapley Algorithm",
-    "summary": "Given a complete bipartite graph where every vertex ranks the vertices on the other side, the Gale-Shapley algorithm always finds a matching with no blocking pair — and provably gives every proposer their best achievable partner across all stable matchings, at the cost of giving every proposed-to vertex their worst.",
+    "summary": "With 1,000 on each side, whoever asks got on average their 7th choice, and whoever waits, the 143rd. How to form pairs that nobody wants to undo, and why the side that asks wins so much.",
     "publishedAt": "2026-08-14",
     "references": [
       {
@@ -973,7 +973,7 @@
     "slug": "dynamic-programming-fundamentals",
     "category": "Dynamic Programming & Greedy",
     "title": "Dynamic Programming: Memoization, Tabulation, and Rod Cutting",
-    "summary": "See why dynamic programming beats plain recursion only when subproblems overlap, using CLRS's rod-cutting problem: the naive exponential CUT-ROD recursion, the memoized cache that makes each subproblem size computed exactly once, the bottom-up table fill that builds the same answer iteratively, and the two hallmarks — optimal substructure and overlapping subproblems — that determine whether DP applies at all.",
+    "summary": "To give 40 in coins, a simple recursion made 18.5 million calls. A table with 40 positions made 160 steps. How to see that you are solving the same problem again, and how to store the answers.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -999,7 +999,7 @@
     "slug": "longest-common-subsequence",
     "category": "Dynamic Programming & Greedy",
     "title": "Longest Common Subsequence: The 2D DP Table",
-    "summary": "How to derive the c[i][j] recurrence for LCS by comparing two sequences' last characters, fill the resulting 2D table bottom-up in O(mn) time, and trace a path backward through the finished table to reconstruct the actual subsequence, not just its length.",
+    "summary": "Comparing two texts of only 16 letters by trying everything took 758 million calls. A table solved it with 256 positions. It is the idea behind diff, and with 10 thousand letters it uses 400 MB.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -1020,7 +1020,7 @@
     "slug": "greedy-algorithms-activity-selection",
     "category": "Dynamic Programming & Greedy",
     "title": "Greedy Algorithms: Activity Selection and Why the Right Greedy Choice Matters",
-    "summary": "Solves the activity-selection problem (scheduling the maximum number of non-overlapping activities on a shared resource) with the greedy earliest-finish-time rule, proves why that specific rule is optimal, and shows a verified counterexample where a plausible-sounding alternative rule (shortest duration first) fails — contrasted with the dynamic-programming formulation of the same problem.",
+    "summary": "200 meetings ask for one room. In order of arrival, 17 fit. Choosing the one that starts first, 14. Choosing the one that ends first, 27, which is the maximum. How to know if a simple rule is right.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -1036,7 +1036,7 @@
     "slug": "knapsack-01-vs-fractional",
     "category": "Dynamic Programming & Greedy",
     "title": "0-1 vs. Fractional Knapsack: Why the Same Structure Needs Different Techniques",
-    "summary": "Contrasts the fractional knapsack problem, which has the greedy-choice property and is solved by a single O(n log n) sort-and-take-greedily pass, with the 0-1 knapsack problem, where the identical-looking greedy rule provably fails (reproducing CLRS's own $220-vs-$160 counterexample) despite both problems sharing optimal substructure — then works out the 0-1 DP recurrence, a hand-verified table, and the O(nW) pseudo-polynomial running time that CLRS leaves as an exercise rather than solving in its main text.",
+    "summary": "Choosing what is worth most per kilo missed the best answer in 47% of 10,000 tests. If items can be cut, the same rule is perfect. And one loop in the wrong direction takes the same item five times.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -1057,7 +1057,7 @@
     "slug": "edit-distance-levenshtein",
     "category": "Dynamic Programming & Greedy",
     "title": "Edit Distance: The Levenshtein DP and Sequence Alignment",
-    "summary": "Compute the minimum number of insert, delete, and substitute operations to transform one string into another using a 2D DP table that extends the LCS table-filling technique with a third predecessor cell for substitution, then backtrack through the table to recover the actual edit sequence.",
+    "summary": "Comparing a word typed with 100 thousand others, to suggest a correction, took 13 ms. How to count the fewest changes between two texts, and how to do it with two rows instead of 400 MB.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -1094,7 +1094,7 @@
     "slug": "huffman-coding",
     "category": "Dynamic Programming & Greedy",
     "title": "Huffman Coding",
-    "summary": "The greedy algorithm that builds an optimal prefix-free binary code by repeatedly merging the two least-frequent symbols into a trie, proven optimal via an exchange argument and optimal substructure.",
+    "summary": "The text of these lessons went from 861 KB to 538 KB just by giving short codes to common letters. How to build the best code by joining the two rarest, and why zip still does better.",
     "publishedAt": "2026-08-14",
     "references": [
       {

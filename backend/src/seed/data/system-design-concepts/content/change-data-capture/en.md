@@ -1,8 +1,10 @@
 ---
+version: 1.1
+updatedAt: 2026-12-24
 title: Change Data Capture (CDC)
-description: How tailing a database's own replication log — instead of polling a table or dual-writing — turns every committed change into an ordered event stream, and why that stream, not the table, is arguably the real source of truth.
+description: "Reading the database log to copy changes to other systems. Looking for changes by date saw 90 of 310, and the log saw all. The danger: a forgotten slot kept 980 MB of files on the disk."
 difficulty: Intermediate
-readingTime: 14
+readingTime: 6
 tags:
   - Distributed Systems
   - Data Consistency
@@ -24,69 +26,97 @@ related:
 
 ## Overview
 
-Every write to a database is, underneath the table abstraction, an event: a row was inserted, updated, or deleted, in some order. Change Data Capture (CDC) is the practice of tailing the database's own replication log — the same log it already uses to keep its followers in sync — and turning that private implementation detail into a public stream of ordered change events other systems can consume. Instead of a search index, a cache, or a downstream service polling for what changed, they just subscribe to the log.
+I changed 100 products three times and deleted 10. A query by the column `updated_at` saw **90** of the 310 changes. The database log saw **all**. Change Data Capture, or CDC, is using this log to tell other systems what changed.
 
-## The Problem CDC Solves: Keeping Systems in Sync
+It serves to keep a search index, a cache or a data warehouse up to date, without changing the application.
 
-Almost no nontrivial system stores data in only one place. The same row might need to exist, in different shapes, in an OLTP database, a search index, a cache, and a data warehouse. Keeping those copies in sync has traditionally meant one of two options: periodic batch ETL (simple, but slow and coarse — a full or incremental dump on a schedule) or *dual writes*, where application code writes to the database and then explicitly updates the search index or invalidates the cache in the same request.
+I ran the tests with PostgreSQL 18.
 
-Dual writes have a race condition that's easy to miss: two clients writing conflicting values can have their writes arrive at the database and the search index in a *different relative order*, because nothing forces the two systems to agree on a single order of operations. The database ends up with one final value; the search index ends up with another. Nothing crashed — the two systems are just silently, permanently inconsistent with each other.
+## Why Not Search by Date
 
-## How CDC Fixes the Ordering Problem
+| | Query by `updated_at` | Database log |
+|---|---|---|
+| Changes seen | 90: only the last state of each row | 300 |
+| Deletions seen | 0 | 10 |
 
-CDC makes one database the leader and turns every other representation of the data into a follower of it — the same state-machine-replication idea a database uses to keep its own replicas in sync, just extended to heterogeneous systems. The database decides the order in which conflicting writes are applied and records that order in its log; every downstream consumer (search index, cache, warehouse) applies changes in that same order, so they all converge on the same final value the leader has. The order is decided once, at the source — nobody downstream has to re-derive it.
+A deleted row is not in the table any more, so no query finds it. The intermediate states disappear too. And a transaction that started before and finished after your query can be forgotten.
+
+If you need only the current state, and mark deletions with a column in place of deleting, the query by date can be enough. It is much simpler.
+
+## How It Works
+
+Every database writes the changes to a log before anything else. It uses this to recover from a crash and to feed replicas. CDC reads the same log.
 
 ```mermaid
 flowchart LR
-    App[Application] -->|writes| DB[(Primary Database)]
-    DB -->|replication log<br/>WAL / binlog / oplog| CDC["CDC connector<br/>(e.g. Debezium)"]
-    CDC -->|ordered change events| Kafka[["Kafka topic"]]
-    Kafka --> Search[Search index]
-    Kafka --> Cache[Cache invalidation]
-    Kafka --> Warehouse[Data warehouse]
+    A["Application"] --> D[("Database")]
+    D -->|"log"| C["Debezium"]
+    C --> K["Kafka"]
+    K --> S["Search"]
+    K --> H["Cache"]
 ```
 
-## Implementing CDC: Log-Based, Not Query-Based
+The changes arrive in the order of confirmation. The application does not know that this exists.
 
-CDC tools attach to a database's existing replication mechanism instead of running periodic queries against application tables:
+The log does not have the whole history. So the tool first copies the whole table, and then follows the changes.
 
-- **PostgreSQL** — logical replication slots (`pgoutput`, `wal2json`)
-- **MySQL** — the binlog, in row-based format
-- **MongoDB** — the oplog
-- **SQL Server, Oracle, Db2, Cassandra** — each has its own native change-log mechanism
+In PostgreSQL, the reader needs a **replication slot**. It keeps the position where the reader stopped:
 
-**Debezium** is the dominant open-source CDC platform today, with source connectors for all of the above. It's most commonly deployed via **Kafka Connect** — Debezium's connectors run as Connect tasks, publishing each change as a Kafka record — which brings distributed-mode fault tolerance, rebalancing, and offset management along for free. Contrary to a common assumption, Kafka Connect isn't a hard requirement of Debezium itself: **Debezium Server** and an embeddable engine mode exist for teams that want the same battle-tested connectors without running a Kafka Connect cluster. Maxwell (MySQL binlog), GoldenGate (Oracle), and pgcapture (PostgreSQL) solve the same problem for teams not standardized on Debezium.
+```sql
+SELECT pg_create_logical_replication_slot('search', 'pgoutput');
+```
 
-## Bootstrapping: The Initial Snapshot Problem
+This requires `wal_level = logical` and a restart.
 
-A replication log only contains changes going forward from wherever it starts — it doesn't contain the full history of a table forever (keeping every change ever made would need unbounded disk space). So a brand-new consumer — say, a search index being built for the first time — can't be populated from the log alone; it needs a **consistent snapshot** of the current state first, taken at a known position in the log, with log-based changes applied only from that position onward. Some CDC tools handle this automatically; Debezium specifically uses an incremental-snapshot algorithm derived from Netflix's DBLog project, so a snapshot can be taken without blocking ongoing replication.
+## The Danger: The Forgotten Slot
 
-## Log Compaction: Bounding the Log Without Losing Correctness
+The database does not delete the log while the slot needs it. If the reader stops, the files accumulate. I left a slot without a reader and made insertions:
 
-Keeping the entire change history forever is often wasteful, but truncating the log naively would break any new consumer trying to reconstruct current state from it. **Log compaction** resolves this: for each key, the log retains only the most recent event, discarding older superseded updates for that same key (a delete is represented as a special tombstone value, which removes the key's history entirely once compacted). A consumer reading a compacted log from the beginning is still guaranteed to see the current value for every key — it just won't see the intermediate history. Apache Kafka supports this as a native topic feature, which is what lets a compacted Kafka topic double as a durable source of truth rather than just transient messaging.
+| | Log kept for the slot |
+|---|---|
+| Before | 75 kB |
+| After | 980 MB |
 
-## CDC vs. Event Sourcing
+By default there is **no limit**: the disk fills, and the database stops. It is the most common accident with CDC. Two protections:
 
-Both make a log of events the foundation of the system, but at different levels of abstraction. CDC extracts change events from a database that's still being mutated conventionally (updated and deleted in place) — the log is a byproduct, reconstructed at low level from the replication mechanism. Event sourcing goes further: the application itself is built around an append-only log of domain events from the start (`OrderPlaced`, `OrderShipped`), and current state is a read-optimized *view* derived from replaying them — updates and deletes at the storage level are avoided by design, not just captured after the fact. CDC can be retrofitted onto an existing database with minimal application changes; event sourcing is a bigger, more invasive architectural commitment.
+```sql
+ALTER SYSTEM SET max_slot_wal_keep_size = '20GB';
 
-## The Schema-as-Public-API Problem
+SELECT slot_name, active, wal_status,
+       pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) AS kept
+FROM pg_replication_slots;
+```
 
-CDC's biggest operational trap: replicating a table's own schema turns that schema into a de facto public API for every downstream consumer, even though the table was never designed to be one. A column rename or drop that's harmless inside a single service can silently break every CDC consumer relying on it — and because CDC is a stream, the failure can surface as a customer-facing outage rather than a contained ETL job failure. This is exactly the problem **the outbox pattern is designed to route around** — see `outbox-pattern` — by giving CDC a dedicated table with its own schema to capture, decoupled from whatever the internal business tables look like. Using CDC to capture a purpose-built outbox table (rather than capturing business tables directly) gets the low-latency, no-polling benefits of CDC without coupling internal schema to the public event contract.
+With the limit, the database is saved and the slot is lost: the reader will need to copy everything again. Monitor the second query with an alert, and delete a slot that is not used any more with `pg_drop_replication_slot`.
+
+## What Comes Inside
+
+Two surprises in the content of the event:
+
+- **A deletion brings only the primary key.** The other columns are not there.
+- **A large text that did not change does not come.** In its place comes a mark, `unchanged-toast-datum`. If your code writes this in the search index, it damages the data.
+
+`ALTER TABLE products REPLICA IDENTITY FULL` makes the old row come complete. The cost: an update of one number occupied 6,693 bytes in the event, because of a large text in the row.
+
+## Your Table Becomes a Contract
+
+Whoever reads the events depends on the names of your columns. Renaming one breaks another system, and nobody warns you.
+
+To avoid this, write the events to a separate table, with a format chosen by you, and read only that one. It is the [outbox pattern](outbox-pattern).
 
 ## Trade-offs
 
-- **CDC is asynchronous, so it inherits every problem of replication lag.** The system of record commits before waiting for any CDC consumer to catch up — a slow consumer doesn't slow down the source database, but it does mean derived systems can be observably behind, sometimes by a meaningful amount under load.
-- **Turning a database's replication log into a stream doesn't remove the operational cost — it moves it.** Polling adds query load and latency to the database; CDC replaces that with a connector/Kafka Connect cluster (or Debezium Server instance) to run, monitor, and keep compatible across database version upgrades.
-- **Quorum-based, eventually consistent databases (Cassandra, DynamoDB-style stores) don't have one obvious log to subscribe to.** There's no single leader whose log is authoritative — Cassandra, for example, exposes CDC as raw per-node log segments and leaves it to the consumer to merge them into one ordered stream, the same problem a quorum reader already has to solve.
-- **CDC-consumed events typically carry the whole current row on every change, which log compaction handles differently than event-sourced logs.** A CDC update event fully supersedes the prior one for that key, so compaction can safely discard history; an event-sourced log's events describe *intent* ("shipped"), not full state, so most of them can't be discarded the same way without losing information needed to reconstruct history.
+- **It does not lose changes**, and does not weigh on the queries of the application.
+- **One more system** to install, monitor and update.
+- **There is a delay.** The search can show an old price for some moments.
+- **It can repeat events** after a failure. The consumer needs to be [idempotent](idempotency).
 
 ## Interview Questions
 
-- Why does writing to a database and then updating a search index in the same request-handling code (a "dual write") lead to permanent inconsistency, even with no crashes involved?
-- How does CDC's single-leader-log approach solve the ordering problem that dual writes can't?
-- Why can't a new CDC consumer just start reading the log from wherever it currently is — what does the initial snapshot solve?
-- What's the practical difference between CDC and event sourcing, given that both center on a log of changes?
-- Why is it risky to point a CDC connector directly at a business table instead of a dedicated outbox table, and how does the outbox pattern address that risk?
+- What changes does a query by `updated_at` not see?
+- What happens to the database if the CDC reader stops for days?
+- What comes in the event of a deletion, by default?
+- Why is it risky for other systems to read the changes of your internal tables?
 
 ## References
 
