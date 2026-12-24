@@ -1,75 +1,103 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Arquitetura do JUnit 5"
-summary: "Como Platform, Jupiter e Vintage se encaixam para rodar testes novos e legados lado a lado, mais uma referência rápida de migração de JUnit 4 para 5, do JUnit in Action, Third Edition, Cap. 3.1/3.3 (e uma nota curta do Cap. 4)."
+summary: Como o JUnit encontra e roda testes de tipos diferentes, como migrar do JUnit 4 sem perder nenhum e o que muda no JUnit 6.
 ---
 ## Objective
 
-O JUnit 5 é dividido em três camadas para que engines de teste diferentes possam compartilhar um único launcher: a `JUnit Platform` descobre e executa testes através de uma API `TestEngine`, o `JUnit Jupiter` é o novo modelo de programação (anotações, asserções, extensões) mais a engine que o executa, e o `JUnit Vintage` é uma segunda engine que roda testes antigos de JUnit 3/4 sem modificação na mesma Platform, o que é o que torna a migração do JUnit 4 incremental em vez de uma reescrita tudo-ou-nada.
+O JUnit é dividido em partes: uma encontra e inicia os testes, e outras sabem rodar cada tipo. Isso explica como testes antigos, de JUnit 4, e novos convivem no mesmo projeto, e por que alguns testes antigos **param de rodar sem um erro** durante uma migração. Esta lição mostra como migrar sem perder nenhum.
 
 ## Use Cases
 
-- Rodar testes JUnit 5 (Jupiter) e testes legados de JUnit 4 (Vintage) no mesmo build Maven/Gradle, reportados em um único conjunto de resultados unificado.
-- Migrar uma suíte de testes de JUnit 4 para JUnit 5 módulo por módulo, mantendo os módulos não tocados no Vintage enquanto os convertidos migram para o Jupiter.
-- Entender, quando uma IDE ou plugin Maven roda "testes JUnit", qual engine de fato executou uma determinada classe de teste.
-- Registrar uma integração de terceiros (Mockito, Spring) via `@ExtendWith` em vez de um `@RunWith` de valor único no estilo JUnit 4.
+- Migrar um projeto do JUnit 4 aos poucos.
+- Descobrir por que o número de testes caiu depois de uma atualização.
+- Passar do JUnit 5 para o JUnit 6.
 
 ## Deep Dive
 
-### A arquitetura de três camadas
+Testei com JUnit 6.1 e Maven Surefire 3.2, 3.5, 3.6 e 3.7.
 
-```
-JUnit Platform  (descoberta + API de launcher, usada por IDEs e ferramentas de build)
-   ├── JUnit Jupiter Engine  → roda métodos @Test escritos com a API do JUnit 5
-   └── JUnit Vintage Engine  → roda métodos @Test antigos de JUnit 3/4 sem alteração
+### As três partes
+
+```mermaid
+flowchart LR
+    M["Maven, Gradle, IDE"] --> P["JUnit Platform: encontra e inicia"]
+    P --> J["Jupiter: testes novos"]
+    P --> V["Vintage: testes de JUnit 3 e 4"]
+    P --> O["outros: Cucumber, jqwik"]
 ```
 
-- A **JUnit Platform** define a interface de provedor de serviço `TestEngine` e a API `Launcher`. Ela não sabe o que é uma anotação `@Test`, apenas pergunta a cada engine registrada "quais dessas classes você consegue rodar, e o que aconteceu quando você rodou?".
-- O **JUnit Jupiter** é o que a maioria das pessoas entende por "JUnit 5": as anotações `org.junit.jupiter.api` (`@Test`, `@BeforeEach`, ...), as classes `Assertions`/`Assumptions`, e o modelo de extensão. A engine Jupiter implementa `TestEngine` para executar tudo isso sobre a Platform.
-- O **JUnit Vintage** implementa `TestEngine` para o modelo antigo `org.junit.Test`, de modo que um projeto pode adicionar as duas engines como dependência e obter uma única execução de testes cobrindo os antigos e os novos juntos.
+A Platform não sabe o que é `@Test`. Ela pergunta a cada **engine** quais testes ele reconhece. Duas consequências:
+
+- Tipos diferentes de teste rodam juntos, em um único relatório.
+- **Se nenhum engine reconhece um teste, ele não roda, e isso não é um erro.**
+
+### A migração em quatro passos
+
+**1. Anote quantos testes rodam hoje.** É o número mais importante da migração:
+
+```bash
+mvn test | grep "Tests run" | tail -1
+```
+
+**2. Acrescente os dois engines.** O `junit-jupiter` para os novos e o Vintage para os antigos:
 
 ```xml
 <dependency>
-    <groupId>org.junit.jupiter</groupId>
-    <artifactId>junit-jupiter</artifactId>
-    <scope>test</scope>
-</dependency>
-<dependency>
-    <groupId>org.junit.vintage</groupId>
-    <artifactId>junit-vintage-engine</artifactId>
-    <scope>test</scope>
+  <groupId>org.junit.vintage</groupId>
+  <artifactId>junit-vintage-engine</artifactId>
+  <scope>test</scope>
 </dependency>
 ```
 
-### Migrando do JUnit 4: uma nota rápida
+**3. Converta uma classe de cada vez,** e compare o número.
 
-> O livro dedica um capítulo inteiro (Cap. 4) a migrar suítes de teste JUnit 4 para JUnit 5, com mapeamento anotação por anotação (`@Before`/`@After` para `@BeforeEach`/`@AfterEach`, `@Category` para `@Tag`, `@RunWith` para `@ExtendWith`), e substituindo campos `@Rule`/`@ClassRule` (`TemporaryFolder`, `ExpectedException`) pelo modelo `Extension`. Poucos projetos novos começam em JUnit 4 hoje, então este conceito mantém esse mapeamento como uma tabela de referência rápida em vez de um conceito próprio:
+**4. Remova o Vintage e a dependência `junit:junit`.** Sem eles, um `import org.junit.Test` esquecido vira um erro de compilação, e não um teste que some.
 
-| JUnit 4 | JUnit 5 (Jupiter) |
+### Como os testes somem
+
+Coloquei um teste de JUnit 4 em um projeto com Jupiter e **sem** Vintage:
+
+| Surefire | O teste antigo rodou? | Resultado do build |
+|---|---|---|
+| 3.2.5 | **não** | `BUILD SUCCESS` |
+| 3.5.4 | **não** | `BUILD SUCCESS` |
+| 3.6.1 e 3.7.0 | sim | `BUILD SUCCESS` |
+
+Outro caso: uma classe de JUnit 4 que não é `public` não rodou, nem com o Vintage. No Jupiter, o `public` não é necessário.
+
+### O que muda no código
+
+| JUnit 4 | Jupiter |
 |---|---|
-| `org.junit.Test` (precisa ser `public`) | `org.junit.jupiter.api.Test` (package-private já basta) |
-| `@Before` / `@After` | `@BeforeEach` / `@AfterEach` |
-| `@BeforeClass` / `@AfterClass` | `@BeforeAll` / `@AfterAll` |
+| `org.junit.Test` | `org.junit.jupiter.api.Test` |
+| `@Before`, `@After` | `@BeforeEach`, `@AfterEach` |
+| `@BeforeClass`, `@AfterClass` | `@BeforeAll`, `@AfterAll` |
 | `@Ignore` | `@Disabled` |
-| `@Category(SlowTests.class)` (interface marcadora) | `@Tag("slow")` (string simples) |
-| `@RunWith(SomeRunner.class)` (valor único) | `@ExtendWith(SomeExtension.class)` (repetível) |
-| `@Rule public ExpectedException thrown` | `assertThrows(...)` ou uma `Extension` customizada |
+| `@Test(expected = X.class)` | `assertThrows(X.class, ...)` |
+| `@RunWith(...)` | `@ExtendWith(...)` |
+| `TemporaryFolder` | `@TempDir` |
+| `@Category` | `@Tag` |
+| `assertEquals("mensagem", a, b)` | `assertEquals(a, b, "mensagem")` |
 
-Um `@RunWith(MockitoJUnitRunner.class)` do JUnit 4 vira `@ExtendWith(MockitoExtension.class)`, mesmo propósito (criar campos `@Mock` antes do teste rodar), mecanismo de registro diferente, e agora empilhável com outras extensões na mesma classe.
+Cuidado com a última linha: a mensagem mudou de posição. Com três textos, o código antigo **compila** e compara os valores errados.
+
+O OpenRewrite faz a maior parte disso automaticamente, com a receita `org.openrewrite.java.testing.junit5.JUnit4to5Migration`. Compare o número de testes do mesmo jeito.
+
+### Do JUnit 5 para o 6
+
+- Ele exige Java 17.
+- Todas as partes agora têm o mesmo número de versão.
+- O Vintage está depreciado: use só durante a migração.
+
+Com o Spring Boot 4, você não escolhe a versão: ele já traz o JUnit 6.
 
 ## Trade-offs
 
-- **O Vintage mantém testes antigos rodando, mas não os moderniza**: rodar testes JUnit 4 sem alteração pela engine Vintage evita uma reescrita, mas o time ainda carrega dois idiomas (`@Rule`/runners de JUnit 4 ao lado de extensões de JUnit 5) até cada teste ser migrado.
-- **`@RunWith` é de valor único, `@ExtendWith` é repetível**: o JUnit 4 permitia apenas um runner por classe, forçando composições desajeitadas de runner; o JUnit 5 permite que uma classe combine múltiplas extensões independentes:
-
-```java
-@ExtendWith(MockitoExtension.class)
-@ExtendWith(SpringExtension.class) // both apply, no conflict
-class MultiExtensionTest { /* ... */ }
-```
-
-- **Classes/métodos de teste package-private funcionam no Jupiter, não no Vintage**: uma classe escrita para a engine nova pode dispensar `public`, mas essa mesma classe, se rodada pela engine Vintage (como se fosse JUnit 4 legado), ainda precisa de `public` para ser descoberta.
+- **Não misture os dois em uma classe.** Um `@Before` do JUnit 4 em um teste do Jupiter é ignorado, e o campo fica `null`.
+- **Você não precisa migrar tudo agora.** O Vintage funciona. Migre uma classe quando precisar mudá-la, e marque uma data para terminar.
+- **Use o BOM.** O `junit-bom` mantém as partes na mesma versão. Versões diferentes dão erros difíceis de entender.
 
 ## Documentation Links
 

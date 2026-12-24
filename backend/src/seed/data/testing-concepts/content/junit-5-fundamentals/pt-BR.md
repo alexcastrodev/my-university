@@ -1,179 +1,142 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Fundamentos do JUnit 5"
-summary: "O ciclo de vida de teste do JUnit 5, asserções vs. suposições, testes aninhados/marcados, e testes parametrizados/dinâmicos, do JUnit in Action, Third Edition, Cap. 2."
+summary: As anotações do JUnit usadas todos os dias, como testar vários valores e limites e três formas de um teste não rodar sem ninguém avisar.
 ---
 ## Objective
 
-O JUnit 5 é um `framework de ciclo de vida de teste`: ele cria uma nova instância de teste por método, roda setup e teardown ao redor dela em uma ordem fixa, e avalia `assertions` (asserções) e `assumptions` (suposições) sobre o resultado. `@ParameterizedTest`, `@RepeatedTest` e `@Nested` estendem esse modelo básico para cobrir muitas entradas, execuções repetidas e sub-cenários agrupados sem duplicar código de teste.
+O JUnit é a biblioteca que roda testes em Java. Esta lição mostra as poucas anotações que você usa todos os dias e três formas de um teste **não rodar sem ninguém avisar**.
+
+O código é o mesmo no JUnit 5 e no JUnit 6, que é a versão atual e exige Java 17.
 
 ## Use Cases
 
-- Agrupar setup/teardown ao redor de cada método de teste com `@BeforeEach`/`@AfterEach`, e uma vez por classe com `@BeforeAll`/`@AfterAll`.
-- Falhar rápido diante de um valor errado com `assertEquals`/`assertTrue`, ou agrupar várias verificações relacionadas com `assertAll` para que todas sejam avaliadas e reportadas mesmo que uma falhe.
-- Pular um teste em tempo de execução, em vez de reprová-lo, quando uma pré-condição não é atendida, via `assumeTrue`/`assumeFalse`.
-- Rodar a mesma lógica de teste contra muitas entradas com `@ParameterizedTest` e uma fonte como `@ValueSource` ou `@CsvSource`, em vez de copiar e colar métodos `@Test` quase idênticos.
-- Repetir o mesmo teste um número fixo de vezes com `@RepeatedTest`, para revelar instabilidade em código que envolve aleatoriedade ou tempo.
-- Organizar testes relacionados em uma hierarquia de classes aninhadas com `@Nested`, para que o setup possa ser restrito a um sub-cenário.
-- Dar um nome legível a uma classe ou método de teste com `@DisplayName`, exibido por IDEs e relatórios de build em vez do nome bruto do método.
+- Testar uma regra com vários valores, incluindo os limites.
+- Verificar que um valor inválido é recusado.
+- Descobrir por que um teste que você escreveu não aparece no resultado.
 
 ## Deep Dive
 
-### O ciclo de vida do teste
+Rodei tudo com JUnit 6.1 e Maven.
 
-Toda classe de teste segue a mesma ordem fixa: `@BeforeAll` uma vez, então, para cada método `@Test`, o `@BeforeEach` de uma instância nova, o teste, `@AfterEach`, e por fim `@AfterAll` uma vez no final.
+### A base do dia a dia
 
 ```java
-class SUTTest {
-    private static ResourceForAllTests resourceForAllTests;
-    private SUT systemUnderTest;
+class CartTest {
+  Cart cart;
 
-    @BeforeAll
-    static void setUpClass() {
-        resourceForAllTests = new ResourceForAllTests("shared resource");
-    }
+  @BeforeEach
+  void createCart() {
+    cart = new Cart();
+  }
 
-    @BeforeEach
-    void setUp() {
-        systemUnderTest = new SUT("fresh per test");
-    }
+  @Test
+  void startsEmpty() {
+    assertEquals(0, cart.total());
+  }
 
-    @Test
-    void testRegularWork() {
-        assertTrue(systemUnderTest.canReceiveRegularWork());
-    }
+  @Test
+  void addsPrices() {
+    cart.add("pen", 200);
+    cart.add("cup", 1500);
+    assertEquals(1700, cart.total());
+  }
 
-    @AfterEach
-    void tearDown() {
-        systemUnderTest.close();
-    }
-
-    @AfterAll
-    static void tearDownClass() {
-        resourceForAllTests.close();
-    }
+  @Test
+  void refusesNegativePrice() {
+    var error = assertThrows(IllegalArgumentException.class, () -> cart.add("pen", -1));
+    assertEquals("negative price: pen", error.getMessage());
+  }
 }
 ```
 
-Métodos `@BeforeAll`/`@AfterAll` precisam ser `static`, a menos que a classe esteja anotada `@TestInstance(Lifecycle.PER_CLASS)`, porque por padrão o JUnit cria uma **nova instância de teste por método de teste**; ainda não há instância no momento em que `@BeforeAll` rodaria sobre ela.
+- O `@Test` marca um teste. A classe e o método não precisam ser `public`.
+- O `@BeforeEach` roda antes de **cada** teste.
+- O `assertThrows` verifica o erro e o devolve, para você conferir a mensagem.
 
-### Asserções vs. suposições
+### Cada teste recebe um objeto novo
 
-Métodos de `Assertions` reprovam o teste imediatamente quando a verificação não se sustenta; `assertAll` agrupa várias asserções para que todas rodem e sejam reportadas, mesmo que as anteriores já tenham falhado:
+O JUnit cria outra instância da classe para cada método. Coloquei um contador em um campo, e ele valia 1 nos dois testes. Por isso, um teste não atrapalha o outro, desde que você não use campos `static`.
+
+O `@BeforeAll` roda só uma vez e precisa ser `static`, porque ainda não existe instância. Se você esquecer, o estrago é grande. No meu teste, **nenhum teste do projeto rodou**:
+
+```text
+@BeforeAll method 'void CartTest.createDatabase()' must be static
+Tests run: 0
+```
+
+### Vários valores: `@ParameterizedTest`
 
 ```java
-@Test
-void accountInvariants() {
-    Account account = new Account("1", 100);
-    assertAll("account",
-        () -> assertEquals("1", account.getId()),
-        () -> assertTrue(account.getBalance() > 0),
-        () -> assertThrows(IllegalArgumentException.class,
-                () -> account.withdraw(-1))
-    );
+@ParameterizedTest(name = "{0} cents: shipping {1}")
+@CsvSource({
+    "4999, 1000",
+    "5000, 0",
+})
+void shippingIsFreeFromFiftyOnwards(int total, int shipping) {
+  assertEquals(shipping, Shipping.priceFor(total));
 }
 ```
 
-`Assumptions` parecem semelhantes, mas significam algo diferente: quando uma suposição falha, o teste é **abortado** (reportado como pulado), não reprovado; útil para pré-condições que o teste não controla, como "só rode isto quando um valor de configuração estiver presente":
+Teste os dois lados de cada limite. Quando um falha, a mensagem mostra qual linha foi. Com uma lista vazia de valores, o teste **falha**, o que é bom.
+
+Para repetir uma classe inteira com vários valores, existe o `@ParameterizedClass`.
+
+### Agrupar com `@Nested`
 
 ```java
-@Test
-void onlyRunsWithApiKeyConfigured() {
-    assumeTrue(System.getenv("API_KEY") != null);
-    // ... test that needs the API key
+@Nested
+class WithOneProduct {
+  @BeforeEach
+  void addPen() {
+    cart.add("pen", 200);
+  }
+
+  @Test
+  void removesTheProduct() {
+    cart.remove("pen");
+    assertEquals(0, cart.total());
+  }
 }
 ```
 
-### Testes aninhados e marcados
+O `@BeforeEach` da classe de fora roda primeiro, e depois o de dentro.
 
-`@Nested` agrupa testes ao redor de um sub-cenário, permitindo que uma classe interna tenha seu próprio `@BeforeEach`, que se compõe com o da classe externa:
+### Várias verificações: `assertAll`
 
-```java
-class AccountTest {
-    Account account;
+Um `assertEquals` normal para no primeiro erro. O `assertAll` mostra todos:
 
-    @BeforeEach
-    void createAccount() {
-        account = new Account("1", 100);
-    }
-
-    @Nested
-    class WhenBalanceIsPositive {
-        @Test
-        void canWithdraw() {
-            account.withdraw(50);
-            assertEquals(50, account.getBalance());
-        }
-    }
-}
+```text
+cart (2 failures)
+  expected: <1> but was: <2>
+  expected: <a> but was: <b>
 ```
 
-`@Tag("slow")` em uma classe ou método permite que um build selecione ou exclua subconjuntos de testes (por exemplo, `mvn test -Dgroups=slow`) sem mudar o código de teste, e `@Disabled("reason")` desliga um teste registrando o motivo, em vez de comentá-lo.
+### Testes que não rodam, em silêncio
 
-### Testes parametrizados e repetidos
+Criei cada caso, e o Maven terminou sem nenhum aviso:
 
-`@ParameterizedTest` roda um único método de teste uma vez por valor de origem, evitando métodos `@Test` quase duplicados:
+| Caso | Solução |
+|---|---|
+| a classe se chama `CartTests2` ou `CartSpec` | o nome precisa começar com `Test`, ou terminar com `Test`, `Tests` ou `TestCase` |
+| uma classe interna `static` sem `@Nested` | acrescente `@Nested` e tire o `static` |
+| `import org.junit.Test`, do JUnit 4, com Surefire 3.5 ou mais antigo | use `org.junit.jupiter.api.Test` |
 
-```java
-@ParameterizedTest
-@ValueSource(strings = {"", "  ", "\t"})
-void blankStringsAreInvalid(String input) {
-    assertTrue(input.isBlank());
-}
+Um método `private`, ou que devolve um valor, também não roda, mas nesse caso o JUnit 6 escreve um aviso.
 
-@ParameterizedTest
-@CsvSource({"1,1,2", "2,3,5", "-1,1,0"})
-void addsTwoNumbers(int a, int b, int expected) {
-    assertEquals(expected, a + b);
-}
-```
+**A proteção mais simples:** faça cada teste novo falhar uma vez antes de confiar nele.
 
-`@RepeatedTest(n)` em vez disso reexecuta o mesmo teste `n` vezes sem entrada variável, injetando um `RepetitionInfo` se o método precisar saber em qual repetição está:
+### Pular um teste
 
-```java
-@RepeatedTest(5)
-void repeatedWithInfo(RepetitionInfo info) {
-    System.out.println("Run " + info.getCurrentRepetition() + " of " + info.getTotalRepetitions());
-}
-```
-
-### Testes dinâmicos
-
-`@TestFactory` gera casos de teste em tempo de execução em vez de declarar cada um em tempo de compilação; útil quando o conjunto de casos vem de dados em vez do próprio código-fonte:
-
-```java
-@TestFactory
-Stream<DynamicTest> dynamicTestsForSquares() {
-    return IntStream.rangeClosed(1, 3)
-        .mapToObj(n -> DynamicTest.dynamicTest(
-            "square of " + n,
-            () -> assertEquals(n * n, square(n))));
-}
-```
+O `@Disabled("motivo")` desliga o teste. O `assumeTrue(condição)` para o teste e o marca como pulado, sem falha. Cuidado: um teste pulado aparece em verde. Se a condição é sempre falsa no CI, o teste nunca roda.
 
 ## Trade-offs
 
-- **`@BeforeAll` exige `static` (ou ciclo de vida `PER_CLASS`)**: como uma nova instância de teste é criada por método de teste por padrão, um campo de instância ainda não está visível quando o método de setup (padrão, por classe) precisaria rodar:
-
-```java
-class Broken {
-    Resource r; // instance field
-
-    @BeforeAll
-    void setUp() { r = new Resource(); } // error: @BeforeAll method must be static
-}
-```
-
-- **Suposições pulam, asserções reprovam**: confundir os dois muda o que um build vermelho ou um teste pulado realmente significa, e dashboards de CI tratam os dois de forma bem diferente:
-
-```java
-assumeTrue(false); // test reported as ABORTED/skipped, not failed
-assertTrue(false); // test reported as FAILED
-```
-
-- **Testes parametrizados trocam legibilidade por cobertura**: um método cobrindo dez entradas é menos código do que dez métodos `@Test` quase idênticos, mas uma mensagem de falha agora precisa incluir qual entrada falhou, e depurar significa encontrar a linha certa na fonte, não o nome certo do método.
-- **Testes dinâmicos não são detectáveis estaticamente**: como `@TestFactory` gera `DynamicTest`s em tempo de execução, IDEs não conseguem listá-los antes de uma execução da forma como listam métodos `@Test`, o que torna fluxos de "rodar só este caso" mais desajeitados.
+- **O `@RepeatedTest(100)` não corrige um teste instável.** Ele ajuda a reproduzi-lo (veja `flaky-tests-causes-and-fixes`).
+- **O `@TestFactory` cria testes durante a execução, mas o `@BeforeEach` roda só uma vez para todos eles.** Confirmei com 2 testes dinâmicos e 1 chamada. Prefira o `@ParameterizedTest`.
+- **O `assertThrows` aceita subclasses.** O `assertThrows(RuntimeException.class, ...)` passa com quase qualquer erro. Use a classe específica.
+- **Para listas e objetos, o AssertJ dá mensagens melhores.** Ele funciona junto com o JUnit.
 
 ## Lab
 
