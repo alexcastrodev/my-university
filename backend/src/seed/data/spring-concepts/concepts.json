@@ -6388,7 +6388,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How Spring Batch skips faulty items instead of failing the step — read/process/write skip semantics, custom SkipPolicy implementations, and SkipListener callbacks for recording or dead-lettering skipped records.",
+    "summary": "What a skipped item costs in each phase of a Spring Batch step, and how to record it in a separate transaction, because on PostgreSQL a listener in the same one makes the job fail.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -6442,7 +6442,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How Spring Batch re-attempts transient failures instead of skipping or failing them — RetryPolicy objects with back-off, RetryListener hooks, the standalone RetryTemplate for arbitrary code, and transparent AOP retry — plus the retry API's journey from Spring Batch's own package to the Spring Retry library and, in Spring Batch 6.0, to Spring Framework 7's native core retry.",
+    "summary": "Three ways to try again with Spring Framework 7: RetryTemplate, @Retryable and the retry of a step, how many calls each configuration makes, and where each one fits.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -6501,7 +6501,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How Spring Batch restarts a FAILED or STOPPED job by launching a new JobExecution of the same JobInstance that resumes from state persisted in the ExecutionContext — enabling or forbidding restart with preventRestart, re-running completed steps with allowStartIfComplete, capping attempts with startLimit, and resuming mid-chunk through an ItemStream reader — all requiring a persistent JDBC JobRepository, plus the Spring Batch 6.0 shift to JobOperator.restart(JobExecution) and the new recover() operation.",
+    "summary": "How a Spring Batch job continues from the item where it stopped, which steps run again, why changing the input before the restart duplicates data, and what each refusal means.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -6560,7 +6560,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How Spring Batch drives transactions at the step level — one transaction per chunk (commit-interval) or per Tasklet.execute() — how to override isolation, propagation, and timeout with transaction attributes, the pitfalls of declarative transactions and transactional (JMS) readers, and how the unchanged PlatformTransactionManager model maps to today's .transactionManager()/.transactionAttribute() builder methods, jakarta.transaction, and the relocated ResourcelessTransactionManager.",
+    "summary": "What is inside the transaction of a Spring Batch chunk, why the step needs an explicit transactionManager, what the timeout really does, and the effect of REQUIRES_NEW.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -6614,7 +6614,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "How Spring Batch keeps a step atomic across two transactional resources such as a JMS queue and a database, using global XA/JTA transactions, the shared-resource pattern, best-effort 1PC, and duplicate handling through deduplication or idempotency.",
+    "summary": "How to combine a database with a queue without XA: record the message in the same transaction, let the primary key decide, and use an outbox to warn other systems.",
     "publishedAt": "2026-08-06",
     "references": [
       {
