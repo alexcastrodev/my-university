@@ -1,117 +1,138 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Test Doubles: Stubs e Mocking"
-summary: "Stubs vs. mocks como duas estratégias para falsificar um colaborador, e como criar e verificar mocks com Mockito, do JUnit in Action, Third Edition, Cap. 7-8."
+summary: Quando usar um stub, um mock ou um fake, as surpresas do Mockito que fazem um teste errado passar e como remover o aviso de agente no Java 25.
 ---
 ## Objective
 
-Um `test double` é um objeto simulado que substitui um colaborador real (um serviço externo, um banco de dados, ou um componente interno lento, difícil de configurar, ou ainda não construído), para que um teste possa exercitar o objeto sob teste isoladamente e continuar rápido e determinístico. O livro distingue duas estratégias: um `stub` tem comportamento fixo e predeterminado, escrito fora do teste (bom para testes de granulação grossa/estilo integração contra um subsistema inteiro); um `mock` tem suas expectativas definidas por teste e consegue verificar como foi chamado (bom para testes unitários de granulação fina). O `Mockito` é a forma mais comum de criar mocks na JVM.
+Um teste não deve cobrar um cartão real nem enviar um e-mail. No lugar dessas partes, você coloca um substituto. Esta lição mostra os três tipos que você usa de verdade, quando cada um é a escolha certa e as surpresas do Mockito que fazem um teste errado passar.
 
 ## Use Cases
 
-- Substituir um subsistema externo inteiro (um servidor HTTP, um sistema de arquivos, um banco de dados) por um **stub** quando o objetivo é um teste de granulação grossa/estilo integração e o ambiente real não pode ser levantado em CI.
-- Substituir um único colaborador por um **mock** quando o objetivo é um teste unitário de granulação fina que precisa de uma mensagem de falha precisa, apontando exatamente o que deu errado.
-- Testar um componente contra uma dependência que ainda não existe, mockando a interface que ela eventualmente implementará.
-- Verificar que um service sob teste chama um colaborador com os argumentos certos, sem afirmar nada sobre o comportamento interno do próprio colaborador.
-- Distinguir, ao escrever um teste, se o objetivo é "minha classe se comporta corretamente dada a resposta deste colaborador" (teste unitário com um mock) vs. "essas duas classes reais funcionam corretamente juntas" (teste de integração, sem double algum).
+- Testar uma compra sem chamar a empresa de pagamento.
+- Simular um erro difícil de provocar, como um cartão recusado.
+- Verificar que um e-mail foi enviado, ou que não foi.
 
 ## Deep Dive
 
-### Stubs vs. mocks
+Rodei tudo com Mockito 5.25, JUnit 6.1 e Java 25.
 
-Ambos falsificam uma dependência, mas o livro traça uma linha nítida entre eles: um **stub** é escrito fora do teste, com comportamento fixo (o mesmo valor de retorno fixo, não importa qual teste o use, nem quantas vezes). Um **mock** não tem comportamento até que o teste defina expectativas sobre ele, bem antes de exercitar o código:
+### Os três tipos
 
-```
-Stub pattern:  initialize stub  → execute test → verify assertions
-Mock pattern:  initialize mock  → set expectations → execute test → verify assertions
-```
+| Tipo | O que faz | Quando usar |
+|---|---|---|
+| **stub** | devolve uma resposta fixa | a classe precisa de um valor para continuar |
+| **mock** | registra as chamadas, para serem conferidas | a chamada **é** o resultado: enviar, cobrar |
+| **fake** | funciona de verdade, mas de forma simples | o teste salva e lê várias vezes |
 
-```java
-// Stub: fixed behavior, written once, reused unmodified everywhere
-class StubAccountManager implements AccountManager {
-    public Account findAccountForUser(String id) {
-        return new Account(id, 100); // always the same, regardless of the test
-    }
-}
-```
+Com o Mockito, o mesmo objeto pode ser um stub e um mock: o `when` faz o primeiro, e o `verify`, o segundo.
 
-```java
-// Mock: behavior set per test, right before use
-Mockito.when(mockAccountManager.findAccountForUser("1")).thenReturn(sender);
-```
-
-O livro recomenda stubs para teste de granulação grossa (substituindo um sistema externo inteiro, como um servidor HTTP ou banco de dados) e mocks para teste unitário de granulação fina que precisa de controle preciso por teste e de uma mensagem de falha que aponte para a expectativa exata que quebrou.
-
-### Declarando um mock com Mockito
-
-`@Mock` (com `@ExtendWith(MockitoExtension.class)`) cria um objeto mock do tipo dado antes de o teste rodar; `Mockito.when(...).thenReturn(...)` escreve o roteiro do seu comportamento:
+### Stub e mock
 
 ```java
 @ExtendWith(MockitoExtension.class)
-class AccountServiceTest {
-    @Mock
-    private AccountManager mockAccountManager;
+class CheckoutTest {
+  @Mock PaymentGateway gateway;
+  @Mock Mailer mailer;
 
-    @Test
-    void transferMovesBalanceBetweenAccounts() {
-        Account sender = new Account("1", 200);
-        Account beneficiary = new Account("2", 100);
-        Mockito.when(mockAccountManager.findAccountForUser("1")).thenReturn(sender);
-        Mockito.when(mockAccountManager.findAccountForUser("2")).thenReturn(beneficiary);
+  @Test
+  void sendsReceiptWhenPaymentIsAccepted() {
+    when(gateway.charge("ana", 1700)).thenReturn(true);
 
-        AccountService service = new AccountService();
-        service.setAccountManager(mockAccountManager);
-        service.transfer("1", "2", 50);
+    new Checkout(gateway, mailer).pay("ana", 1700);
 
-        assertEquals(150, sender.getBalance());
-        assertEquals(150, beneficiary.getBalance());
-    }
+    verify(mailer).sendReceipt("ana", 1700);
+  }
+
+  @Test
+  void doesNotSendReceiptWhenPaymentIsRefused() {
+    when(gateway.charge("ana", 1700)).thenReturn(false);
+
+    new Checkout(gateway, mailer).pay("ana", 1700);
+
+    verify(mailer, never()).sendReceipt(anyString(), anyInt());
+  }
 }
 ```
 
-`@ExtendWith(MockitoExtension.class)` é o ponto de registro do modelo de extensão do JUnit 5; ele processa o campo `@Mock` antes de o corpo do teste rodar, então `mockAccountManager` já é um mock funcional no momento em que o teste é executado.
+A regra: **`when` para perguntas, `verify` para ordens.** Não verifique o `gateway.charge` com `verify` só porque ele foi chamado. Se o recibo saiu, a cobrança foi feita.
 
-### Múltiplas chamadas stubadas e strictness
-
-Por padrão, o stubbing estrito do Mockito espera que todo `when(...)` seja usado pelo teste; declarar duas expectativas para o *mesmo* método com argumentos diferentes (como acima, `"1"` e `"2"`) é aceitável, mas um stub não utilizado ou um stub que nunca é correspondido gera um aviso/erro de strictness. `Mockito.lenient()` isenta um stub específico dessa checagem:
+### Fake
 
 ```java
-Mockito.lenient()
-    .when(mockAccountManager.findAccountForUser("1"))
-    .thenReturn(sender);
-```
+class FakeProducts implements Products {
+  private final Map<String, Product> data = new HashMap<>();
 
-Isso costuma ser necessário quando um `@BeforeEach` compartilhado configura stubs que nem todo teste na classe de fato exercita.
+  @Override
+  public void save(Product product) {
+    data.put(product.id(), product);
+  }
 
-### Verificando interações
-
-Além de roteirizar valores de retorno, o Mockito consegue afirmar que um método do double foi de fato chamado, e com quais argumentos; útil quando o colaborador não tem um valor de retorno para afirmar (por exemplo, um enviador de notificações):
-
-```java
-@Test
-void transferNotifiesBothAccounts() {
-    service.transfer("1", "2", 50);
-
-    Mockito.verify(mockNotifier).notify("1", "Sent 50");
-    Mockito.verify(mockNotifier).notify("2", "Received 50");
+  @Override
+  public Optional<Product> find(String id) {
+    return Optional.ofNullable(data.get(id));
+  }
 }
 ```
+
+Ele tem poucas linhas, serve a muitos testes e não repete `when`. Para SQL, ele não substitui um banco real.
+
+### O que um mock devolve sem `when`
+
+| Tipo do método | Valor |
+|---|---|
+| `Optional` | `Optional.empty()` |
+| `List` | lista vazia |
+| `int`, `boolean` | `0`, `false` |
+| `String` e os seus objetos | `null` |
+
+Um `NullPointerException` em um teste com mocks costuma ser um `when` que falta, ou um com outro argumento: o `when(find(1))` não serve para o `find(2)`.
+
+### Surpresas que eu confirmei
+
+- **O `MockitoExtension` encontra um `when` que ninguém usou** e falha com `UnnecessaryStubbingException`. Isso é bom: mostra que o teste não faz o que você pensa. Sem a extensão, não há aviso.
+- **Um mock guarda a referência, não uma cópia.** Se o código passa uma lista e depois a esvazia, o `verify` vê a lista vazia.
+- **O `when(spy.method())` executa o método real.** Use `doReturn(value).when(spy).method()`.
+- **Não misture um valor e `any()`.** O `f(anyInt(), "x")` dá `InvalidUseOfMatchersException`. Use `f(anyInt(), eq("x"))`.
+- Classes `final` e records podem ter mocks, sem configuração.
+
+### O aviso do Java 25
+
+O Mockito modifica classes enquanto os testes rodam, e o Java avisa que isso será proibido no futuro:
+
+```text
+Mockito is currently self-attaching to enable the inline-mock-maker.
+This will no longer work in future releases of the JDK.
+```
+
+No Maven, declare-o como um agente:
+
+```xml
+<plugin>
+  <artifactId>maven-dependency-plugin</artifactId>
+  <executions>
+    <execution>
+      <goals><goal>properties</goal></goals>
+    </execution>
+  </executions>
+</plugin>
+<plugin>
+  <artifactId>maven-surefire-plugin</artifactId>
+  <configuration>
+    <argLine>-javaagent:${org.mockito:mockito-core:jar}</argLine>
+  </configuration>
+</plugin>
+```
+
+Se você usa o JaCoCo, comece com `@{argLine}`, como mostra `test-quality-and-testable-code`.
 
 ## Trade-offs
 
-- **Stubs dão mais confiança, mocks dão mais precisão**: um teste baseado em stub exercita o objeto real sob teste contra algo próximo de um subsistema real, mas uma asserção quebrada de stub costuma só dizer "saída errada", enquanto a falha de `verify()` de um mock aponta para a chamada esperada exata que não aconteceu.
-- **Mockar esconde bugs reais de integração**: um teste unitário construído inteiramente ao redor de mocks prova que a unidade sob teste chama seus colaboradores da forma como o teste espera, não que o colaborador real de fato se comporta assim; essa lacuna é exatamente o que os testes de integração (ou um teste de granulação grossa baseado em stub) existem para fechar.
-- **O stubbing estrito captura mocks não utilizados, ao custo de cerimônia extra**: um `when(...)` desnecessário que o teste nunca dispara reprova o teste sob stubbing estrito, o que é um sinal real de deriva de teste, mas significa que código de setup compartilhado precisa de `lenient()` onde nem todo teste usa todo stub:
-
-```java
-Mockito.when(mockAccountManager.findAccountForUser("3")).thenReturn(unused);
-// UnnecessaryStubbingException if no test method actually calls findAccountForUser("3")
-```
-
-- **Verificar interações acopla o teste ao *como*, não só ao *quê***: `Mockito.verify(...)` prende o teste a um método específico sendo chamado de uma forma específica, então uma refatoração que atinge o mesmo resultado visível externamente por uma sequência de chamadas diferente pode quebrar testes que nunca estiveram errados sobre comportamento.
-- **Um double precisa de uma interface (ou método sobrescrevível) para se anexar**: o Mockito consegue mockar classes concretas, mas um design com chamadas `new SomeDependency()` fixadas dentro da classe sob teste não dá ao Mockito nada para substituir sem refatoração adicional (por exemplo, injeção por construtor/setter); um stub escrito à mão tem o mesmo requisito.
-- **Stubs escritos à mão são difíceis de manter**: a própria ressalva do livro: um stub precisa reimplementar, de forma simplificada, a mesma lógica do que substitui, o que fica mais difícil de manter correto conforme o comportamento do sistema real evolui; cada situação nova tipicamente precisa da sua própria estratégia de stubbing, em vez de uma reutilizável.
+- **Um mock repete o que você acredita sobre o outro sistema.** Se o real se comporta de outra forma, o teste passa e a produção falha. Para HTTP, prefira o WireMock (veja `testing-http-clients-with-wiremock`).
+- **Não faça mock de classes sem efeito externo.** Para um record, uma lista ou um cálculo, use o objeto real.
+- **Não faça mock de uma biblioteca que não é sua.** Crie uma interface pequena sua e faça o mock dela.
+- **Muitos mocks em um teste são um sinal sobre a classe,** não sobre o teste.
 
 ## Lab
 
