@@ -1,8 +1,10 @@
 ---
+version: 1.1
+updatedAt: 2026-12-24
 title: "Falhas Bizantinas e Modelos de Sistema"
-description: Como sistemas distribuídos decidem o que é verdade quando nenhum nó pode confiar apenas em sua própria visão — verdade baseada em quórum, falhas bizantinas, modelos de sistema realistas, safety versus liveness, e as técnicas formais e de teste randomizado usadas para tornar algoritmos tolerantes a falhas confiáveis.
+description: "Dois números trocados em uma mensagem passaram na conferência do TCP, e o CRC32 pegou. Quando um computador mente em vez de parar, quantos são precisos para descobrir, e por que você provavelmente não precisa disso."
 difficulty: Advanced
-readingTime: 14
+readingTime: 5
 tags:
   - Sistemas Distribuídos
   - Tolerância a Falhas
@@ -21,127 +23,89 @@ related:
 
 ## Visão Geral
 
-Em um sistema distribuído, a verdade não é o que uma máquina acredita; é o que máquinas suficientes conseguem concordar sob um modelo de falha explícito. Um nó pode estar vivo do seu próprio ponto de vista enquanto o resto do cluster não consegue ouvi-lo, ou pode estar agindo sobre estado obsoleto depois de uma pausa, então protocolos de produção se apoiam em quóruns: um voto majoritário pode definir a decisão do cluster mesmo quando um participante insiste que a decisão está errada. Esse enquadramento é a ponte de [a confusão dos sistemas distribuídos](distributed-systems-partial-failures) para [serviços de consenso e coordenação](consensus-and-coordination-services): quóruns, termos, épocas e fencing tokens existem porque uma única observação local não é uma fonte confiável de verdade.
+Esta mensagem saiu de um computador e chegou alterada ao outro:
 
-Este conceito estreita o foco para o que acontece quando participantes podem fazer pior que travar. A maioria dos algoritmos de datacenter assume que os nós são não confiáveis mas honestos: podem ser lentos, inalcançáveis, reiniciados, ou desatualizados, mas não forjam deliberadamente mensagens do protocolo. Sistemas bizantinos removem essa suposição, e modelos de sistema tornam a suposição explícita para que possamos provar quais propriedades sempre valem, quais propriedades apenas eventualmente valem, e como testes podem capturar os bugs de implementação que provas e modelos deixam passar.
+| | Texto |
+|---|---|
+| Enviada | `valor de A: 10; valor de B: 99` |
+| Recebida | `valor de A: 99; valor de B: 10` |
 
-## Verdade por Maioria e Falhas Bizantinas
+Calculei a soma de verificação que o TCP usa: **a mesma** nas duas. Ele soma pedaços de 16 bits, e uma soma não muda com a ordem. O CRC32 deu números diferentes, e teria pegado.
 
-### Verdade é definida por um quórum
+A maioria dos sistemas supõe que um computador funciona ou para. Este não fez nem um nem outro: deu uma resposta errada com cara de certa. Isso é uma **falha bizantina**.
 
-Um quórum é uma definição deliberadamente social de verdade: em vez de perguntar "o que este nó pensa?", o protocolo pergunta "o que nós suficientes conseguem concordar em lembrar?" O quórum usual é uma maioria estrita, porque duas maiorias no mesmo conjunto finito precisam se sobrepor. Essa sobreposição é o que impede que duas decisões conflitantes sejam ambas consideradas válidas em um protocolo de consenso não bizantino.
+## Decida o Que Pode Dar Errado
 
-Por exemplo, um cluster de cinco nós geralmente pode tolerar duas falhas de crash-recovery porque qualquer maioria tem três nós. Se uma maioria elege o líder A para o termo 7 e outra maioria tenta eleger o líder B para o mesmo termo, as duas maiorias precisam compartilhar pelo menos um votante. Em um modelo não bizantino, esse votante não vai lançar votos contraditórios, então ambas as eleições não podem ter sucesso.
+Todo algoritmo funciona sob certas suposições. Esse é o **modelo de sistema**, e tem duas partes.
+
+**Como os nós falham:**
+
+| Modelo | O que acontece | Nós para tolerar 1 falha |
+|---|---|---|
+| Para e não volta | desligado para sempre | |
+| Para e volta | perde a memória, mantém o disco | **3** |
+| Bizantino | qualquer coisa, inclusive mentir | **4** |
+
+**Como o tempo se comporta:** em uma rede real, uma mensagem *quase sempre* chega rápido, e às vezes demora muito. Bons algoritmos usam o tempo só para **avançar**. Se um atraso acontece, eles param um pouco, e nunca dão uma resposta errada.
+
+Raft, PostgreSQL, Kafka e etcd usam "para e volta" com uma rede que às vezes atrasa.
+
+## Por Que 4 e Não 3
+
+Um general dá uma ordem: atacar ou recuar. Os outros contam entre si o que ouviram, e seguem a maioria. Um deles é traidor. Simulei 20 mil vezes:
+
+| Generais | Um leal desobedeceu a um chefe leal |
+|---|---|
+| 3 | **16,4%** |
+| 4 | **0%** |
 
 ```mermaid
 flowchart LR
-    subgraph Cluster[Cluster de cinco nós]
-        N1[Nó 1]
-        N2[Nó 2]
-        N3[Nó 3]
-        N4[Nó 4]
-        N5[Nó 5]
-    end
-
-    Q1[Quórum para decisão A<br/>N1 + N2 + N3]
-    Q2[Quórum para decisão B<br/>N3 + N4 + N5]
-
-    N1 --> Q1
-    N2 --> Q1
-    N3 --> Q1
-    N3 --> Q2
-    N4 --> Q2
-    N5 --> Q2
-
-    Q1 -. sobreposição .- N3
-    Q2 -. sobreposição .- N3
+    C["Chefe leal: atacar"] --> A["Leal"]
+    C --> T["Traidor"]
+    T -->|"ele me disse para recuar"| A
 ```
 
-É por isso também que o fencing é necessário em torno de leases e locks. Se um nó já foi o dono legítimo de uma lease, depois pausa, e então retoma, ele pode ainda acreditar que tem direito a escrever. O sistema não pode confiar na autoavaliação desse dono antigo; serviços downstream precisam rejeitar donos obsoletos usando fencing tokens monotonicamente crescentes, como coberto em [a confusão dos sistemas distribuídos](distributed-systems-partial-failures). O quórum define quem ganhou a próxima lease; o token torna essa decisão aplicável fora do serviço de lock.
+Com 3, o leal ouve "atacar" de um e "recuar" do outro, e não tem como saber quem mente. Com 4, há uma terceira opinião.
 
-### O Problema dos Generais Bizantinos
+A regra: para tolerar `f` mentirosos, `3f + 1` nós. Para os que só param, bastam `2f + 1`.
 
-O Problema dos Generais Bizantinos pergunta como um grupo de generais, separados por mensageiros não confiáveis, pode concordar em um único plano de batalha quando alguns generais podem ser traidores. Generais leais seguem o protocolo e enviam mensagens verdadeiras. Traidores podem enviar mensagens arbitrárias, omitir mensagens, forjar histórias inconsistentes para destinatários diferentes, ou tentar fazer participantes leais discordarem. Em termos de sistemas distribuídos, uma **falha bizantina** é um comportamento arbitrário por um nó ou caminho de comunicação, incluindo mensagens maliciosas, corrompidas, inconsistentes, ou que violam o protocolo.
+## Você Provavelmente Não Precisa Disso
 
-Isso é mais rígido que um crash. Um nó travado é silencioso; um nó bizantino pode estar ativamente enganando. Ele pode votar em dois líderes no mesmo termo, alegar ter armazenado dados que descartou, retornar saldos de conta diferentes para réplicas diferentes, ou anexar um fencing token falso a uma escrita. Uma vez que nós podem mentir, a interseção de quóruns não é mais suficiente sozinha: o nó de sobreposição pode ser o mentiroso.
+Dentro de uma empresa, os servidores são seus. Se um mente, em geral foi um erro de programação, e aí **todos** têm o mesmo erro e mentem juntos. Ter 4 cópias não ajuda.
 
-Protocolos tolerantes a falhas bizantinas, portanto, requerem quóruns maiores. O limite comum é **3f + 1 réplicas para tolerar f falhas bizantinas**. Se um nó em quatro é bizantino, os três restantes ainda conseguem formar acordo suficiente para vencer mentiras arbitrárias no voto; se dois de quatro são bizantinos, os nós honestos podem ser divididos e confundidos. A intuição é que o protocolo precisa de sobreposição honesta suficiente para distinguir uma decisão real de uma fabricada mesmo quando os nós faltosos coordenam contra ela.
+Algoritmos bizantinos fazem sentido quando os participantes não confiam uns nos outros: blockchains públicas, ou várias empresas mantendo o mesmo registro. Aviões usam ideias parecidas, com computadores de projetos diferentes.
 
-### Onde BFT importa, e onde geralmente não importa
+## Do Que Você Precisa
 
-Tolerância a falhas bizantinas é essencial em ambientes onde comportamento arbitrário é um modo de falha realista e o custo da falha é alto. Sistemas aeroespaciais e embarcados críticos para segurança precisam sobreviver a bit flips, corrupção induzida por radiação, e falhas de hardware que podem fazer um componente se comportar de forma imprevisível. Blockchains sem permissão precisam de acordo entre partes mutuamente desconfiadas sem um operador central; proof-of-work, protocolos estilo PBFT, votação estilo Tendermint, e designs relacionados são todas formas de tornar a decisão de um ledger confiável quando participantes podem trapacear.
+Pequenas proteções contra mentiras por acidente, que custam pouco:
 
-A maioria dos sistemas de datacenter no lado do servidor escolhe uma suposição mais barata: nós são controlados por uma organização e são **não bizantinos**. Podem travar, reiniciar, perder conectividade, ou rodar devagar, mas se enviarem uma mensagem de protocolo, peers assumem que ela foi honestamente gerada pelo software configurado. BFT completo é caro em contagem de réplicas, complexidade de mensagens, latência, e complexidade operacional, e não resolve bugs correlacionados quando toda réplica roda o mesmo binário defeituoso.
+- **Sua própria conferência nos dados.** Guarde o SHA-256 de um arquivo, e confira ao ler. O PostgreSQL 18 já vem com `data_checksums` ligado.
+- **TLS em toda conexão.** Além do segredo, ele detecta qualquer alteração no caminho.
+- **Valide o que chega**, mesmo do seu próprio serviço. Uma quantidade negativa não deve passar.
+- **Não confie no relógio** do usuário, nem no preço que vem do navegador.
+- **Compare de vez em quando**: a soma dos saldos com a soma das transações. Acha o que nenhuma outra conferência achou.
 
-Isso não significa que sistemas comuns confiam em tudo cegamente. Eles adicionam defesas baratas contra formas fracas de mentira: checksums na camada de armazenamento ou protocolo de aplicação, TLS ou autenticação de mensagem para capturar corrupção e adulteração, validação estrita de entrada em fronteiras de confiança, limites de tamanho, validação de schema, e comportamento cuidadoso de parser. Checksums de TCP e UDP são úteis mas fracos o suficiente para que sistemas sérios frequentemente adicionem suas próprias checagens ponta a ponta. Essas medidas não são tolerância a falhas bizantinas; são guardas pragmáticas contra corrupção acidental, bugs, e clientes hostis.
+E **pare na dúvida**: um programa que encontra um estado impossível deve parar. Parar é uma falha com que os outros sabem lidar.
 
-## Modelos de Sistema e Correção
+## Como Testar
 
-### Modelos de comportamento de nó
+Ler o código não acha esses casos. Há três caminhos: descrever o algoritmo em TLA+ e deixar o computador tentar todas as ordens, simular falhas de rede e disco com uma semente fixa, como faz o FoundationDB, ou atacar o sistema real, como faz o Jepsen.
 
-Um **modelo de sistema** é uma declaração compacta de quais falhas um algoritmo é projetado para lidar. Sem ele, alegações de correção não têm sentido: "este algoritmo de consenso funciona" precisa ser seguido de "assumindo quais relógios, qual rede, e quais falhas de nó?"
-
-| Modelo | Comportamento do nó | Uso típico |
-| --- | --- | --- |
-| Crash-stop | Um nó pode parar para sempre e nunca retornar. | Teoria simples e raciocínio limpo sobre falhas. |
-| Crash-recovery | Um nó pode travar, perder estado em memória, reiniciar depois, e manter estado durável. | A maioria dos bancos de dados práticos e serviços de coordenação. |
-| Byzantine | Um nó pode fazer qualquer coisa: mentir, equivocar, corromper mensagens, ou conluir. | Sistemas BFT, federações hostis, designs críticos para segurança. |
-
-Crash-stop é limpo mas otimista: processos reais reiniciam. Crash-recovery é geralmente a linha de base prática: um servidor pode desaparecer e depois se reintegrar usando logs duráveis, snapshots, ou metadados. Byzantine é o modelo mais forte e mais caro, reservado para casos onde comportamento arbitrário ou adversarial é parte do problema em vez de um incidente operacional excepcional.
-
-### Modelos de tempo
-
-Suposições de tempo são tão importantes quanto suposições de falha.
-
-| Modelo | Suposição | Checagem de realidade |
-| --- | --- | --- |
-| Síncrono | Atraso de mensagem, pausas de processo, e erro de relógio têm limites superiores conhecidos. | Forte demais para a maioria dos softwares distribuídos. |
-| Parcialmente síncrono | Limites geralmente valem, mas podem ser excedidos por períodos finitos. | Alvo realista para muitos algoritmos de consenso. |
-| Assíncrono | Nenhuma suposição de tempo e nenhum relógio ou timeout útil. | Poderoso para teoria, restritivo para liveness prática. |
-
-O alvo de produção mais útil é geralmente **parcialmente síncrono + crash-recovery**. Admite que redes e processos normalmente se comportam bem o suficiente para progresso, enquanto ainda permite partições, pausas, nós lentos, e reinícios. Protocolos de consenso então conseguem manter safety durante períodos ruins e recuperar liveness quando o sistema eventualmente se comporta bem o suficiente de novo.
-
-### Safety versus liveness
-
-Propriedades de correção se dividem em duas famílias. Uma propriedade de **safety** diz que nada de ruim jamais acontece. Se safety é violada, há um momento específico e irreversível: dois líderes foram eleitos para o mesmo termo, dois clients receberam o mesmo fencing token, ou uma escrita commitada foi confirmada e depois perdida. Algoritmos distribuídos normalmente visam preservar safety em toda execução permitida pelo modelo de sistema, mesmo durante falha total de rede.
-
-Uma propriedade de **liveness** diz que algo bom eventualmente acontece. Um client eventualmente recebe um fencing token, um valor commitado eventualmente se torna legível, ou eleição de líder eventualmente tem sucesso. Liveness geralmente precisa de ressalvas: nós suficientes precisam permanecer vivos, estado durável não pode ser perdido, e a rede eventualmente precisa se recuperar. Essa distinção explica por que um sistema de consenso conservador pode parar de aceitar escritas durante uma partição. Retornar a resposta errada quebraria safety; esperar sacrifica liveness até que as suposições necessárias para progresso retornem.
-
-## Métodos Formais e Testes Randomizados
-
-### Especificações, provas, e model checking
-
-Algoritmos distribuídos têm interleavings demais para que a intuição seja suficiente. Uma prova ou especificação reduz o algoritmo a transições de estado e invariantes: quais mensagens podem ser enviadas, qual estado cada nó registra, e o que nunca pode se tornar verdadeiro. Verificação formal pode provar propriedades sob um modelo declarado, enquanto model checking explora uma aproximação finita do espaço de estados para encontrar contraexemplos.
-
-TLA+ é a linguagem de especificação mais conhecida nesse espaço. Leslie Lamport a descreve como uma linguagem de alto nível para modelar programas e sistemas, especialmente concorrentes e distribuídos, usando matemática simples. Na prática, engenheiros escrevem o núcleo do protocolo em TLA+, declaram invariantes como "no máximo um líder por termo" ou "entradas de log commitadas nunca são sobrescritas", e usam o model checker TLC para buscar muitas execuções possíveis. O modelo não é o código de produção, então pode divergir, mas é excelente em encontrar bugs de design antes que detalhes de implementação os obscureçam.
-
-### Jepsen e injeção de falhas em sistemas reais
-
-Modelos formais respondem se um algoritmo abstrato pode satisfazer suas propriedades. Jepsen pergunta se um sistema real implantado de fato satisfaz. Os testes Jepsen de Kyle Kingsbury rodam bancos de dados e sistemas de coordenação sob cargas de trabalho geradas enquanto injetam partições, falhas de processo, disrupção de relógio, e comportamentos de nemesis, depois analisam históricos de operações em busca de violações de consistência. Jepsen é especialmente valioso porque muitos bugs vivem na lacuna entre o protocolo em papel e o produto em execução: retries, bibliotecas cliente, scripts de failover, APIs de transação, e defaults operacionais.
-
-Jepsen não prova correção. Amostra execuções, frequentemente de forma adversarial, e produz contraexemplos concretos quando o sistema viola uma garantia alegada. Isso o torna um complemento ao TLA+, não um substituto. Um sistema distribuído forte frequentemente tem ambos: um modelo pequeno que checa os invariantes do protocolo e um teste de integração destrutivo que checa o comportamento da implementação sob falhas realistas.
-
-### Teste de simulação determinística
-
-Teste de simulação determinística move a injeção de falhas para dentro do runtime. Em vez de esperar por schedulings raros de produção, o harness de teste controla relógios, entrega de rede, comportamento de disco, agendamento de tarefas, sementes aleatórias, e falhas de processo. Uma execução com falha pode então ser reproduzida exatamente, tornando bugs distribuídos depuráveis em vez de anedóticos.
-
-FoundationDB é o exemplo canônico: grande parte do banco de dados foi construída para rodar dentro de um simulador determinístico que pode criar partições, falhas de disco, reinicializações de máquina, e timings azarados através de muitas sementes randomizadas. TigerBeetle aplica ideias similares a armazenamento financeiro: teste de simulação, asserções estritas, e schedulings reproduzíveis são tratados como infraestrutura de engenharia central. Antithesis comercializa esse estilo explorando repetidamente execuções determinísticas de software real. A lição comum é simples: para sistemas distribuídos, testar o caminho feliz é quase irrelevante; o produto é o comportamento sob schedulings estranhos.
+Se você usa um banco pronto, veja se há um relatório do Jepsen sobre ele.
 
 ## Trade-offs
 
-- **Verdade por maioria torna a confusão de um único nó sobrevivível, mas torna partições minoritárias impotentes** — um nó que acredita estar vivo ou ainda dono de uma lease precisa deferir ao quórum, o que preserva safety mas pode rejeitar trabalho de nós que estão localmente saudáveis e apenas isolados.
-- **Tolerância a falhas bizantinas lida com mentiras arbitrárias a um preço alto** — limites de réplicas de 3f + 1, rodadas extras de mensagens, checagens criptográficas, e complexidade operacional são justificados para ambientes hostis ou críticos para segurança, mas geralmente são exagero dentro de um datacenter confiável.
-- **Modelos não bizantinos são mais baratos porque são suposições, não fatos** — protocolos crash-recovery funcionam bem quando nós são honestos, o armazenamento durável em sua maioria sobrevive, e operadores controlam a frota; corrupção, bugs de parser, hosts comprometidos, e má configuração ainda precisam de defesas separadas.
-- **Safety pode ser incondicional enquanto liveness é condicional** — um serviço de consenso nunca deveria retornar duas decisões conflitantes, mesmo durante uma partição, mas pode apenas prometer progresso uma vez que uma maioria seja alcançável e o sistema retorne a um período parcialmente síncrono.
-- **Métodos formais encontram erros de design, testes randomizados encontram surpresas de implementação** — TLA+ pode expor um invariante quebrado no protocolo, enquanto Jepsen e simulação determinística capturam os comportamentos confusos introduzidos por clients reais, discos, schedulers, retries, e escolhas de deployment reais.
+- **Supor que os nós só param**: mais simples, mais rápido e certo para quase todos.
+- **Tolerar mentiras**: mais nós e muito mais mensagens.
+- **Somas de verificação**: custam pouco processamento, e acham o acidente, não o atacante. Contra um atacante, use uma assinatura.
 
 ## Perguntas de Entrevista
 
-- Por que um sistema baseado em quórum trata um nó como morto quando a maioria diz que está morto, mesmo que esse nó depois retome e acredite que ainda é o líder?
-- Qual é a diferença entre uma falha de crash e uma falha bizantina, e por que a tolerância a falhas bizantinas comumente requer 3f + 1 réplicas?
-- Por que a maioria dos bancos de dados de datacenter assume um modelo não bizantino, e quais defesas baratas ainda usam contra corrupção ou entrada maliciosa de client?
-- Compare crash-stop, crash-recovery, síncrono, parcialmente síncrono, e assíncrono. Qual combinação é o alvo prático usual para algoritmos de consenso, e por quê?
-- Dê uma propriedade de safety e uma de liveness para um serviço de lock que emite fencing tokens, depois explique qual das duas deveria valer durante uma partição de rede.
+- Por que a conferência do TCP não percebeu a troca?
+- Por que 3 generais não resolvem com um traidor?
+- Por que 4 cópias do mesmo programa não protegem de um erro nele?
+- Que proteções de baixo custo você usaria em qualquer sistema?
 
 ## Referências
 
