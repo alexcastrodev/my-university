@@ -288,7 +288,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Query MongoDB with find — projections, $ conditionals, $in/$or/$not, and the type-specific traps around null, arrays, and embedded documents — then drive the resulting cursor with limit, skip, and sort without falling into large-skip pagination.",
+    "summary": "Filters in MongoDB: lists, null, pagination, and the login fooled with $ne.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -342,7 +342,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "An aggregation pipeline is a bash-style chain of stages over a stream of documents, and the skill is knowing which stages shrink the stream ($match, $group), which grow it ($unwind), and which merely reshape it ($project, $sort) — then ordering them so field-path expressions, accumulators, and a well-labeled $group _id produce the right number instead of a plausible one.",
+    "summary": "Group, add up and join collections in MongoDB, step by step, and what disappears without warning.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -2161,7 +2161,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "MongoDB swaps rows and tables for documents and dynamically-schemaed collections, using embedded documents and arrays where a relational model would JOIN, and a 12-byte ObjectId (4-byte timestamp, 5 random bytes, 3-byte counter) to mint unique _id values with no cross-server coordination.",
+    "summary": "Documents, collections and types in MongoDB, the errors it accepts in silence, and how to require a format.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -2225,7 +2225,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "MongoDB's write path is insertOne/insertMany, deleteOne/deleteMany/drop, and updateOne/updateMany/replaceOne — and the decisions that actually bite are replacement vs. $-operators, ordered vs. unordered batches, and whether upsert quietly turns a failed match into a brand-new document.",
+    "summary": "Insert, change and delete in MongoDB, and the three details that lose data.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -2284,7 +2284,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "MongoDB schema design starts from the queries rather than the entities, so the chapter's method is to establish constraints, access patterns, relation types, and cardinality first, then reach for a named pattern (Bucket, Subset, Outlier, Extended Reference) and settle the embed-or-reference question per field — with an honest closing section on the joins MongoDB was never designed to do.",
+    "summary": "What stays inside the document and what goes to another collection, with a simple rule and the most used patterns.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -2596,7 +2596,7 @@
         "feature": "algorithms-concepts"
       }
     ],
-    "summary": "Every MongoDB index is a real WiredTiger B-tree on disk — which is why a compound index serves any prefix of its keys and nothing else, why equality-sort-range key order swings the book's example query from 4,325 ms to 37 ms, and why every index you add is a tax on every write.",
+    "summary": "How to choose and verify an index in MongoDB, and why the order of the fields changes everything.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -2737,7 +2737,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Beyond the general-purpose B-tree: 2dsphere geospatial indexes for location queries, text indexes for basic keyword search (now explicitly superseded by MongoDB Search in production), TTL indexes for automatic expiry, capped collections for fixed-size insertion-ordered queues, and GridFS for files over the 16 MB document limit — each with its own sharp edges the book calls out and current docs sharpen further.",
+    "summary": "Indexes that delete by themselves, search on the map and search for words, and how each one fails in silence.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -2997,7 +2997,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Multi-document ACID transactions are MongoDB's escape hatch for the genuinely cross-document case, not the default consistency tool the book warns against reaching for: session-scoped, bounded by a 60-second default lifetime and a 5ms lock-wait timeout, driven through a core API you retry by hand or a callback API that retries TransientTransactionError and UnknownTransactionCommitResult for you.",
+    "summary": "Transactions in MongoDB: when you do not need them, how to use them, and the rule they do not protect.",
     "publishedAt": "2026-08-20",
     "references": [
       {
