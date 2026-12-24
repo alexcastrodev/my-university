@@ -1,229 +1,160 @@
 ---
-version: 1.0
-updatedAt: 2026-10-15
+version: 1.1
+updatedAt: 2026-12-24
 title: "Ciclo de Vida e Parâmetros de Componentes no Blazor"
-summary: Quais hooks de ciclo de vida rodam e em que ordem no prerender e no modo interativo, quando OnParametersSet dispara, EventCallback, StateHasChanged, valores em cascata e @key, medidos em um app rodando.
+summary: "Inverti uma lista, e a anotação escrita para a Ana ficou na linha da Carla. A vida de um componente Blazor, passo a passo, e os quatro erros que quase todo mundo comete nela."
 ---
 ## Objective
 
-Um componente Razor é uma classe C# com ciclo de vida: o framework cria a
-instância, entrega os parâmetros, renderiza e depois descarta. Os hooks desse
-ciclo são onde moram a maioria dos bugs de Blazor: dado carregado duas vezes,
-callback que muda o estado mas não a tela, `StateHasChanged` que lança exceção,
-lista cujos inputs mantêm o texto errado depois de uma ordenação. Este concept
-registra em log todos os hooks em um app real (SDK 10.0.100, Interactive Server,
-prerender ligado) e mostra o que roda, em que ordem, na instância do prerender e
-na interativa, além dos mecanismos de parâmetro que alimentam o ciclo:
-`[Parameter]`, `EventCallback`, valores em cascata e `@key`. Render modes e
-prerender estão em Blazor Render Modes and Hosting Models, e o roteamento em
-Blazor Routing, Layouts and Navigation.
+Uma lista de convidados tem um campo de anotação para cada um. Escrevi uma anotação para cada pessoa, e depois cliquei em "inverter a ordem":
+
+| | Linha da C | Linha da B | Linha da A |
+|---|---|---|---|
+| Sem `@key` | anotação da **A** | anotação da B | anotação da **C** |
+| Com `@key` | anotação da C | anotação da B | anotação da A |
+
+Nenhum erro apareceu. O Blazor usou as mesmas linhas de novo e trocou só os nomes, como quem troca as plaquinhas das mesas, mas deixa as gavetas onde estavam.
+
+Para evitar surpresas assim, você precisa saber quando um componente nasce, quando muda e quando morre.
 
 ## Use Cases
 
-- Carregar dados no hook certo, sem uma segunda consulta vinda do prerender e sem
-  um flash de conteúdo vazio.
-- Reagir a uma mudança de parâmetro (um id de rota, um filtro) recarregando, e
-  não recarregar quando um re-render do pai não tem relação com isso.
-- Ligar um filho ao pai com `EventCallback` para que a tela atualize.
-- Limpar assinaturas e timers quando o usuário sai da página.
+- Decidir onde pôr o código que carrega os dados.
+- Entender por que a tela não atualizou.
+- Corrigir uma lista que mistura os dados.
 
 ## Deep Dive
 
-### Os hooks, medidos
+Rodei tudo no .NET 10.0.16 e no 11.0.1, com um navegador de verdade, no modo `InteractiveServer`.
 
-Um componente filho sobrescreve todos os hooks e registra cada um, com o
-renderer (`RendererInfo.IsInteractive`) entre parênteses. O pai passa um
-`int Value`, uma `List<int>` e uma `string`. A primeira requisição, o prerender,
-registrou:
+### A vida de um componente
 
-```text
-SetParametersAsync start (prerender)
-OnInitialized
-OnInitializedAsync start / end
-OnParametersSet value=0
-OnParametersSetAsync
-ShouldRender
-SetParametersAsync end
-Dispose
-```
+| Momento | Método | Use para |
+|---|---|---|
+| Nasceu | `OnInitializedAsync` | carregar o que não depende de parâmetros |
+| Recebeu valores | `OnParametersSetAsync` | carregar o que depende deles |
+| Já está na tela | `OnAfterRenderAsync` | chamar JavaScript, iniciar um timer |
+| Foi embora | `Dispose` | parar timers, sair de eventos |
 
-`SetParametersAsync` envolve tudo: a implementação base atribui as propriedades
-`[Parameter]`, depois chama os hooks de inicialização (só na primeira vez) e
-`OnParametersSet{Async}` (toda vez). `OnAfterRender` não aparece, e a instância
-foi descartada logo após o render: um componente pré-renderizado é jogado fora
-quando a resposta termina, e o navegador depois cria uma instância nova. Na
-instância interativa a mesma sequência reaparece, agora com
-`OnAfterRender first=True`, e as mudanças de parâmetro seguintes registram só
-`SetParametersAsync`, `OnParametersSet{Async}`, `ShouldRender` e
-`OnAfterRender first=False`.
+Nos modos interativos, ele vive duas vezes: primeiro a "foto", e depois o vivo. Veja [os modos de renderização](blazor-render-modes-and-hosting-models). Na foto, o `OnAfterRender` não roda.
 
-O detalhe que surpreende está no meio do log interativo:
+E a tela aparece **antes** de os dados chegarem. O meu log mostrou: nasceu, desenhou a tela, e só 300 ms depois os dados. Então trate sempre o "ainda carregando".
 
-```text
-OnInitializedAsync start
-OnAfterRender first=True          <- o primeiro render aconteceu aqui
-OnInitializedAsync end            (depois de 300 ms de delay)
-OnParametersSet value=0
-```
+### Erro 1: uma lista sem chave
 
-Quando `OnInitializedAsync` realmente espera algo, o framework renderiza o
-componente no primeiro `await` e renderiza de novo quando a task termina. O
-componente precisa então tratar o estado "ainda não carregou" (`items is null`),
-e `OnAfterRender(firstRender: true)` pode rodar antes de o dado chegar. Se o
-método termina de forma síncrona, há um único render.
-
-### Para que serve o `OnAfterRender`
-
-`OnAfterRender{Async}` roda quando o DOM existe, então é o lugar do JavaScript
-interop. No prerender não há navegador para chamar. Chamar `IJSRuntime` em
-`OnInitializedAsync` registrou:
-
-```text
-InvalidOperationException: JavaScript interop calls cannot be issued at this time.
-This is because the component is being statically rendered. When prerendering
-is enabled, JavaScript interop calls can only be performed during the
-OnAfterRenderAsync lifecycle method.
-```
-
-A mesma chamada dentro de `if (firstRender)` em `OnAfterRenderAsync` funcionou.
-Não chame `StateHasChanged` incondicionalmente em `OnAfterRender`: ele agenda
-outro render, que roda `OnAfterRender` de novo, um loop infinito. Proteja com
-`firstRender` ou com uma checagem de estado.
-
-### Quando os parâmetros são atribuídos de novo
-
-Clicar em um botão do pai que só muda um contador `other` sem relação fez o filho
-com `List<int>` rodar `SetParametersAsync` e `OnParametersSet` outra vez, com os
-mesmos valores. Um segundo filho só com `int` e `string` não rodou:
-
-```text
-[prim] OnParametersSet value=0   (inicial)
-(clique em "other": nada registrado)
-[prim] OnParametersSet value=1   (clique em "v": um parâmetro mudou)
-```
-
-A documentação explica: os hooks rodam quando o pai re-renderiza e fornece tipos
-primitivos ou imutáveis conhecidos com pelo menos uma mudança, ou quando existe
-qualquer parâmetro de tipo complexo, porque o framework não tem como saber se um
-objeto mutável mudou por dentro. Então `OnParametersSetAsync` não significa "o
-parâmetro mudou". Compare com o valor anterior você mesmo antes de recarregar:
-
-```csharp
-[Parameter] public int ProductId { get; set; }
-private int loadedId;
-
-protected override async Task OnParametersSetAsync()
+```razor
+@foreach (var guest in guests)
 {
-    if (ProductId == loadedId) return;   // re-render do pai com o mesmo id: ignora
-    loadedId = ProductId;
-    product = await Service.GetAsync(ProductId);
+    <li @key="guest.Id">@guest.Name <input placeholder="notes" /></li>
 }
 ```
 
-Sobrescrever `ShouldRender` para devolver `false` pula o render, mas não pula os
-hooks de parâmetro. `OnInitializedAsync` é o lugar errado para carregar por
-parâmetro, porque roda uma vez por instância e uma navegação para o mesmo
-componente com outro id reaproveita a instância.
+O `@key` diz quem é quem. Use o identificador do item, e nunca a posição. Ele é necessário quando as linhas guardam algo: um campo, uma marcação, uma animação.
 
-### `EventCallback` versus um delegate
-
-Um filho que avisa o pai recebe um `EventCallback` ou `EventCallback<T>`. O mesmo
-filho tinha dois botões, um chamando `EventCallback<int>` e outro `Action<int>`,
-ambos ligados a um método do pai que fazia `picked += n`:
-
-```text
-clique callback -> tela: picked=1
-clique action   -> tela: picked=1   (o campo valia 2, a UI não foi re-renderizada)
-clique "other"  -> tela: picked=2   (qualquer render posterior mostra)
-```
-
-`EventCallback.InvokeAsync` chama o handler e depois re-renderiza o componente
-dono dele, que é o que a documentação quer dizer com `StateHasChanged` chamado
-automaticamente. Um `Action` ou `Func<Task>` puro executa o código e nada mais. O
-`EventCallback` também tolera parâmetro não informado (chamar não faz nada), e o
-`EventCallback<T>` entra no `@bind` pela convenção `ValueChanged`.
-
-### `StateHasChanged` e o dispatcher
-
-Um componente atualiza a tela enfileirando um render. Handlers que o próprio
-framework invoca (eventos, `EventCallback`, hooks de ciclo de vida) já rodam no
-contexto de sincronização do renderer. Código que acorda em outro lugar (um
-`Task.Run`, um timer, um evento de um service) não. Chamar `StateHasChanged` ali
-lançou:
-
-```text
-InvalidOperationException: The current thread is not associated with the
-Dispatcher. Use InvokeAsync() to switch execution to the Dispatcher when
-triggering rendering or component state.
-```
-
-A correção é `await InvokeAsync(StateHasChanged);`, e a mudança de estado feita
-por esse código externo também deve ficar dentro do `InvokeAsync`. No teste, o
-campo já tinha sido alterado pela thread errada antes da exceção, uma data race
-que a exceção só denuncia pela metade.
-
-### Valores em cascata
-
-`<CascadingValue Value="theme">` disponibiliza um valor para todo descendente com
-um `[CascadingParameter]` do tipo correspondente (ou do `Name`). Quando o valor
-do pai muda, os descendentes assinantes rodam `OnParametersSet` de novo:
+### Erro 2: carregar no lugar errado
 
 ```razor
-<CascadingValue Value="theme"><Themed /></CascadingValue>
-<CascadingValue Value="theme" IsFixed="true"><Themed /></CascadingValue>
+@inject ProductService Products
+
+<p>@(product ?? "Loading...")</p>
+
+@code {
+    [Parameter] public int Id { get; set; }
+    private int loadedId;
+    private string? product;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Id == loadedId) return;
+        loadedId = Id;
+        product = await Products.FindAsync(Id);
+    }
+}
 ```
 
-Depois de trocar `theme` de `dark` para `light`, só o primeiro `Themed` registrou
-`OnParametersSet theme=light`. `IsFixed` dispensa a assinatura, o que a
-documentação apresenta como a opção mais barata quando o valor nunca muda. Dois
-limites da mesma página: parâmetros em cascata não atravessam a fronteira de
-render mode (uma página estática não consegue cascatear um valor para um
-componente interativo), e para estado do app inteiro o caminho suportado é
-`AddCascadingValue` como service de nível raiz, porque ele fica disponível para
-componentes interativos.
+Quando o `Id` muda de 1 para 2, o componente **não** nasce de novo. Só o `OnParametersSet` roda. Se a busca está no `OnInitialized`, a tela fica com o produto 1.
 
-### `@key` e descarte
+E por que o `if`? Porque `OnParametersSet` não quer dizer "mudou". O meu componente com uma lista como parâmetro recebeu essa chamada a cada clique em **outro** botão da página. Sem o `if`, seria uma consulta ao banco a cada clique.
 
-O Blazor compara uma lista por posição. Duas listas de três componentes `Row`,
-cada um com um `<input>` preenchido com `typed-0`, `typed-1`, `typed-2`, e depois
-invertidas:
+### Erro 3: avisar o pai com uma `Action`
+
+O filho precisa contar ao pai que alguém clicou. Use o `EventCallback`:
+
+```razor
+<button @onclick="() => OnBuy.InvokeAsync(Id)">Buy</button>
+
+@code {
+    [Parameter] public int Id { get; set; }
+    [Parameter] public EventCallback<int> OnBuy { get; set; }
+}
+```
+
+```razor
+<BuyButton Id="42" OnBuy="id => cart.Add(id)" />
+<p>In the cart: @cart.Count</p>
+
+@code {
+    private readonly List<int> cart = [];
+}
+```
+
+Comparei os dois jeitos, com o pai contando os cliques:
+
+| Clique por | Valor na tela do pai |
+|---|---|
+| `EventCallback` | 1 |
+| `Action` | ainda 1 |
+| `Action` | ainda 1 |
+| `EventCallback` | **4** |
+
+Com a `Action`, o número mudou na memória, mas ninguém avisou a tela do pai.
+
+### Erro 4: atualizar de fora
+
+Um timer roda em outra thread. Ao chamar o `StateHasChanged` dali, recebi:
 
 ```text
-sem @key: c (instance 13)|typed-0   b (instance 14)|typed-1   a (instance 15)|typed-2
-com @key: c (instance 18)|typed-2   b (instance 17)|typed-1   a (instance 16)|typed-0
+The current thread is not associated with the Dispatcher. Use InvokeAsync()...
 ```
 
-Sem `@key` as instâncias ficaram no lugar e só o parâmetro `Label` mudou, então o
-texto no input do DOM deixou de corresponder ao item. Com `@key="n"` as
-instâncias acompanharam seus itens, e o texto digitado também. Use uma identidade
-estável (um id, não o índice do loop) onde as linhas guardam estado.
+O `InvokeAsync` põe o trabalho na fila certa:
 
-`IDisposable` (ou `IAsyncDisposable`) é o hook para cancelar assinaturas. Além da
-instância do prerender, o `Dispose` rodou também para a instância interativa
-depois que a aba navegou para outra página, alguns segundos depois, quando o
-circuito foi encerrado. Um timer ou assinatura de evento criado em
-`OnInitialized` e nunca liberado mantém o componente vivo no servidor.
+```razor
+@implements IDisposable
+
+<p>@now.ToString("HH:mm:ss")</p>
+
+@code {
+    private DateTime now = DateTime.Now;
+    private Timer? timer;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+            timer = new Timer(_ => InvokeAsync(Tick), null, 0, 1000);
+    }
+
+    private void Tick()
+    {
+        now = DateTime.Now;
+        StateHasChanged();
+    }
+
+    public void Dispose() => timer?.Dispose();
+}
+```
+
+E o `Dispose` para o timer. Sem ele, o timer continua rodando no servidor depois que a pessoa fechou a página.
+
+### Preciso do `StateHasChanged`?
+
+Quase nunca. Depois de um clique, o Blazor já atualiza a tela sozinho. Você só precisa dele quando a mudança vem **de fora**: um timer, ou uma mensagem de outro serviço.
 
 ## Trade-offs
 
-- **Carregar em `OnInitializedAsync` roda duas vezes com prerender.** O prerender
-  e a instância interativa executam o método, então a consulta acontece duas
-  vezes, a menos que o estado seja persistido entre as duas.
-  ```csharp
-  [PersistentState] public List<Product>? Products { get; set; }
-  protected override async Task OnInitializedAsync() => Products ??= await Service.ListAsync();
-  ```
-- **`OnParametersSet` é um sinal de "o pai renderizou", não de mudança.** Um
-  parâmetro mutável o faz disparar em todo render do pai, então recarregue só
-  quando houver mudança real.
-- **`EventCallback` é o padrão seguro de filho para pai.** Um delegate puro serve
-  para um helper que não mexe em estado, mas não atualiza o pai.
-- **`@key` custa memória e trabalho de diff.** Vale para linhas com estado ou
-  animação, e é ruído em uma lista estática.
-- **Valor em cascata fixo é rápido e congelado.** Um valor que será trocado
-  depois precisa de um `CascadingValue` não fixo, e todo assinante paga por isso.
-- **`StateHasChanged` em handler é um cheiro.** Eventos já re-renderizam; chamar
-  na mão geralmente indica código fora do dispatcher que precisa de `InvokeAsync`.
+- **`@key` em tudo não é necessário.** Para uma lista que só mostra textos, não faz diferença.
+- **Muitos componentes pequenos se avisam muito.** Se um valor precisa descer cinco níveis, use um `CascadingValue`, ou um serviço.
+- **O `OnAfterRender` roda depois de cada desenho.** Se ele muda algo e chama o `StateHasChanged` sem olhar o `firstRender`, nunca para.
 
 ## Lab
 

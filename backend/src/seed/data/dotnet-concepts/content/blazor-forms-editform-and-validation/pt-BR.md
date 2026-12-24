@@ -1,194 +1,135 @@
 ---
-version: 1.0
-updatedAt: 2026-10-15
+version: 1.1
+updatedAt: 2026-12-24
 title: "Formulários no Blazor: EditForm e Validação"
-summary: Model, EditContext e validator em um formulário Blazor, quando cada regra dispara, a validação de objetos aninhados e coleções do .NET 10, erros vindos do servidor, InputBase<T> e a relação com a validação de minimal APIs.
+summary: "O formulário disse que estava tudo válido, e salvou um pedido sem cidade. A regra existia, mas ninguém a leu. Como fazer formulários no Blazor, e a linha que faltava."
 ---
 ## Objective
 
-Um formulário Blazor são três objetos que costumam ser vistos como um só: o
-model (sua classe), o `EditContext` (a contabilidade: quais campos mudaram, quais
-mensagens existem) e os componentes que leem os dois (`InputText`,
-`ValidationMessage`, `DataAnnotationsValidator`). Quando essa separação fica
-clara, regras customizadas, erros do servidor e inputs customizados deixam de ser
-truques. Este concept roda um formulário em Interactive Server no SDK 10.0.100 e
-registra os eventos do `EditContext` para mostrar o que valida quando, depois
-acrescenta os três pontos de extensão (`IValidatableObject` e atributos
-customizados, um `ValidationMessageStore`, uma subclasse de `InputBase<T>`) e a
-mudança do .NET 10 que permite que data annotations validem objetos aninhados e
-itens de coleção. Formulários enviados de páginas de static SSR estão em Blazor
-Static SSR and Enhanced Navigation, e as mesmas annotations do lado da API estão
-em Input Validation in Minimal APIs.
+O meu pedido tem um nome e um endereço. O endereço tem a regra "a cidade é obrigatória". Enviei o formulário com a cidade vazia:
+
+| No `Program.cs` | Resultado |
+|---|---|
+| Nada | **Salvou** |
+| `builder.Services.AddValidation();` | `Type the city.` |
+
+O Blazor confere os campos do objeto principal. Mas o endereço é **outro objeto dentro dele**, e sem essa linha ninguém abre essa caixa para olhar.
 
 ## Use Cases
 
-- Montar um formulário de criação ou edição com mensagens por campo e um resumo.
-- Rejeitar um submit por um motivo que só o servidor conhece (um nome de usuário
-  já usado).
-- Validar um pedido com cliente e lista de itens a partir de um único `EditForm`.
-- Escrever um input que interpreta um formato próprio, como `25%`.
+- Fazer um formulário de cadastro ou de pedido.
+- Mostrar um erro que só o banco conhece, como "este nome já está em uso".
+- Validar uma lista de itens dentro de um pedido.
 
 ## Deep Dive
 
-### Model, `EditContext` e o validator
+Rodei tudo no .NET 10.0.16 e no 11.0.1, com um navegador de verdade.
 
-O `EditForm` precisa de `Model` ou de `EditContext`. Com `Model` ele cria o
-contexto para você; com `EditContext` você é o dono e pode assinar seus eventos.
-O componente `DataAnnotationsValidator` é o que liga os dois: ele escuta o
-contexto e roda os atributos do model. Sem ele, o `EditForm` só rastreia
-mudanças e nada valida. Um formulário sobre um model `Signup` (`[Required]`,
-`[StringLength(10, MinimumLength = 3)]`, `[Range(18, 120)]` em um `int`,
-`[EmailAddress]` e `IValidatableObject`), com log nos eventos do contexto,
-produziu isto quando um campo foi editado e depois o formulário foi enviado:
+### As regras
 
-```text
-OnFieldChanged Name modified=True
-OnValidationStateChanged messages=1      <- os atributos do campo rodaram
-...
-OnValidationRequested                    <- submit: o model inteiro é validado
-OnValidationStateChanged messages=2
-invalid submit                           <- OnInvalidSubmit
-```
-
-As regras por trás dessa saída, todas vistas na execução:
-
-- Editar um campo valida **só os atributos da propriedade desse campo**. A regra
-  de `IValidatableObject.Validate` `admin is reserved.` não apareceu quando `Name`
-  virou `admin`. Ela apareceu no submit e em `ctx.Validate()`.
-- Um submit dispara `OnValidationRequested`, depois `OnValidSubmit` ou
-  `OnInvalidSubmit`. Use `OnSubmit` se quiser chamar `Validate()` você mesmo.
-- As classes CSS `modified invalid` e `modified valid` são adicionadas aos
-  inputs, então estilizar não exige código.
-- Digitar `abc` em um `InputNumber<int>` gerou `The Age field must be a number.`
-  do próprio componente de input, não de um atributo, e o model manteve o valor
-  antigo. Uma falha de binding também é uma mensagem de validação.
-
-O Blazor confirma o valor no evento `change` (quando o input perde o foco), não a
-cada tecla, a menos que você use `@bind-Value:event="oninput"`.
-
-### Objetos aninhados e coleções no .NET 10
-
-Antes do .NET 10, o `DataAnnotationsValidator` validava as propriedades do objeto
-do model e parava ali: um `Customer` ou uma `List<OrderItem>` dentro dele não era
-visitado. As release notes do ASP.NET Core 10 descrevem o novo comportamento e
-três passos para ativá-lo: chamar `AddValidation()` no `Program.cs`, declarar os
-tipos do model em um arquivo `.cs` (não em um `.razor`, porque a saída de um
-source generator não pode alimentar outro) e colocar `[ValidatableType]` no tipo
-raiz. Os outros tipos são descobertos a partir dele.
+Ficam na classe, em um arquivo `.cs` (se você a puser dentro do `.razor`, a validação do que está dentro não funciona):
 
 ```csharp
+using System.ComponentModel.DataAnnotations;
+using Microsoft.Extensions.Validation;   // only on .NET 11
+
 [ValidatableType]
-public class Order
+public class OrderForm
 {
-    public Customer Customer { get; set; } = new();
-    public List<OrderItem> Items { get; set; } = [new(), new()];
+    [Required, MinLength(3)] public string? Name { get; set; }
+    public Address Address { get; set; } = new();
 }
-public class Customer { [Required(ErrorMessage = "Email is required.")] public string? Email { get; set; } }
-public class OrderItem { [Range(1, 10, ErrorMessage = "Quantity must be 1 to 10.")] public int Quantity { get; set; } }
+
+public class Address
+{
+    [Required(ErrorMessage = "Type the city.")] public string? City { get; set; }
+}
 ```
 
-O mesmo formulário, executado duas vezes. Enviando um pedido sem email e com duas
-quantidades `0`:
+O `[ValidatableType]` vai na classe principal, e o .NET acha as outras. No .NET 10, tire o `using` marcado: com ele, o meu projeto não compilou.
 
-```text
-sem AddValidation : result = valid, nenhuma mensagem
-com AddValidation : result = invalid
-                    Email is required.
-                    Quantity must be 1 to 10.
-                    Quantity must be 1 to 10.
+### A tela
+
+```razor
+@page "/order"
+@rendermode InteractiveServer
+
+<EditForm EditContext="context" OnValidSubmit="SaveAsync">
+    <DataAnnotationsValidator />
+
+    <InputText @bind-Value="form.Name" />
+    <ValidationMessage For="() => form.Name" />
+
+    <InputText @bind-Value="form.Address.City" />
+    <ValidationMessage For="() => form.Address.City" />
+
+    <button type="submit">Save</button>
+</EditForm>
+<p>@result</p>
+
+@code {
+    private readonly OrderForm form = new();
+    private EditContext context = null!;
+    private ValidationMessageStore serverErrors = null!;
+    private string? result;
+
+    protected override void OnInitialized()
+    {
+        context = new EditContext(form);
+        serverErrors = new ValidationMessageStore(context);
+        context.OnFieldChanged += (_, e) => serverErrors.Clear(e.FieldIdentifier);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (await IsTakenAsync(form.Name!))
+        {
+            serverErrors.Add(context.Field(nameof(form.Name)), "This name is taken.");
+            context.NotifyValidationStateChanged();
+            return;
+        }
+        result = "Saved!";
+    }
+
+    private static Task<bool> IsTakenAsync(string name) => Task.FromResult(name == "ana");
+}
 ```
 
-Depois da mudança, corrigir o email do cliente no campo removeu a mensagem dele
-na hora e deixou as duas mensagens de quantidade, então os campos aninhados
-também validam campo a campo. Adicionar `using Microsoft.Extensions.Validation;`
-ao arquivo do model tornou `[ValidatableType]` ambíguo (`CS0104`) no meu projeto,
-então deixe esse `using` de fora. As release notes também listam
-`[SkipValidation]` para excluir uma propriedade ou tipo, uma implementação gerada
-por source generator (mais amigável a trimming e AOT que a reflexão) e a mesma
-ordem do `Validator`: primeiro as propriedades (descendo nos objetos aninhados),
-depois os atributos de nível de tipo, depois `IValidatableObject`, e os passos
-seguintes são pulados se um anterior reportar erro. Para um model em uma
-biblioteca ou no projeto `.Client`, as notes dizem para expor um método que chama
-`AddValidation` em um `IServiceCollection` e chamá-lo também no app.
+- `EditForm` é o formulário. O `OnValidSubmit` só roda se está tudo certo;
+- `DataAnnotationsValidator` é quem lê as regras. Sem ele, nada é conferido;
+- `@bind-Value` liga o campo à propriedade;
+- `ValidationMessage` mostra o erro daquele campo.
 
-### O mesmo motor das minimal APIs
+Há campos prontos para cada tipo: `InputNumber`, `InputDate`, `InputSelect`, `InputCheckbox`.
 
-`AddValidation` é o registro usado nas minimal APIs
-(`Microsoft.Extensions.Validation`). No mesmo app, uma minimal API que recebia o
-mesmo `Order` devolveu isto com `AddValidation` ligado, e `200` com o corpo
-inválido quando estava desligado:
+### O erro que só o servidor conhece
 
-```text
-HTTP 400  {"errors":{"Customer.Email":["Email is required."],
-                     "Items[0].Quantity":["Quantity must be 1 to 10."]}}
-```
+"Este nome já está em uso" não cabe em um atributo: você precisa perguntar ao banco. Para isso existe o `ValidationMessageStore`. É um caderno de erros que é seu.
 
-Então um único conjunto de annotations serve ao formulário e ao endpoint, e as
-chaves (`Customer.Email`, `Items[0].Quantity`) são os caminhos que os dois lados
-usam para as mensagens. A diferença que vale lembrar: um formulário Blazor
-validava as propriedades de nível superior sem `AddValidation`, enquanto uma
-minimal API não validava nada sem ele.
+Enviei `ana`, e o erro apareceu ao lado do campo. Quando mudei o nome, ele sumiu, e consegui salvar. A linha do `OnFieldChanged` é o que o apaga. Sem ela, o erro ficaria ali, e o formulário nunca mais seria válido.
 
-### Regras customizadas, erros do servidor e inputs
+Mas duas pessoas podem enviar o mesmo nome no mesmo instante. A garantia final é um **índice único** no banco.
 
-Três pontos de extensão, todos rodando em uma página `/custom`:
+### Quando cada regra roda?
 
-- **Um atributo customizado** derivado de `ValidationAttribute` que devolve um
-  `ValidationResult` com `c.MemberName`; `root is banned.` apareceu na mudança do
-  campo como qualquer regra nativa.
-- **Um `ValidationMessageStore`** para erros que os atributos não têm como saber.
-  Depois que o `Save` achou o nome `ana` já usado, o formulário adicionou uma
-  mensagem a esse campo e chamou `NotifyValidationStateChanged`:
+- Ao **sair do campo**, rodam as regras daquele campo.
+- Ao **enviar**, rodam todas.
 
-  ```csharp
-  store = new ValidationMessageStore(ctx);
-  ctx.OnFieldChanged += (_, e) => { store.Clear(e.FieldIdentifier); ctx.NotifyValidationStateChanged(); };
-  // no Save: store.Add(ctx.Field(nameof(Form.UserName)), "ana is already taken.");
-  //          ctx.NotifyValidationStateChanged();
-  ```
+Uma regra que compara dois campos (a data final depois da inicial) vai em `IValidatableObject`, e só aparece ao enviar.
 
-  A mensagem apareceu após o submit e sumiu quando o usuário editou o campo,
-  porque o handler limpa as mensagens daquele campo; um store mantém suas
-  mensagens até você limpá-las. Enviar `bob` em seguida salvou.
-- **Uma subclasse de `InputBase<T>`** para um valor que não é texto simples.
-  Sobrescrever `TryParseValueFromString` e `FormatValueAsString` deu um input que
-  mostrava `10%` para o inteiro `10`, aceitava `25%` e, para `abc`, reportava
-  `The Discount field must look like 50%.`, marcava o input como
-  `modified invalid` e deixava o texto digitado na caixa:
+### A tela não é uma fechadura
 
-  ```csharp
-  protected override string? FormatValueAsString(int v) => v + "%";
-  protected override bool TryParseValueFromString(string? s, out int result, [NotNullWhen(false)] out string? error)
-  {
-      if (s is not null && s.EndsWith('%') && int.TryParse(s.AsSpan(0, s.Length - 1), out result)) { error = null; return true; }
-      result = default; error = $"The {DisplayName ?? FieldIdentifier.FieldName} field must look like 50%."; return false;
-  }
-  ```
+Se uma API também recebe esse pedido, ela precisa conferir de novo. Qualquer um pode chamar a API sem passar pelo formulário. A boa notícia: com o `AddValidation`, a mesma classe e as mesmas regras funcionam nos dois. Veja [validação em APIs](input-validation-in-minimal-apis).
+
+### Cliques duplos
+
+Enquanto salva, desabilite o botão. Senão, dois cliques rápidos criam dois pedidos.
 
 ## Trade-offs
 
-- **`DataAnnotationsValidator` é simples e declarativo, com expressividade
-  limitada.** Regras que precisam de I/O (unicidade) ou de vários campos juntos
-  pertencem a `IValidatableObject` ou a um message store, não a atributos.
-- **Validação aninhada é opt-in com três condições.** Esqueça o
-  `[ValidatableType]` ou ponha o model em um `.razor` e nada aninhado é validado,
-  sem erro que avise.
-  ```csharp
-  [ValidatableType]            // só no model raiz do formulário
-  public class Order { ... }
-  ```
-- **Regras de campo e de model disparam em momentos diferentes.** Uma regra que só
-  aparece no submit surpreende quem observa a página enquanto digita; mantenha
-  poucas regras entre campos.
-- **No Interactive Server toda checagem roda no servidor.** Cada mudança de campo
-  é uma mensagem pelo circuito, então nenhum erro aparece antes da ida e volta, e
-  as regras do formulário não substituem a validação de uma API por trás.
-- **Um `InputBase<T>` customizado assume o parsing e a formatação.** É o lugar
-  certo para um formato, e a mensagem de erro que você escreve é sua para
-  localizar.
-- **Um modelo de annotations compartilhado é um acoplamento.** A mesma classe
-  validando o formulário e o endpoint evita duplicação, e também faz com que uma
-  mudança em um seja mudança no outro.
+- **Para regras complicadas**, os atributos confundem. Ponha-as em um método, ou use uma biblioteca como a FluentValidation.
+- **No `InteractiveServer`, cada conferência vai ao servidor.** Em uma rede lenta, o erro demora um pouco para aparecer.
+- **Uma página estática também tem formulários**, com algumas diferenças: veja [páginas estáticas](blazor-static-ssr-and-enhanced-navigation).
 
 ## Lab
 
