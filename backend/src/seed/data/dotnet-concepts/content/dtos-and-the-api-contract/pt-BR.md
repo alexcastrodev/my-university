@@ -1,163 +1,112 @@
 ---
-version: 1.0
-updatedAt: 2026-10-05
+version: 1.1
+updatedAt: 2026-12-24
 title: "DTOs e o Contrato da API"
-summary: Por que uma API REST não deve serializar entidades, um DTO por caso de uso com records C#, onde mora o mapeamento e a projeção direto na query.
+summary: "Um cliente mandou um campo a mais no JSON, e aprovou o próprio jogo. Por que uma API não deve receber nem devolver as classes do banco, e o que usar no lugar delas."
 ---
 ## Objective
 
-Um DTO (data transfer object) é um tipo que existe só para descrever o que
-cruza a fronteira HTTP. Ele é o contrato entre a API e seus clientes: o front
-end é escrito contra esses formatos, então eles precisam ficar estáveis enquanto
-o modelo do banco muda livremente por baixo. O objetivo é saber por que uma API
-REST nunca deve serializar suas entidades diretamente, como modelar um DTO por
-caso de uso com records C# e onde o mapeamento entre entidade e DTO deve morar.
+Uma loja deixa qualquer pessoa enviar um jogo, e alguém da equipe aprova. Fiz a rota do jeito mais curto, recebendo a classe do banco:
+
+```csharp
+app.MapPost("/games", async (Game game, StoreDb db) =>
+{
+    db.Games.Add(game);
+    await db.SaveChangesAsync();
+    return game;
+});
+```
+
+Depois mandei dois campos que o formulário não tem:
+
+```text
+POST  {"name":"Hack","genreId":1,"approved":true,"id":777}
+200   {"id":777,"name":"Hack","approved":true}
+```
+
+Aprovei o meu próprio jogo, e escolhi o `id`. A classe do banco aceita tudo o que ela tem.
+
+A solução é um **DTO**: uma classe pequena que tem só o que entra ou sai pela API.
 
 ## Use Cases
 
-- Devolver um jogo a um front end React com o gênero como texto numa lista, mas
-  como id num formulário de edição, a partir da mesma entidade.
-- Aceitar uma requisição de criação que não pode conter `Id`, porque o banco o
-  gera.
-- Renomear uma coluna ou dividir uma tabela sem nenhuma mudança no cliente.
-- Manter campos sensíveis ou internos (um hash de senha, uma flag de soft
-  delete, uma coleção de navegação) fora de toda resposta por construção.
+- Impedir que o cliente mude campos que não são dele.
+- Mudar o banco sem quebrar quem usa a API.
+- Não vazar dados internos, como o hash de uma senha.
 
 ## Deep Dive
 
-### Por que não devolver a entidade
+Rodei tudo no .NET 10.0.16 e no 11.0.1, com EF Core e SQLite.
 
-Com o EF Core, a entidade é o modelo de persistência: tem propriedades de
-navegação, um estado de change tracking e colunas que o cliente não deveria
-conhecer. Devolvê-la diretamente causa três problemas ao mesmo tempo:
+### Uma classe para cada uso
 
-- **O cliente fica acoplado à tabela.** Adicionar uma coluna adiciona uma
-  propriedade JSON; renomear uma quebra o front end.
-- **Ciclos e over-fetching.** `Game.Genre.Games.Genre...` serializa para sempre
-  ou carrega muito mais do que a tela precisa.
-- **Mass assignment.** Se o mesmo tipo é aceito no `POST`, um cliente pode
-  definir `Id` ou qualquer outra propriedade que você não pretendia expor.
-
-### Records servem bem
-
-Um DTO é dado sem comportamento e sem identidade, que é exatamente o que um
-`record` é. Um record posicional cabe em uma linha e é imutável:
+Um `record` é ideal, porque é uma linha:
 
 ```csharp
-public record GameSummaryDto(
-    int Id, string Name, string Genre, decimal Price, DateOnly ReleaseDate);
+public record CreateGame(string Name, int GenreId, decimal Price);          // o que entra
+public record GameDetails(int Id, string Name, int GenreId, decimal Price); // um jogo
+public record GameSummary(int Id, string Name, string Genre);               // cada linha da lista
 ```
 
-O compilador gera o construtor, as propriedades, a igualdade por valor e o
-`ToString`. O `System.Text.Json` serializa records posicionais e consegue
-desserializá-los pelo construtor primário, então o mesmo tipo serve para
-requisições e respostas.
+O `CreateGame` não tem `Approved` nem `Id`. Se alguém mandar, eles são ignorados.
 
-### Um DTO por caso de uso
+E repare no gênero: na lista ele é um texto, para mostrar na tela. Nos detalhes é um número, para preencher o formulário. São necessidades diferentes, então são classes diferentes.
 
-A mesma entidade costuma precisar de vários formatos. Numa loja de jogos, estes
-três são diferentes de propósito:
+### Devolver a classe do banco também falha
 
 ```csharp
-// Tela de lista: gênero como texto, o suficiente para renderizar uma linha
-public record GameSummaryDto(int Id, string Name, string Genre, decimal Price, DateOnly ReleaseDate);
-
-// Detalhe e formulário de edição: gênero como o id que o formulário devolve
-public record GameDetailsDto(int Id, string Name, int GenreId, decimal Price, DateOnly ReleaseDate);
-
-// Criação: sem Id, o banco é o dono dele
-public record CreateGameDto(
-    [Required][StringLength(50)] string Name,
-    [Range(1, 50)] int GenreId,
-    [Range(1, 100)] decimal Price,
-    DateOnly ReleaseDate);
+app.MapGet("/games", async (StoreDb db) => await db.Games.Include(g => g.Genre).ToListAsync());
 ```
 
-Não os junte para digitar menos. `GameSummaryDto.Genre` é `string` e
-`GameDetailsDto.GenreId` é `int` porque as telas precisam de coisas diferentes.
-Um DTO "universal" acaba com propriedades anuláveis cujo significado depende de
-qual endpoint o devolveu. `UpdateGameDto` é um quarto tipo que muitas vezes
-parece idêntico ao `CreateGameDto`; mantenha-o separado mesmo assim, porque os
-dois divergem no dia em que uma atualização não puder alterar um dos campos.
+Respondeu **500**. O jogo tem um gênero, que tem uma lista de jogos, que têm um gênero... O JSON nunca acabaria.
 
-### Onde mora o mapeamento
-
-O mapeamento é repetitivo, então merece uma casa. A opção menor é um conjunto
-de métodos de extensão ao lado dos DTOs:
+### Em uma lista, deixe o banco escolher as colunas
 
 ```csharp
-public static class GameMappingExtensions
+app.MapGet("/games", async (StoreDb db) =>
+    await db.Games
+        .Select(g => new GameSummary(g.Id, g.Name, g.Genre!.Name))
+        .ToListAsync());
+```
+
+```sql
+SELECT "g"."Id", "g"."Name", "g0"."Name"
+FROM "Games" AS "g"
+INNER JOIN "Genres" AS "g0" ON "g"."GenreId" = "g0"."Id"
+```
+
+Trouxe só as três colunas, e você não precisa do `Include`.
+
+### Onde converter?
+
+Em métodos ao lado dos DTOs, para não repetir em cada rota:
+
+```csharp
+public static class GameMapping
 {
-    public static Game ToEntity(this CreateGameDto dto) => new()
-    {
-        Name = dto.Name,
-        GenreId = dto.GenreId,
-        Price = dto.Price,
-        ReleaseDate = dto.ReleaseDate,
-    };
+    public static Game ToEntity(this CreateGame d) =>
+        new() { Name = d.Name, GenreId = d.GenreId, Price = d.Price };
 
-    public static GameDetailsDto ToDetailsDto(this Game game) =>
-        new(game.Id, game.Name, game.GenreId, game.Price, game.ReleaseDate);
-
-    public static GameSummaryDto ToSummaryDto(this Game game) =>
-        new(game.Id, game.Name, game.Genre!.Name, game.Price, game.ReleaseDate);
+    public static GameDetails ToDetails(this Game g) =>
+        new(g.Id, g.Name, g.GenreId, g.Price);
 }
 ```
 
-Os handlers passam a ler como intenção: `db.Games.Add(dto.ToEntity())` e
-`return game.ToDetailsDto()`. Há uma sutileza: `ToSummaryDto` acessa
-`game.Genre`, que é `null` a menos que a query o tenha carregado. Para listas,
-projete na própria query e deixe o banco buscar só o que o DTO precisa:
+A rota fica fácil de ler:
 
 ```csharp
-var games = await db.Games
-    .Select(g => new GameSummaryDto(g.Id, g.Name, g.Genre!.Name, g.Price, g.ReleaseDate))
-    .AsNoTracking()
-    .ToListAsync();
-```
-
-Com a projeção, o EF Core traduz o join e seleciona só essas colunas, e o
-`Include` não é necessário. Uma biblioteca de mapeamento como o Mapperly (gerado
-por source generator) ou o AutoMapper é uma opção quando o número de tipos
-tornar a versão manual cansativa, não um ponto de partida.
-
-### A entidade nunca sai do handler
-
-Uma regra útil: a entidade pode aparecer dentro do handler e do código de acesso
-a dados, e em nenhuma assinatura que o mundo externo vê. Depois do
-`SaveChangesAsync`, a entidade já tem o `Id` gerado, então monte o DTO de
-resposta a partir dela ali mesmo:
-
-```csharp
-var game = dto.ToEntity();
+var game = data.ToEntity();
 db.Games.Add(game);
-await db.SaveChangesAsync();                 // game.Id já está preenchido
-return Results.CreatedAtRoute(GetGameEndpointName, new { id = game.Id }, game.ToDetailsDto());
+await db.SaveChangesAsync();        // o banco preenche o Id
+return Results.CreatedAtRoute("GetGame", new { id = game.Id }, game.ToDetails());
 ```
 
 ## Trade-offs
 
-- **Mais tipos e mais código de mapeamento.** Um CRUD com quatro DTOs por
-  recurso parece boilerplate e, para um protótipo descartável, é. O custo se
-  paga na primeira vez que a tabela muda e o cliente não.
-- **O mapeamento esconde erros em silêncio.** Adicione uma coluna `Description`
-  e esqueça de copiá-la no `ToEntity`: nada falha, o valor simplesmente nunca é
-  salvo. Um teste que faz o round trip de um DTO totalmente preenchido pega essa
-  classe de bug.
-  ```csharp
-  // falha se uma propriedade for adicionada ao DTO mas não ao mapeamento
-  Assert.Equal(dto, dto.ToEntity().ToDetailsDto());
-  ```
-- **Contratos que espelham a entidade perdem o sentido.** Um DTO com as mesmas
-  vinte propriedades da entidade acopla o cliente à tabela com a mesma força;
-  desenhe o DTO a partir da tela, não da classe.
-- **Bibliotecas de mapeamento trocam clareza por brevidade.** Mapeadores
-  baseados em reflection movem erros da compilação para o runtime (uma
-  propriedade renomeada quebra na primeira requisição). Mapeadores gerados por
-  source generator mantêm a maior parte da segurança em compilação.
-- **Records posicionais têm uma ruga de validação.** Atributos em parâmetros
-  posicionais precisam chegar às propriedades para serem lidos por alguns
-  validadores. O conceito de validação cobre como o ASP.NET Core lida com isso.
+- **São mais classes e mais código.** Em um teste que você vai jogar fora, não vale a pena. Em uma API que outros usam, vale.
+- **Esquecer um campo não dá erro**: você cria `Description`, esquece no `ToEntity`, e ele nunca é salvo. Faça um teste que salva e lê com todos os campos preenchidos.
+- **Não faça um DTO igual à tabela.** Olhe para a tela ou para quem vai usar, e ponha só o necessário.
+- **Bibliotecas que convertem sozinhas** ajudam quando há muitas classes. Prefira as que geram código ao compilar, como o Mapperly: os erros aparecem antes de rodar.
 
 ## Lab
 

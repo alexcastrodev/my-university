@@ -1,94 +1,70 @@
 ---
-version: 1.2
-updatedAt: 2026-11-12
+version: 1.3
+updatedAt: 2026-12-24
 title: "Configuração e o Options Pattern"
-summary: Fontes de configuração e sua precedência, override por ambiente sem tocar no código, settings tipados com ValidateOnStart e como manter segredos fora do repositório.
+summary: "Mudei o arquivo, e a aplicação continuou usando o valor antigo. De onde vêm as configurações de uma aplicação .NET, qual ganha, e como descobrir uma errada antes do primeiro cliente."
 ---
 ## Objective
 
-Uma connection string definida diretamente no código pode funcionar na sua
-máquina, mas causar problemas quando a aplicação é executada em outros
-ambientes. Para evitar esse acoplamento, o ASP.NET Core reúne as configurações
-em um único sistema, alimentado por diferentes fontes, como arquivos JSON,
-variáveis de ambiente e argumentos de linha de comando. Assim, o código consulta
-as configurações sem precisar conhecer a origem de cada valor. Neste conteúdo,
-você vai conhecer essas fontes e a ordem de precedência entre elas, aprender a
-sobrescrever valores conforme o ambiente sem alterar o código, mapear uma seção
-de configuração para uma classe tipada usando o Options Pattern e manter
-informações sensíveis fora do repositório.
+O tamanho da página estava em vários lugares. Qual vale? Acrescentei um de cada vez:
+
+| Acrescentei | `PageSize` |
+|---|---|
+| `appsettings.json`, com 10 | 10 |
+| `appsettings.Development.json`, com 11 | 11 |
+| A variável `Store__PageSize=12` | **12** |
+
+O último lido ganha. Isso permite que o mesmo programa rode na sua máquina e em produção, mudando só o que está fora dele.
+
+Esta lição mostra a ordem, como ler os valores com segurança, e onde guardar senhas.
 
 ## Use Cases
 
-- Tirar a connection string do código para que o mesmo build rode contra SQLite
-  localmente e contra PostgreSQL em produção.
-- Sobrescrever uma configuração num container com uma variável de ambiente, sem
-  rebuild e sem editar arquivo.
-- Falhar na inicialização quando uma configuração obrigatória está ausente, em
-  vez de na primeira requisição que precisa dela.
-- Manter uma chave de API fora do controle de versão durante o desenvolvimento
-  local.
+- Usar um banco na sua máquina e outro em produção.
+- Mudar um valor em um contêiner sem construir de novo.
+- Não pôr senhas no Git.
 
 ## Deep Dive
 
-### Uma visão, vários providers
+Rodei tudo no .NET 10.0.16 e no 11.0.1.
 
-`WebApplication.CreateBuilder` monta um `IConfiguration` a partir destas fontes,
-nesta ordem. Uma fonte posterior sobrescreve uma anterior para a mesma chave:
+### A ordem
 
 1. `appsettings.json`
-2. `appsettings.{Environment}.json` (por exemplo `appsettings.Development.json`)
-3. User secrets (só no ambiente `Development`)
+2. `appsettings.{Ambiente}.json`
+3. User secrets, só em `Development`
 4. Variáveis de ambiente
-5. Argumentos de linha de comando
+5. Linha de comando
 
-O nome do ambiente vem de `ASPNETCORE_ENVIRONMENT` (padrão `Production`). O
-perfil do `launchSettings.json` o define como `Development` para o `dotnet run`
-e a IDE, mas esse arquivo serve só ao desenvolvimento local e não é usado quando
-a app é publicada.
+O mais baixo da lista ganha. O ambiente vem de `ASPNETCORE_ENVIRONMENT`, e sem ela o valor é `Production`.
 
-### Lendo um valor
-
-As chaves são hierárquicas. Este JSON:
-
-```json
-{
-  "ConnectionStrings": { "GameStore": "Data Source=GameStore.db" }
-}
-```
-
-é lido com um helper feito para a seção `ConnectionStrings`:
-
-```csharp
-var connString = builder.Configuration.GetConnectionString("GameStore");
-builder.Services.AddSqlite<GameStoreContext>(connString);
-```
-
-O mesmo valor é endereçável como `ConnectionStrings:GameStore`, com dois-pontos
-como separador. Esse separador é o motivo de variáveis de ambiente usarem outro.
-
-### Sobrescrevendo por ambiente
-
-Variáveis de ambiente não podem conter dois-pontos em todo shell, então o
-separador nelas é um sublinhado duplo:
+Nas variáveis, `:` vira `__` (dois sublinhados):
 
 ```bash
-export ConnectionStrings__GameStore="Data Source=GameStoreProd.db"
-dotnet run
+export ConnectionStrings__Store="Host=db;Database=store"
+dotnet Shop.dll
 ```
 
-Com essa variável definida, a app abre `GameStoreProd.db` e o código C# é
-idêntico. Esse é o ponto: o código de configuração não sabe, e não deveria
-saber, de onde veio um valor. Num container ou num host de nuvem você define a
-mesma variável no deploy, sem arquivo para editar. A variável vive só na sessão
-atual do shell, então fechar o terminal restaura o valor do JSON.
+### Qual ganhou?
 
-### Settings tipados: o options pattern
-
-Ler strings por chave espalha nomes mágicos pelo código. Ligue uma seção a uma
-classe e peça-a pelo tipo:
+Se a aplicação "ignora" a sua mudança, pergunte a ela de onde veio o valor:
 
 ```csharp
-public sealed class StoreOptions
+Console.WriteLine(app.Configuration.GetDebugView());
+```
+
+```text
+PageSize=12 (EnvironmentVariablesConfigurationProvider)
+```
+
+Não deixe isso em uma rota: ele mostra as senhas.
+
+### Lendo para uma classe
+
+Ler por texto é perigoso. `GetValue<int>("Nope")`, com um nome que não existe, deu **0**, sem erro. Prefira uma classe:
+
+```csharp
+public class StoreOptions
 {
     [Required] public string? Name { get; set; }
     [Range(1, 100)] public int PageSize { get; set; } = 20;
@@ -98,69 +74,49 @@ builder.Services.AddOptions<StoreOptions>()
     .BindConfiguration("Store")
     .ValidateDataAnnotations()
     .ValidateOnStart();
-
-app.MapGet("/info", (IOptions<StoreOptions> options) => options.Value);
 ```
 
-Dois detalhes tornam isso melhor que `Configuration["Store:PageSize"]`. O valor
-é um `int` tipado com padrão. E o `ValidateOnStart` roda as data annotations
-quando a app inicia: com `Name` ausente, o host se recusa a subir com
-`OptionsValidationException: DataAnnotation validation failed for 'StoreOptions'
-members: 'Name' with the error: 'The Name field is required.'`, em vez de falhar
-na primeira requisição que o lê.
+Com o `ValidateOnStart`, um valor errado não deixa a aplicação abrir. Pus 500 no tamanho da página:
 
-### Três interfaces, três ciclos de vida
+```text
+OptionsValidationException: DataAnnotation validation failed for 'StoreOptions' members:
+'PageSize' with the error: 'The field PageSize must be between 1 and 100.'
+```
 
-- `IOptions<T>` é singleton: lido uma vez, nunca atualizado. A escolha padrão.
-- `IOptionsSnapshot<T>` é scoped: recalculado por requisição, então um arquivo
-  alterado é visto na requisição seguinte. Não pode ser injetado num singleton.
-- `IOptionsMonitor<T>` é singleton, sempre devolve o valor atual e pode
-  notificar mudanças. Use em singletons e background services que precisam
-  reagir a reloads.
+É muito melhor do que descobrir no primeiro cliente.
 
-### Segredos
+### Recebendo no seu código
 
-Tudo que é credencial não pertence ao `appsettings.json`, porque esse arquivo é
-commitado. No desenvolvimento local, use o Secret Manager:
+```csharp
+app.MapGet("/info", (IOptions<StoreOptions> options) => options.Value.Name);
+```
+
+Há três jeitos. Mudei o arquivo com a aplicação rodando. No meu contêiner, a mudança levou até 8 segundos para ser percebida:
+
+| Tipo | Valor depois da mudança |
+|---|---|
+| `IOptions<T>` | **O antigo**, até reiniciar |
+| `IOptionsSnapshot<T>` | O novo, na próxima requisição |
+| `IOptionsMonitor<T>` | O novo, e também funciona em singletons |
+
+Use `IOptions<T>`, a não ser que você precise mudar sem reiniciar.
+
+### Senhas
+
+Nunca no `appsettings.json`, porque ele vai para o Git. Na sua máquina:
 
 ```bash
 dotnet user-secrets init
-dotnet user-secrets set "Payments:ApiKey" "sk_test_..."
+dotnet user-secrets set "Payments:ApiKey" "test-key"
 ```
 
-O valor fica no seu perfil de usuário, fora do repositório, e é carregado
-automaticamente em `Development`. Em produção, use variáveis de ambiente ou um
-cofre de segredos (Azure Key Vault, AWS Secrets Manager, Kubernetes Secrets).
-Uma connection string do SQLite pode ficar no `appsettings.json` só porque não
-carrega credenciais; uma de PostgreSQL com senha não pode.
+Elas ficam na pasta do seu usuário, fora do projeto, e sem criptografia. Em produção, use o ambiente ou um cofre, como o Azure Key Vault ou os Secrets do Kubernetes.
 
 ## Trade-offs
 
-- **String vazia agora sobrescreve no .NET 11.** Empilhei uma fonte JSON com `Timeout` = `"30"` e uma fonte em memória com `Timeout` = `""`. No .NET 11.0.100 `configuration["Timeout"]` devolveu `''`: o valor vazio vence o anterior e `GetValue<int?>` não enxerga mais o `30`. Trate vazio numa fonte de override como intencional, ou omita a chave.
-
-- **Surpresas de precedência.** Uma variável de ambiente esquecida na sua
-  máquina pode vencer o arquivo JSON em silêncio, e a app parece ignorar a sua
-  edição. Quando uma configuração "não pega", imprima
-  `builder.Configuration.GetDebugView()` para ver cada chave com o provider que
-  a forneceu.
-- **Tudo é string até ser ligado.** `Configuration["Store:PageSize"]` devolve
-  uma string e `null` para uma chave ausente, sem erro. Ligar a uma classe de
-  options dá tipos e `ValidateOnStart`.
-  ```csharp
-  var size = builder.Configuration.GetValue<int>("Store:PageSize"); // 0 se ausente, sem aviso
-  ```
-- **`IOptions<T>` nunca recarrega.** Se você edita o `appsettings.json` com a
-  app rodando, o `IOptions<T>` mantém o valor antigo. Escolha
-  `IOptionsMonitor<T>` quando o reload importar, e aceite que uma mudança
-  aplicada pela metade passa a ser possível.
-- **Arquivos por ambiente se multiplicam.** `appsettings.Staging.json`,
-  `appsettings.Production.json` e variantes por cliente viram uma matriz. Deixe
-  os arquivos JSON só com padrões e mova o que difere por deploy para variáveis
-  de ambiente definidas pela plataforma.
-- **Variáveis de ambiente são visíveis à árvore de processos.** São melhores que
-  um arquivo commitado, mas mais fracas que um arquivo de segredo montado ou um
-  cofre para credenciais de alto valor, já que aparecem em listagens de
-  processos e em crash dumps em algumas plataformas.
+- **Uma variável vazia também ganha**: com `Timeout=` no ambiente, o 30 do arquivo virou um texto vazio. Para usar o do arquivo, remova a variável.
+- **Muitos arquivos por ambiente confundem.** Deixe os valores comuns no JSON, e o que muda em cada lugar em variáveis.
+- **Variáveis de ambiente podem aparecer em relatórios de erro e na lista de processos.** Para senhas muito sensíveis, use um cofre.
 
 ## Lab
 

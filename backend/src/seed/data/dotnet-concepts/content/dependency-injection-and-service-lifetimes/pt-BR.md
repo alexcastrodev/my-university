@@ -1,194 +1,127 @@
 ---
-version: 1.1
-updatedAt: 2026-11-12
+version: 1.2
+updatedAt: 2026-12-24
 title: "Injeção de Dependência e Ciclos de Vida de Serviços"
-summary: O que o container faz, transient, scoped e singleton, por que o DbContext é scoped, captive dependencies, criar um escopo à mão e keyed services.
+summary: "Duas pessoas receberam os dados da mesma requisição, e só em produção. O que é injeção de dependência no .NET, quanto tempo cada objeto vive, e o erro que Development mostra e Production esconde."
 ---
 ## Objective
 
-Injeção de dependência (DI) significa que uma classe recebe os objetos de que
-precisa em vez de criá-los. O ASP.NET Core tem um container embutido para isso, e
-quase tudo no framework (logging, configuração, `DbContext`, seus próprios
-handlers) passa por ele. O objetivo é entender o que o container faz por você,
-escolher o ciclo de vida certo (transient, scoped, singleton) para cada serviço
-e reconhecer os bugs de errar um ciclo de vida, em particular um objeto de vida
-longa segurando um de vida curta.
+Um objeto deveria ser novo em cada requisição. Eu o guardei, sem perceber, dentro de outro que vive para sempre:
+
+| Ambiente | O que aconteceu |
+|---|---|
+| `Development` | A aplicação **não abriu**, e explicou o erro |
+| `Production` | Abriu. Duas requisições diferentes receberam o **mesmo** objeto |
+
+Se nele estivesse o usuário logado, a segunda pessoa veria os dados da primeira.
+
+Esta lição mostra como o .NET cria os seus objetos, e como escolher quanto tempo cada um vive.
 
 ## Use Cases
 
-- Entregar um `GameStoreContext` a um endpoint sem que ele saiba como construí-lo
-  ou configurá-lo.
-- Trocar uma implementação real por uma falsa num teste, registrando outro tipo
-  para a mesma interface.
-- Compartilhar um objeto entre tudo que participa de uma única requisição HTTP
-  (uma unit of work, um id de correlação por requisição).
-- Rodar código na inicialização que precisa de um contexto de banco, onde não há
-  requisição de onde emprestar um.
+- Usar o banco em uma rota sem criar a conexão à mão.
+- Trocar o e-mail de verdade por um falso nos testes.
+- Compartilhar dados só dentro da mesma requisição.
 
 ## Deep Dive
 
-### O problema: uma classe que constrói as próprias dependências
+Rodei os exemplos no .NET 10.0.16 e no 11.0.1.
+
+### Pedir, e não criar
+
+Esta classe cria o que usa, e ninguém consegue trocar:
 
 ```csharp
-public class MyService
+public class OrderService
 {
-    private readonly MyLogger _logger = new MyLogger(new MyFileWriter("log.txt"));
+    private readonly EmailSender _email = new("smtp.shop.com");
 }
 ```
 
-`MyService` está acoplado ao `MyLogger` e também à forma como o `MyLogger` é
-construído. Quando o construtor do `MyLogger` muda, o `MyService` precisa mudar.
-Ele não pode ser testado sem gravar um arquivo de verdade. A correção é pedir a
-dependência no construtor e deixar outra parte decidir como construí-la:
+Esta **pede**, no construtor:
 
 ```csharp
-public class MyService(MyLogger logger)
-{
-    public void Run() => logger.Log("started");
-}
+public class OrderService(IEmailSender email) { /* ... */ }
 ```
 
-Essa "outra parte" é o container, um `IServiceProvider` que o framework monta a
-partir dos seus registros.
-
-### Registrar, depois resolver
-
-O registro acontece antes do `Build()`, em `builder.Services`:
+Agora você diz uma vez só qual usar, antes do `Build`:
 
 ```csharp
-builder.Services.AddScoped<IGameService, GameService>();
-builder.Services.AddSingleton<ISystemClock, SystemClock>();
-builder.Services.AddTransient<IReceiptNumberGenerator, ReceiptNumberGenerator>();
+builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+builder.Services.AddScoped<OrderService>();
+
+app.MapPost("/orders", (OrderService orders) => ...);
 ```
 
-Quando uma requisição precisa de um tipo, o container olha o construtor,
-constrói cada parâmetro (recursivamente, a partir dos próprios registros) e os
-passa. Classes com construtor primário ficam limpas para isso. Um parâmetro que
-ninguém registrou faz a resolução falhar, que é o erro antecipado que você quer.
+O .NET vê que a rota precisa de um `OrderService`, que ele precisa de um `IEmailSender`, e cria tudo. Isso é **injeção de dependência**.
 
-Em minimal APIs, parâmetros de handler que são serviços registrados são
-injetados diretamente, sem atributo no caso usual:
+### Quanto tempo cada um vive?
 
-```csharp
-app.MapGet("/games", async (GameStoreContext db) => ...);   // db é injetado
-```
+| Registro | Um objeto novo | Use para |
+|---|---|---|
+| `AddTransient` | Toda vez que alguém pede | Ajudantes pequenos, sem dados |
+| `AddScoped` | **Em cada requisição** | Banco, dados do usuário |
+| `AddSingleton` | Uma vez só | Caches, clientes HTTP |
 
-### Os três ciclos de vida
+Pedi um scoped duas vezes na mesma requisição: era o mesmo. Em outra requisição: um novo.
 
-O ciclo de vida responde uma pergunta: quando o container é consultado de novo
-pelo serviço, ele devolve a mesma instância ou uma nova?
+O `AddDbContext` já é scoped, e é de propósito: um contexto do EF Core não aceita dois usos ao mesmo tempo.
 
-- **Transient**: uma instância nova a cada pedido. Para helpers pequenos e sem
-  estado.
-- **Scoped**: uma instância por escopo. Numa aplicação web, um escopo é uma
-  requisição HTTP, então tudo naquela requisição que pede o serviço recebe a
-  mesma instância, e a requisição seguinte recebe uma nova.
-- **Singleton**: uma instância para toda a vida da aplicação.
-
-Dá para ver o "mesma dentro de uma requisição" diretamente:
+### O objeto que ficou preso
 
 ```csharp
 builder.Services.AddScoped<RequestState>();
+builder.Services.AddSingleton<Cache>();
 
-app.MapGet("/ids", (RequestState a, IServiceProvider sp) => new
+class Cache(RequestState state) { }     // vive para sempre, e segura um de uma requisição
+```
+
+Em `Development`, o .NET confere isso ao abrir:
+
+```text
+Cannot consume scoped service 'RequestState' from singleton 'Cache'.
+```
+
+Em `Production` a conferência está desligada. Ligue-a sempre:
+
+```csharp
+builder.Host.UseDefaultServiceProvider(o =>
 {
-    a = a.Id,
-    b = sp.GetRequiredService<RequestState>().Id,   // mesmo Guid de 'a' nesta requisição
+    o.ValidateScopes = true;
+    o.ValidateOnBuild = true;
 });
 ```
 
-### Por que o `DbContext` é scoped
+**A regra: quem vive muito não pode pedir quem vive pouco.**
 
-`AddDbContext` e `AddSqlite<T>` registram o contexto como **scoped**, e isso é
-deliberado:
+### Fora de uma requisição
 
-- Um `DbContext` não é thread-safe, então duas requisições não podem
-  compartilhar um.
-- Conexões são limitadas e caras; um contexto por requisição as abre e libera
-  sem demora.
-- O contexto rastreia toda entidade que carrega. Um de vida longa cresceria sem
-  limite e mostraria dados desatualizados.
-- Uma instância por requisição dá uma única unit of work para todo o código que
-  participa dela.
-
-### Captive dependencies
-
-O erro perigoso é um serviço de vida longa capturando um de vida curta. Um
-singleton que recebe um serviço scoped no construtor guarda para sempre a
-instância da primeira requisição, a compartilha entre threads e anula o motivo
-de o serviço ser scoped:
+Uma tarefa que roda em segundo plano não tem requisição. Ela cria o próprio escopo:
 
 ```csharp
-builder.Services.AddScoped<RequestState>();
-builder.Services.AddSingleton<Cache>();      // Cache(RequestState state) -> captive dependency
-
-class Cache(RequestState state) { }
+using var scope = app.Services.CreateScope();
+var db = scope.ServiceProvider.GetRequiredService<StoreDb>();
 ```
 
-No ambiente `Development`, o container valida isso quando o host é construído e a
-app se recusa a iniciar com:
-`Cannot consume scoped service 'RequestState' from singleton 'Cache'`. Em
-`Production` essa validação vem desligada por padrão, então o mesmo código inicia
-e se comporta mal. Rode seus testes de integração em `Development`, ou ligue a
-validação explicitamente com
-`builder.Host.UseDefaultServiceProvider(o => o.ValidateScopes = true)`.
+Ao sair do `using`, tudo o que foi criado nele é fechado.
 
-### Criando um escopo à mão
+### Dois do mesmo tipo
 
-Código que roda fora de uma requisição (inicialização, um `BackgroundService`, um
-singleton que precisa de banco) não tem escopo ambiente. Ele precisa criar um e
-descartá-lo:
+Dê um nome a cada um:
 
 ```csharp
-public static void MigrateDb(this WebApplication app)
-{
-    using var scope = app.Services.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<GameStoreContext>();
-    db.Database.Migrate();
-}
-```
+builder.Services.AddKeyedSingleton<IPayment, CardPayment>("card");
+builder.Services.AddKeyedSingleton<IPayment, PixPayment>("pix");
 
-O `using` descarta o escopo e, com ele, o contexto. Não resolva serviços scoped
-direto de `app.Services`: esse é o provider raiz, e o serviço viveria tanto
-quanto a aplicação.
-
-### Keyed services
-
-Quando várias implementações compartilham uma interface, registre-as com uma
-chave e peça uma pelo nome, em vez de injetar uma coleção e filtrar:
-
-```csharp
-builder.Services.AddKeyedSingleton<IPaymentGateway, StripeGateway>("stripe");
-builder.Services.AddKeyedSingleton<IPaymentGateway, PaypalGateway>("paypal");
-
-app.MapPost("/pay", ([FromKeyedServices("stripe")] IPaymentGateway gateway) => ...);
+app.MapPost("/pay", ([FromKeyedServices("pix")] IPayment payment) => ...);
 ```
 
 ## Trade-offs
 
-- **O descarte de escopo tenta todos os serviços no .NET 11.** Resolvi dois `IDisposable` scoped em que o último lança em `Dispose`. No .NET 11.0.100 os dois `Dispose` rodaram (`D2 disposed`, depois `D1 disposed`) e a exceção apareceu no fim. Com um serviço falhando, a `InvalidOperationException` original é relançada. Com dois (`D2` e `D3` lançando), os três `Dispose` rodaram e o escopo lançou `AggregateException: One or more errors occurred. (boom D3) (boom D2)`. De qualquer forma, `Dispose` não deve lançar.
-
-- **Uma interface para tudo é ruído.** O container registra uma classe concreta
-  diretamente. Crie uma interface quando houver uma segunda implementação ou uma
-  fronteira real para falsear em testes, não por reflexo.
-  ```csharp
-  builder.Services.AddScoped<GameService>();   // sem IGameService até ele merecer
-  ```
-- **Injetar `IServiceProvider` é o service locator.** Ele esconde o que uma
-  classe precisa atrás de chamadas `GetService`, então as dependências deixam de
-  aparecer no construtor e as falhas vão para o runtime. Reserve-o para criar
-  escopos e para factories.
-- **Singletons precisam ser thread-safe.** Uma instância atende todas as
-  requisições ao mesmo tempo. Campos mutáveis sem sincronização, ou uma
-  dependência scoped capturada, produzem bugs que só aparecem sob carga.
-- **O container descarta o que cria.** Um `IDisposable` que ele construiu é
-  descartado junto com o escopo, mas uma instância que você mesmo passa
-  (`AddSingleton(new Foo())`) é sua para descartar. Misturar os dois leva a
-  vazamentos ou a descarte duplo.
-- **O container embutido é pequeno de propósito.** Sem injeção por propriedade,
-  sem interceptação por registro, sem scanning por convenção. Bibliotecas como o
-  Scrutor adicionam scanning e decoração por cima; trocar de container raramente
-  compensa a migração.
+- **Você não precisa de uma interface para tudo**: `AddScoped<OrderService>()` funciona. Crie uma quando há duas versões, ou quando você vai trocá-la em um teste.
+- **Um singleton é usado por muitas requisições ao mesmo tempo**: não guarde nele um valor que muda, sem proteção.
+- **Não peça o `IServiceProvider`** para procurar coisas dentro. Ele esconde do que a classe precisa, e o erro só aparece ao rodar.
+- **O .NET fecha o que ele criou**, no fim da requisição. O que você mesmo criou e entregou com `AddSingleton(objeto)`, você fecha.
 
 ## Lab
 

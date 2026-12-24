@@ -1595,7 +1595,7 @@
     "category": "ASP.NET Core",
     "title": "Minimal APIs: Routing and Route Groups",
     "topic": "ASP.NET Core Fundamentals",
-    "summary": "How a URL becomes a handler call (templates and parameter binding), named routes with CreatedAtRoute, route groups, and moving endpoints out of Program.cs.",
+    "summary": "One wrong route, and all the others started to answer 500. How a URL reaches your method in ASP.NET Core, where each parameter comes from, and how to organize the routes.",
     "publishedAt": "2026-10-05",
     "related": [
       {
@@ -1649,7 +1649,7 @@
     "category": "ASP.NET Core",
     "title": "DTOs and the API Contract",
     "topic": "ASP.NET Core Fundamentals",
-    "summary": "Why a REST API never serializes entities, one DTO per use case with C# records, where the mapping lives, and projecting straight in the query.",
+    "summary": "A client sent one more field in the JSON, and approved its own game. Why an API should not receive nor return the classes of the database, and what to use in place of them.",
     "publishedAt": "2026-10-05",
     "requires": [
       "minimal-apis-routing-and-route-groups"
@@ -1721,7 +1721,7 @@
     "category": "ASP.NET Core",
     "title": "REST Semantics: Status Codes and Idempotency",
     "topic": "ASP.NET Core Fundamentals",
-    "summary": "Verb, URI, and status code as the HTTP contract, which methods are safe or idempotent, honest 404s, idempotent DELETE, TypedResults, and ProblemDetails.",
+    "summary": "A PUT without the price zeroed the price, and a repeated POST created two games. Which verb and which status code to use in each operation, and what can be repeated without fear.",
     "publishedAt": "2026-10-05",
     "requires": [
       "minimal-apis-routing-and-route-groups"
@@ -1793,7 +1793,7 @@
     "category": "ASP.NET Core",
     "title": "Input Validation in Minimal APIs",
     "topic": "ASP.NET Core Fundamentals",
-    "summary": "Data annotations with AddValidation (.NET 10), the 400 response with per-field errors, the trap of types that are never discovered, and what annotations cannot express.",
+    "summary": "The validation was on, the rule was written, and an empty name passed. How to refuse bad data in a minimal API, and the word that was missing in the class.",
     "publishedAt": "2026-10-05",
     "requires": [
       "dtos-and-the-api-contract"
@@ -1855,7 +1855,7 @@
     "category": "ASP.NET Core",
     "title": "Configuration and the Options Pattern",
     "topic": "ASP.NET Core Fundamentals",
-    "summary": "Configuration sources and their precedence, overriding per environment without touching code, typed settings with ValidateOnStart, and keeping secrets out of the repository.",
+    "summary": "I changed the file, and the application kept using the old value. Where the settings of a .NET application come from, which one wins, and how to discover a wrong one before the first client.",
     "publishedAt": "2026-10-05",
     "related": [
       {
@@ -1914,7 +1914,7 @@
     "category": "ASP.NET Core",
     "title": "Dependency Injection and Service Lifetimes",
     "topic": "ASP.NET Core Fundamentals",
-    "summary": "What the container does, transient vs scoped vs singleton, why the DbContext is scoped, captive dependencies, creating a scope by hand, and keyed services.",
+    "summary": "Two people received the data of the same request, and only in production. What dependency injection is in .NET, how long each object lives, and the error that Development shows and Production hides.",
     "publishedAt": "2026-10-05",
     "related": [
       {

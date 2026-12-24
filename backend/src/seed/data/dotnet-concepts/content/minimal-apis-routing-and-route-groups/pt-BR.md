@@ -1,191 +1,122 @@
 ---
-version: 1.0
-updatedAt: 2026-10-05
+version: 1.1
+updatedAt: 2026-12-24
 title: "Minimal APIs: Roteamento e Route Groups"
-summary: Como uma URL vira uma chamada de handler (templates e binding), rotas nomeadas com CreatedAtRoute, route groups e como tirar os endpoints do Program.cs.
+summary: "Uma rota errada, e todas as outras passaram a responder 500. Como uma URL chega ao seu método no ASP.NET Core, de onde vem cada parâmetro, e como organizar as rotas."
 ---
 ## Objective
 
-Uma minimal API é uma aplicação ASP.NET Core cujos endpoints são delegates
-simples mapeados para uma rota, sem uma classe de controller no meio. A
-aplicação inteira começa no `Program.cs`: um builder registra os serviços,
-`Build()` produz o `WebApplication`, e o código depois dele descreve o pipeline
-de requisição e os endpoints. O objetivo é saber como uma URL vira uma chamada
-de handler (templates de rota e binding de parâmetros), como nomear e agrupar
-rotas para que continuem fáceis de manter, e como mover os endpoints para fora
-do `Program.cs` antes que ele vire um arquivo de mil linhas.
-
-## Use Cases
-
-- Construir uma API REST pequena (um CRUD sobre um recurso) com o mínimo de
-  cerimônia que o framework permite.
-- Dividir uma API que cresce por recurso, com um método de extensão e um route
-  group por recurso, em vez de um `Program.cs` gigante.
-- Devolver um header `Location` que aponta para o endpoint que lê o recurso
-  recém-criado, sem fixar a URL no código.
-- Aplicar uma política (autorização, uma tag, um filtro) a todos os endpoints
-  de um recurso num lugar só.
-
-## Deep Dive
-
-### Duas fases num arquivo
-
-O `Program.cs` tem duas seções separadas por `Build()`. Antes dele você
-configura o que a app *tem* (serviços, configuração, logging); depois, o que a
-app *faz* com cada requisição:
+Em uma **minimal API**, você liga uma URL a um método, e pronto:
 
 ```csharp
-var builder = WebApplication.CreateBuilder(args);   // fase 1: serviços
-builder.Services.AddValidation();
+var builder = WebApplication.CreateBuilder(args);
+var app = builder.Build();
 
-var app = builder.Build();                           // fase 2: pipeline
+app.MapGet("/games/{id}", (int id) => $"Game {id}");
 
-app.MapGet("/", () => "Hello World!");
 app.Run();
 ```
 
-`CreateBuilder` já liga o Kestrel, a configuração vinda de JSON e variáveis de
-ambiente e o logging. `Build()` congela a coleção de serviços: registrar um
-serviço depois dele é tarde demais.
+Ninguém disse de onde vem o `id`: o ASP.NET Core descobriu sozinho. Quando ele descobre errado, é estranho. Acrescentei **uma** rota com um erro a uma aplicação que funcionava:
 
-### Como uma URL chega ao handler: templates e binding
+| Requisição | Antes | Depois |
+|---|---|---|
+| A rota nova | - | 500 |
+| As outras rotas, em que não mexi | 200 | **500** |
 
-`MapGet`, `MapPost`, `MapPut` e `MapDelete` recebem um template de rota e um
-delegate. Os parâmetros do delegate são ligados por convenção, sem atributos
-nos casos comuns:
+Esta lição mostra as regras que ele usa, e como organizar muitas rotas.
 
-```csharp
-app.MapGet("/games/{id}", (int id) => ...);            // valor da rota
-app.MapGet("/games", (string? genre, int page = 1) => ...); // query string
-app.MapPost("/games", (CreateGameDto dto) => ...);     // corpo JSON
-app.MapGet("/games", (GameStoreContext db) => ...);    // serviço registrado
-```
+## Use Cases
 
-As regras, na ordem em que o framework as aplica:
+- Criar uma API pequena com pouco código.
+- Dividir um `Program.cs` que cresceu demais.
+- Exigir login em todas as rotas de um recurso, em um lugar só.
 
-1. Um nome que aparece no template da rota é ligado a partir da rota.
-2. Um tipo simples (`int`, `string`, `Guid`, `DateOnly`) que não está no
-   template é ligado a partir da query string.
-3. Um tipo registrado no container é injetado.
-4. Qualquer outro tipo complexo é ligado a partir do corpo JSON, mas só para
-   verbos que aceitam corpo (`POST`, `PUT`, `PATCH`).
+## Deep Dive
 
-Falhas de conversão respondem por você. Com `"/games/{id}"` e um `int id`, uma
-requisição para `/games/abc` devolve `400 Bad Request`. Um parâmetro obrigatório
-sem valor (`(int page)` e nenhum `?page=`) também é `400`. Se você quer que um
-valor que não casa pareça uma rota inexistente, adicione uma constraint ao
-template: `"/games/{id:int}"` faz `/games/abc` virar `404`.
+Rodei tudo no .NET 10.0.16 e no 11.0.1, com os mesmos resultados.
 
-### Rotas nomeadas e `CreatedAtRoute`
-
-Uma rota pode ter um nome, e outro código pode pedir ao framework que monte a
-URL dela. É assim que um `POST` aponta o cliente para o novo recurso:
+### De onde vem cada parâmetro?
 
 ```csharp
-const string GetGameEndpointName = "GetGame";
-
-group.MapGet("/{id}", GetGame).WithName(GetGameEndpointName);
-
-group.MapPost("/", async (CreateGameDto dto, GameStoreContext db) =>
-{
-    // ... cria o jogo ...
-    return Results.CreatedAtRoute(
-        GetGameEndpointName, new { id = game.Id }, details);
-});
+app.MapGet("/games/{id}", (int id) => ...);        // do caminho
+app.MapGet("/games", (string? genre) => ...);      // de ?genre=rpg
+app.MapPost("/games", (CreateGame data) => ...);   // do JSON do corpo
+app.MapGet("/count", (StoreDb db) => ...);         // dos serviços registrados
 ```
 
-A resposta é `201 Created` com um header `Location: http://host/games/1` e o
-recurso criado no corpo. O objeto anônimo fornece os valores da rota, então a
-URL continua certa se você renomear o caminho depois. Mantenha o nome numa
-constante: uma string digitada errada falha em runtime, não em compilação.
+Ele procura nesta ordem: o nome está no caminho? É um tipo simples, como um número ou um texto? É um serviço registrado? Se não é nada disso, só pode ser o **corpo**.
 
-### Route groups
+### O erro que quebrou tudo
 
-`MapGroup` dá a um conjunto de endpoints um prefixo comum e um ponto comum de
-configuração. Dentro do grupo, as rotas são relativas ao prefixo:
+Um `GET` não tem corpo. Então, isto é um erro:
 
 ```csharp
-var group = app.MapGroup("/games").WithTags("Games");
-
-group.MapGet("/", GetGames);          // GET    /games
-group.MapGet("/{id}", GetGame);       // GET    /games/{id}
-group.MapPost("/", CreateGame);       // POST   /games
-group.MapPut("/{id}", UpdateGame);    // PUT    /games/{id}
-group.MapDelete("/{id}", DeleteGame); // DELETE /games/{id}
+app.MapGet("/search", (Filter filter) => ...);     // Filter é uma classe
+app.MapGet("/report", (IReports reports) => ...);  // esqueci de registrar IReports
 ```
 
-Tudo o que você encadeia no grupo vale para todos os endpoints dele:
-`RequireAuthorization()`, `WithTags(...)`, `AddEndpointFilter(...)`,
-`ProducesProblem(...)`. Grupos podem ser aninhados (`/api` contendo `/games`), e
-o prefixo é escrito uma vez, então não diverge entre cinco cópias.
+```text
+InvalidOperationException: Body was inferred but the method does not allow inferred body parameters.
+```
 
-### Tirando os endpoints do `Program.cs`
+Repare na segunda linha: o erro fala de **corpo** (body), mas o problema é um serviço que não foi registrado. E como as rotas são montadas juntas, na primeira requisição, **todas** falham.
 
-O passo seguinte comum é uma classe estática por recurso, com um método de
-extensão em `IEndpointRouteBuilder`. Receber a interface em vez de
-`WebApplication` faz o método funcionar também dentro de outro grupo ou de um
-módulo (veja os próximos conceitos), e não só na app:
+Para a primeira linha, use `[AsParameters]`, que lê cada propriedade da URL.
+
+### O que ele responde quando o valor está errado?
+
+| Requisição | Rota | Resposta |
+|---|---|---|
+| `/a/abc` | `/a/{id}`, com `int id` | 400 |
+| `/b/abc` | `/b/{id:int}` | **404** |
+| `/p` | `(int page)` | 400 |
+| `/p` | `(int page = 1)` | 200, com 1 |
+
+E a ordem em que você escreve as rotas não importa: com `/s/{id}` registrada **antes** de `/s/search`, a requisição `/s/search` foi para a certa. A mais específica ganha.
+
+### Organizando: um grupo para cada recurso
 
 ```csharp
 public static class GamesEndpoints
 {
-    const string GetGameEndpointName = "GetGame";
-
-    public static IEndpointRouteBuilder MapGamesEndpoints(this IEndpointRouteBuilder app)
+    public static void MapGames(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/games").WithTags("Games");
 
-        group.MapGet("/", GetGames);
-        group.MapGet("/{id}", GetGame).WithName(GetGameEndpointName);
-        // ...
-        return app;
+        group.MapGet("/{id}", GetGame).WithName("GetGame");
+        group.MapPost("/", CreateGame);
+        group.MapDelete("/{id}", DeleteGame);
     }
 
-    static async Task<IResult> GetGame(int id, GameStoreContext db) { /* ... */ }
+    static async Task<IResult> GetGame(int id, StoreDb db) { /* ... */ }
 }
 ```
 
-Handlers declarados como métodos estáticos mantêm o método de mapeamento curto
-e podem ser testados como qualquer outro método. O `Program.cs` volta a ser uma
-lista de chamadas: `app.MapGamesEndpoints(); app.MapGenresEndpoints();`.
+No `Program.cs`, sobra uma linha: `app.MapGames();`.
 
-### Onde o binding surpreende
+O `/games` é escrito uma vez só. E o que você acrescenta ao grupo vale para todas as rotas dele, como `group.RequireAuthorization()`.
 
-- **Um tipo complexo num `GET`.** `app.MapGet("/x", (Dto d) => d)` compila e a
-  app sobe. A primeira requisição falha com `500` e
-  `InvalidOperationException: Body was inferred but the method does not allow
-  inferred body parameters`. Leia o filtro da query com `[AsParameters]` ou
-  passe para `POST`.
-- **Um serviço que nunca foi registrado.** O parâmetro passa a ser tratado como
-  parâmetro de corpo, então o erro que você vê é de binding de corpo, não de
-  serviço ausente.
-- **Ordem de registro não é ordem de casamento.** As rotas casam pela
-  especificidade do template, não pela ordem das chamadas `Map*`, então
-  `/games/{id}` e `/games/search` não se escondem uma à outra.
+### Dando nome a uma rota
+
+Depois de criar um jogo, é bom dizer onde ele está. Com o nome, você não escreve a URL à mão:
+
+```csharp
+return Results.CreatedAtRoute("GetGame", new { id = game.Id }, details);
+```
+
+```text
+201 Created
+Location: http://localhost:5005/games/1
+```
+
+Ponha o nome em uma constante. Digitei errado, e compilou: só deu 500 ao rodar.
 
 ## Trade-offs
 
-- **Nenhuma estrutura imposta.** Controllers dão a todo time as mesmas pastas e
-  nomes. Minimal APIs dão liberdade, o que significa que a disciplina (um
-  arquivo por recurso, handlers estáticos, grupos) é sua para manter.
-- **Lambdas crescem.** Uma lambda de vinte linhas dentro de `MapPost` esconde a
-  rota e dificulta a leitura do arquivo. Passando de poucas linhas, extraia um
-  método estático nomeado.
-  ```csharp
-  group.MapPost("/", CreateGame); // lê como um índice
-  ```
-- **Binding por convenção é compacto e implícito.** `(CreateGameDto dto)` não
-  precisa de `[FromBody]`, o que é bom até um refactor mudar de onde um
-  parâmetro vem. Use atributos explícitos (`[FromQuery]`, `[FromBody]`,
-  `[FromServices]`) nas fronteiras que importam.
-- **Filtros são por endpoint, não um pipeline visível.** Filtros de endpoint
-  rodam na ordem em que foram adicionados, em volta do handler. Bastam para
-  validação e logging, mas comportamento transversal a tudo costuma pertencer a
-  um middleware.
-- **Sem reflection não é custo zero.** Minimal APIs montam o delegate da
-  requisição no primeiro uso de cada endpoint. Para serverless e Native AOT
-  existe um gerador separado de request delegates, com seus próprios limites
-  sobre o binding suportado.
+- **Menos código que controllers, e menos regras**: ninguém obriga você a organizar. Use um arquivo para cada recurso desde o começo.
+- **Se a função passar de umas 5 linhas**, tire-a para um método. É mais fácil de ler e de testar.
+- **Teste pelo menos uma requisição em cada build**: bastaria para pegar o erro que quebra tudo.
 
 ## Lab
 
