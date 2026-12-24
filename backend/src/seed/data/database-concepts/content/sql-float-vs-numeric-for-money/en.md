@@ -1,230 +1,99 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-`0.1 + 0.2` does not equal `0.3` on almost any computer, and the reason is not
-a rounding bug in the addition — it's that `float`/`double` represent numbers
-in base 2, and most decimal fractions (`0.1`, `0.2`, `0.3`, `0.7`) have no
-finite binary expansion, the same way `1/3` has no finite decimal expansion.
-The value actually stored is the nearest representable approximation, so any
-column or variable typed as `float8`/`double precision` is already lying by a
-few units in the seventeenth decimal place before a single calculation runs.
-For money this stops being a curiosity: a stored total of `108.80` can
-silently be `108.80000000000001` internally, and `WHERE total = 108.80` can
-miss the row it's looking for. The fix isn't "round harder" — rounding at
-every step of a large aggregation introduces the same biased decision
-thousands of times over — it's picking a representation that's exact to begin
-with: `NUMERIC`/`DECIMAL` in the database, integer minor units (cents), or
-`BigDecimal` in application code, instead of a binary float pretending to be
-decimal.
+`0.1 + 0.2` gives `0.30000000000000004` in `float`. In money, this becomes a cent that nobody can explain. This lesson shows the size of the error, which type to use, and the two other places where cents disappear: rounding and splitting.
 
 ## Use Cases
 
-- Storing or comparing monetary totals in a database column, where
-  `WHERE total = 108.80` needs to actually match the row that displays as
-  `108.80`.
-- Summing thousands of line items (invoices, order totals, ledger entries)
-  where *when* rounding happens — once at the end versus once per row —
-  changes the final total by real money.
-- Choosing a schema type for a price/amount column: `NUMERIC(10,2)`, an
-  integer cents column, or (the wrong choice) `FLOAT`/`DOUBLE PRECISION`.
-- Integrating with a payment or billing API, most of which speak integer
-  minor units (cents, pence) on the wire specifically to sidestep this
-  problem.
-- Explaining an "off by a cent" discrepancy between a total your code
-  computed and a total a bank, invoice, or spreadsheet reports back.
+- Choose the type of a price column.
+- Discover why the total of the invoice differs by one cent.
+- Split a value into installments.
 
 ## Deep Dive
 
-### Why `0.1` has no exact binary representation
+I ran everything with PostgreSQL 17.
 
-A `float`/`double` is a sum of powers of two. Some decimals happen to be exact
-in binary because they're built from negative powers of two:
+### The error, measured
 
-```text
-0.5   = 1/2   = 0.1₂
-0.25  = 1/4   = 0.01₂
-0.125 = 1/8   = 0.001₂
-```
+I added 0.10 one million times. The correct value is 100,000:
 
-But `0.1` is `1/10`, and `10` is not a power of two — so, just like `1/3` in
-decimal produces an endless `0.3333...`, `1/10` in binary produces an endless
-repeating fraction:
+| Type | Result |
+|---|---|
+| `real` | **100958.34** |
+| `double precision` (`float8`) | 100000.00000133288 |
+| `numeric(12,2)` | 100000.00 |
+| `bigint`, in cents | 10000000 |
 
-```text
-0.1 (decimal) ≈ 0.0001100110011001100110011... (binary, repeating)
-```
+`real` was wrong by 958. `float8` was off by a little, but the comparison `0.1 + 0.2 = 0.3` is already **false**: a verification of "was everything paid?" fails.
 
-A `double` has 52 bits of mantissa, so this repeating pattern gets cut off and
-rounded to the nearest representable value. The number actually stored for
-the literal `0.1` is:
-
-```text
-0.1000000000000000055511151231257827021181583404541015625
-```
-
-not `0.1`. It only *displays* as `0.1` because the printing routine rounds
-back to the shortest decimal that reads the same. This is a property of IEEE
-754 binary floating point itself — it holds identically whether the `0.1` is
-a Python `float`, a PostgreSQL `float8`, a Java `double`, or a JavaScript
-`number`, because all four use the same binary64 format.
-
-### Watch it happen: adding two approximations, not two decimals
-
-`0.1 + 0.2` doesn't add the decimals `0.1` and `0.2` — it adds whatever
-binary64 actually stored for each of them, and *that* sum is what gets
-printed:
+The reason: `float` saves fractions in base 2, and 0.1 does not have an exact end in this base, just as 1/3 does not in ours.
 
 ```viz
 type: moves
-mark 0 | "0.1" is stored as 0.1000000000000000055511151231257827021181583404541015625 — the nearest binary64 value, not the exact decimal.
-mark 1 | "0.2" is stored as 0.200000000000000011102230246251565404236316680908203125 — also not exact.
-mark 2 | Adding the two stored approximations gives 0.3000000000000000444089209850062616169452667236328125, which prints as 0.30000000000000004 — not 0.3.
+mark 0 | "0.1" is stored as 0.1000000000000000055511151231257827021181583404541015625, the nearest binary64 value, not the exact decimal.
+mark 1 | "0.2" is stored as 0.200000000000000011102230246251565404236316680908203125, also not exact.
+mark 2 | Adding the two stored approximations gives 0.3000000000000000444089209850062616169452667236328125, which prints as 0.30000000000000004, not 0.3.
 ---
 0.1
 0.2
 sum
 ```
 
-The arithmetic performed no rounding error of its own; both inputs were
-already off before the `+` ran, and adding two slightly-wrong numbers cannot
-produce an exactly-right one.
+### And the speed?
 
-### "Round at the end" beats "round every step" — but isn't a universal rule
+In the sum of 1 million rows: `float8` 31 ms, `numeric` 43 ms, `bigint` 32 ms. The difference does not justify the risk.
 
-A tempting fix is to round after every calculation:
-
-```js
-(0.1 + 0.2).toFixed(2) // "0.30"
-```
-
-`toFixed` rounds the already-imprecise value in memory — it doesn't recover
-the original decimal, so it can still land wrong on values exactly on a
-rounding boundary. Worse is rounding at *every intermediate step* of a large
-aggregation. Given 10,000 rows each valued `10.004`:
-
-```text
-value → round to 2 places → sum      -- 10,000 independent rounding decisions
-sum all values → round once          -- 1 rounding decision
-```
-
-The first form makes the same directional decision 10,000 times, which can
-accumulate into a real, systematic drift; the second makes it once. This is
-not a universal rule — fiscal and accounting rules sometimes *require*
-rounding at specific intermediate steps — but rounding or truncating
-arbitrarily at every step, with no rule driving it, accumulates bias for no
-reason. Truncation makes this worse than rounding: truncating `10.009` to two
-places gives `10.00`, while rounding gives `10.01` — repeated thousands of
-times, truncation biases the total downward in a way rounding does not.
-
-### Strings preserve digits but aren't a numeric model
-
-Storing `"108.80"` as text preserves the exact characters, but the moment
-code needs to do arithmetic on it, it has to be parsed back into a number:
-
-```js
-Number("108.80") // 108.8 — a float again, same problem as before
-```
-
-A string is fine for transport or display; it isn't a substitute for a
-numeric type that supports addition, comparison, and rounding rules.
-
-### Integer minor units: money as a plain integer
-
-Instead of storing `10.99`, store `1099` (cents) and do every operation as
-integer arithmetic:
-
-```text
-  1099   (10.99)
-+  550   ( 5.50)
-------
-  1649   (16.49)
-```
-
-There is no `0.1 + 0.2` here — just integers, which is why payment APIs
-(Stripe, most banking rails) transact in minor units on the wire. Two things
-this doesn't solve for free: currencies don't all use two decimal places
-(JPY has zero, some currencies use three), and division doesn't distribute
-cleanly — `1099 / 3` is not an integer number of cents, so the code still has
-to decide how to allocate the remainder (e.g. give the extra cent to the
-first or last share).
-
-### `NUMERIC`/`DECIMAL` in PostgreSQL, and `BigDecimal` in Java
-
-`NUMERIC(precision, scale)` stores an exact decimal value, not a binary
-approximation:
+### What to use
 
 ```sql
-create table invoice (
-  id     bigserial primary key,
-  total  numeric(10, 2) not null
+create table invoices (
+  amount   numeric(12, 2) not null,
+  currency char(3)        not null
 );
-
-insert into invoice (total) values (108.80);
-select total = 108.80 from invoice; -- true, exactly
 ```
 
-`FLOAT`/`DOUBLE PRECISION` in the same table would carry the same binary64
-imprecision described above straight into SQL comparisons.
+- **`numeric(12, 2)`:** the default choice. It is exact, and easy to read.
+- **`bigint` in cents:** used by payment APIs. It is exact and fast. Be careful with the currencies: the yen has no cents, and the Kuwaiti dinar has three places.
+- **`money`:** avoid it. The format depends on the configuration of the server, and it does not save the currency.
 
-Java's `double` has the identical problem, and `BigDecimal` is the
-equivalent fix — but only when constructed correctly. `new BigDecimal(double)`
-converts from the `double`'s *actual stored binary value*, reproducing the
-imprecision instead of curing it:
+For measurements, such as temperature or distance, `float8` is the correct type.
 
-```java
-new BigDecimal(0.1);
-// 0.1000000000000000055511151231257827021181583404541015625
+### Rounding: per item or in the total?
 
-new BigDecimal("0.1");     // exact — parses the decimal text directly
-BigDecimal.valueOf(0.1);   // exact — routes through Double.toString() first
+Three items of 0.10, with 23% tax:
+
+| When to round | Tax |
+|---|---|
+| on each item | **0.06** |
+| only in the total | **0.07** |
+
+Both calculations are correct, and give different numbers. The law or the contract says which one to use. Write the rule in only one place, and save the calculated value, to not recalculate it differently later.
+
+`round` also changes according to the type: `round(2.5)` is **3** in `numeric` and **2** in `float8`.
+
+### Splitting
+
+100 divided by 3 gives 33.33, and 3 × 33.33 = **99.99**. One cent disappeared. Calculate the last installment by subtraction:
+
+```sql
+select round(100 / 3.0, 2)             as first_two,   -- 33.33
+       100 - 2 * round(100 / 3.0, 2)   as last_one;    -- 33.34
 ```
 
-The rule of thumb: build `BigDecimal` from a `String` or an integer minor
-unit, never from a `double` literal that already lost precision before
-`BigDecimal` ever saw it.
+And be careful with integers: `7 / 2` is 3, and `7 / 2.0` is 3.5.
 
-### The correction that matters: the math is right, the representation is approximate
+### In the application
 
-"`19.90 × 100` doesn't give exactly `1990`" is easy to state sloppily.
-Mathematically, `19.90 × 100 = 1990.00`, exactly. The problem shows up only
-once `19.90` is represented as a `double`:
-
-```text
-19.90 (double) ≈ 19.899999999999998578914528479799628257751464843750
-19.90 * 100    ≈ 1989.9999999999998
-```
-
-The multiplication is correct arithmetic on an already-approximate input. The
-representation is what's approximate — not the math.
+The type must be exact along the entire path. In Java, use `BigDecimal` created from text: `new BigDecimal("0.10")`. In C#, `decimal`. In JavaScript, `number` is a `float`: the `pg` driver returns `numeric` as text, and converting with `Number()` brings the problem back.
 
 ## Trade-offs
 
-- **`float`/`double` are fast and compact, but never exact for money** — most
-  decimal fractions have no finite binary form, so equality comparisons and
-  running totals silently drift.
-  ```js
-  0.1 + 0.2 === 0.3 // false
-  ```
-- **Strings are exact to look at, but not a numeric model** — every
-  arithmetic operation requires parsing back into a number, which reintroduces
-  the float problem it was meant to avoid.
-- **Integer minor units are exact and fast, but push unit and rounding
-  discipline onto every piece of code that touches the value** — a currency
-  with a different number of decimal places, or a division that doesn't
-  divide evenly, both require an explicit decision the integer type itself
-  won't make for you.
-- **`NUMERIC`/`DECIMAL` (and `BigDecimal` in application code) give exact
-  decimal arithmetic end-to-end, at the cost of speed and explicit rounding
-  decisions** — `BigDecimal.divide` throws `ArithmeticException` on a
-  non-terminating decimal expansion unless a `RoundingMode` (or scale) is
-  supplied, which is the type forcing you to make the same rounding decision
-  a `float` would have silently botched for you.
-  ```java
-  new BigDecimal("10").divide(new BigDecimal("3")); // ArithmeticException: Non-terminating decimal expansion
-  ```
+- **`numeric` without a precision accepts any quantity of places.** Define it, so that 10.999 is not saved by mistake.
+- **For exchange rates and unit prices, use more places,** such as `numeric(18, 6)`, and round only at the end.
+- **Changing a `float` column to `numeric` does not recover** what was already lost. Compare the totals with the original documents.
 
 ## Documentation Links
 

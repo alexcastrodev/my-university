@@ -1,163 +1,94 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: Relações Hierárquicas Pai-Filho com Self-Joins
-summary: Expressar uma hierarquia pai-filho autorreferenciada com uma cadeia fixa de self-joins (um join por nível) e reconhecer onde a cadeia deixa de escalar e uma CTE recursiva assume.
+summary: Funcionários e gerentes na mesma tabela: como ler um ou dois níveis sem perder quem está no topo.
 ---
 ## Objective
 
-A forma mais simples de dados hierárquicos não é uma tabela de árvore separada: é uma única tabela com uma chave estrangeira autorreferenciada. `emp.mgr` guarda um valor de `empno` que aponta para outra linha de `emp`. Todo gerente também é funcionário, então a hierarquia inteira vive em uma tabela, e o "pai" de qualquer linha é encontrado seguindo `mgr` de volta até `empno`. Consultar essa relação significa fazer o join da tabela *com ela mesma*: um self-join expressa um nível de hierarquia (funcionário → gerente), dois self-joins expressam dois níveis (funcionário → gerente → gerente do gerente), e assim por diante; a quantidade de joins é fixada no momento em que a consulta é escrita e grava a profundidade que ela consegue enxergar. Isso funciona bem quando você sabe a profundidade e ela é pequena. Para hierarquias de profundidade arbitrária ou desconhecida, a cadeia fixa de self-joins deixa de escalar, e a técnica de CTE recursiva de [Recursive Hierarchy Queries and Tree Traversal](sql-recursive-hierarchy-queries) é a ferramenta certa.
+Um funcionário tem um gerente, que também é um funcionário. Uma categoria fica dentro de outra categoria. A mesma tabela aponta para ela mesma. Esta lição mostra como criar essa relação, como ler um ou dois níveis e quais erros fazem o diretor sumir do relatório.
 
 ## Use Cases
 
-- Um organograma básico: listar cada funcionário ao lado do nome do seu gerente direto, exibido como "FORD works for JONES".
-- Um organograma de dois níveis: funcionário → gerente → diretor, em que você quer os três nomes em uma linha para um relatório ou exportação.
-- Uma árvore de categorias com forma conhecida e rasa: `category.parent_id` em que a taxonomia é fixa em dois níveis (departamento → subdepartamento) e a profundidade não vai mudar.
-- Qualquer busca em que uma linha precisa ser exibida junto com os atributos do seu pai (um comentário mais o comentário que ele responde, uma linha de pedido mais a revisão do pedido pai) e só um salto é necessário.
+- Mostrar cada funcionário com o nome do gerente.
+- Listar categorias e subcategorias em um menu.
+- Descobrir quem não lidera ninguém.
 
 ## Deep Dive
 
-### Um self-join para um nível
+Rodei tudo com PostgreSQL 17. A Ana lidera a Bia e o Caio, a Bia lidera a Duda, e a Duda lidera o Edu.
 
-A tabela `emp` guarda a hierarquia em duas colunas: `empno` identifica o funcionário, `mgr` guarda o `empno` do seu gerente.
-
-```sql
-select empno, mgr
-  from emp
- order by 2;
-
-     EMPNO        MGR
----------- ----------
-      7788       7566
-      7902       7566
-      7499       7698
-      ...
-      7369       7902
-      7839              -- KING, a raiz: sem gerente, MGR é NULL
-```
-
-Para obter o *nome* do gerente de cada funcionário, faça o join de `emp` com uma segunda cópia dela mesma e case o `mgr` do filho com o `empno` do pai:
+### A tabela
 
 ```sql
-select a.ename || ' works for ' || b.ename as emps_and_mgrs
-  from emp a, emp b
- where a.mgr = b.empno;
+create table employees (
+  id         int primary key,
+  name       text not null,
+  manager_id int references employees (id),
+  check (manager_id <> id)
+);
 
-EMPS_AND_MGRS
-------------------------------
-FORD works for JONES
-SCOTT works for JONES
-JAMES works for BLAKE
-...
-SMITH works for FORD
+create index on employees (manager_id);
 ```
 
-Mecanicamente, isso é um produto cartesiano filtrado: `from emp a, emp b` produz toda combinação `empno`/`empno`, e `where a.mgr = b.empno` mantém só os pares em que `b` realmente é o gerente de `a`. Escrever com um `JOIN` explícito é a mesma consulta e se lê melhor:
+Quem está no topo tem o `manager_id` vazio. O `check` impede que uma pessoa seja a própria gerente. O índice deixa rápida a pergunta "quem são os liderados de X?", e o PostgreSQL não o cria sozinho.
+
+### Um nível
 
 ```sql
-select a.ename as employee, b.ename as manager
-  from emp a
-  join emp b on a.mgr = b.empno;
+select e.name, m.name as manager
+from employees e
+left join employees m on m.id = e.manager_id;
 ```
 
-Só o operador de concatenação de strings difere entre fornecedores; o self-join em si é idêntico em todo lugar: `||` no PostgreSQL, `concat(...)` no MySQL, `+` no SQL Server.
+A tabela aparece duas vezes, com dois nomes. Com um `join` simples, **a Ana some**, porque não tem gerente.
+
+### Dois níveis
 
 ```sql
--- MySQL
-select concat(a.ename, ' works for ', b.ename) as emps_and_mgrs
-  from emp a join emp b on a.mgr = b.empno;
-
--- SQL Server
-select a.ename + ' works for ' + b.ename as emps_and_mgrs
-  from emp a join emp b on a.mgr = b.empno;
+select e.name, m.name as manager, d.name as manager_of_manager
+from employees e
+left join employees m on m.id = e.manager_id
+left join employees d on d.id = m.manager_id;
 ```
 
-Há uma armadilha que vale nomear: um inner join **descarta a raiz**. `KING` tem `mgr IS NULL`, e `NULL = b.empno` nunca é verdadeiro, então `KING` nunca aparece no resultado acima. Manter a raiz exige um outer join:
+Cada nível pede mais um `join`. Para um menu com exatamente dois níveis, isso é ótimo. Se a profundidade varia, use recursão (veja `sql-recursive-hierarchy-queries`).
+
+### Quem não lidera ninguém?
+
+| Consulta | Resultado |
+|---|---|
+| `where id not in (select manager_id from employees)` | **ninguém** |
+| `where not exists (...)` | Caio e Edu |
+
+A primeira falha por causa do `manager_id` vazio da Ana. Um único `null` na lista faz o `not in` não devolver nada. A certa:
 
 ```sql
-select a.ename as employee, b.ename as manager
-  from emp a
-  left join emp b on a.mgr = b.empno;
-
-ENAME      MGR
----------- ----------
-FORD       JONES
-...
-SMITH      FORD
-KING                    -- a raiz agora aparece, com gerente NULL
+select e.name
+from employees e
+where not exists (select 1 from employees x where x.manager_id = e.id);
 ```
 
-Uma subconsulta escalar é uma formulação equivalente e tem o mesmo comportamento de preservar NULL que o left join, o que às vezes a torna a forma mais intuitiva de ler a relação:
+### Quantas pessoas cada um lidera diretamente?
 
 ```sql
-select a.ename,
-       (select b.ename from emp b where b.empno = a.mgr) as mgr
-  from emp a;
+select m.name, count(e.id) as people
+from employees m
+left join employees e on e.manager_id = m.id
+group by m.id, m.name;
 ```
 
-### Dois self-joins para dois níveis
+`count(e.id)`, e não `count(*)`, para o Caio dar 0. Agrupe pelo `id`: duas pessoas podem ter o mesmo nome.
 
-Cada nível adicional de hierarquia custa mais uma cópia da tabela na cláusula `FROM` e mais um predicado de join. O funcionário `MILLER` trabalha para `CLARK`, que trabalha para `KING`: três níveis, então três aliases e dois joins:
+### Apagar alguém do meio
 
-```sql
-select a.ename as leaf,
-       b.ename as branch,
-       c.ename as root
-  from emp a
-  join emp b on a.mgr = b.empno
-  join emp c on b.mgr = c.empno
- where a.ename = 'MILLER';
-
-LEAF     BRANCH   ROOT
--------- -------- --------
-MILLER   CLARK    KING
-```
-
-Formatado como o caminho de uma coluna do livro:
-
-```sql
-select a.ename || '-->' || b.ename || '-->' || c.ename
-       as leaf___branch___root
-  from emp a
-  join emp b on a.mgr = b.empno
-  join emp c on b.mgr = c.empno
- where a.ename = 'MILLER';
-
-LEAF___BRANCH___ROOT
----------------------
-MILLER-->CLARK-->KING
-```
-
-O padrão é completamente regular, e essa regularidade é exatamente o problema. Um terceiro nível é um quarto alias e um terceiro join:
-
-```sql
-select a.ename, b.ename, c.ename, d.ename
-  from emp a
-  join emp b on a.mgr = b.empno
-  join emp c on b.mgr = c.empno
-  join emp d on c.mgr = d.empno;
-```
-
-Duas coisas pioram ao mesmo tempo. Primeiro, a cadeia de joins cresce linearmente com a profundidade: `n` níveis significam `n-1` joins, `n` aliases e `n` colunas para projetar, tudo digitado à mão. Segundo, e pior, os inner joins **filtram em silêncio**: a consulta de quatro aliases acima só retorna funcionários que têm uma cadeia completa de quatro níveis de gerentes acima deles, então `MILLER` (com só três níveis) desaparece por completo. Fazer os ramos mais rasos sobreviverem significa trocar todo join por `LEFT JOIN` e depois aplicar coalesce sobre as colunas possivelmente `NULL`, e é aí que a legibilidade despenca:
-
-```sql
-select a.ename,
-       coalesce(d.ename, c.ename, b.ename, a.ename) as topmost_known
-  from emp a
-  left join emp b on a.mgr = b.empno
-  left join emp c on b.mgr = c.empno
-  left join emp d on c.mgr = d.empno;
-```
-
-Passados dois ou três níveis, a cadeia de self-joins está respondendo a pergunta errada: ela só consegue expressar uma hierarquia cuja profundidade é uma constante conhecida ao escrever a consulta, e árvores reais raramente são assim. É exatamente essa lacuna que as CTEs recursivas fecham: uma consulta `WITH RECURSIVE` sobe (ou desce) a hierarquia a partir de uma linha inicial até acabarem os pais, sem nenhuma contagem de joins gravada no texto. Veja [Recursive Hierarchy Queries and Tree Traversal](sql-recursive-hierarchy-queries) para essa técnica e para a classificação em folha/ramo/raiz que decorre dela.
+Com a chave estrangeira simples, apagar a Bia dá erro, porque a Duda aponta para ela. Decida antes: mover as pessoas para o gerente de cima, ou deixá-las sem gerente (`on delete set null`). Evite `on delete cascade` aqui: apagar a Ana apagaria a empresa inteira.
 
 ## Trade-offs
 
-- **Simples e rápido para hierarquias rasas e de profundidade fixa, inútil para profundidade variável.** Um self-join de um ou dois níveis é um join comum: o planejador o enxerga como tal, um índice em `empno` (normalmente a chave primária) torna a busca uma sondagem de índice barata por linha, e não há maquinário de recursão envolvido. Mas a profundidade fica gravada no texto da consulta, então uma hierarquia que pode ter dois níveis para uma linha e seis para outra não pode ser expressa de jeito nenhum.
-- **Inner joins descartam em silêncio as linhas que não alcançam a profundidade exigida.** Este é o modo de falha que morde em produção, porque produz um *resultado menor que parece correto* em vez de um erro: uma consulta de três aliases não retorna nada para um funcionário cujo gerente não tem gerente, e a raiz da árvore some de um join de um nível porque `mgr IS NULL` nunca casa. `LEFT JOIN` corrige isso, ao custo de toda coluna do pai virar anulável e toda expressão seguinte precisar de `COALESCE`.
-- **A legibilidade piora a cada nível de join.** Um self-join se lê bem, dois ainda dá para acompanhar, três é uma parede de aliases de uma letra em que `c.mgr = d.empno` não dá nenhuma pista de qual nível representa. Não há sintaxe para tornar `a`/`b`/`c`/`d` autoexplicativos além de renomeá-los (`employee`, `manager`, `director`), o que ajuda, mas não impede a consulta de crescer linearmente.
-- **A sintaxe é genuinamente estável; o que mudou foi o julgamento.** Um self-join é só um join com dois aliases sobre a mesma tabela; PostgreSQL, MySQL e SQL Server o suportam sem mudanças há décadas, e nada nas soluções 13.1/13.2 do livro está descontinuado. O que mudou desde a primeira edição foi a alternativa: CTEs recursivas agora estão disponíveis em todo engine relevante (o MySQL as ganhou no 8.0), então "encadear mais self-joins" é uma escolha deliberada para dados sabidamente rasos, e não a única opção para árvores mais profundas.
-- **Só o operador de concatenação é uma questão de portabilidade.** `||` vs. `CONCAT()` vs. `+` diferem entre fornecedores, mas isso é um detalhe de formatação de string por cima: o join em si é portado literalmente. Selecionar as colunas do pai separadamente em vez de concatená-las evita a diferença por completo e mantém a consulta independente do engine.
+- **A tabela só guarda o presente.** Para "quem era o gerente em março?", você precisa de uma tabela com períodos.
+- **Uma pessoa com dois gerentes não cabe.** Nesse caso, a relação vira uma tabela separada.
+- **O `check` não impede ciclos maiores,** como a Ana ser liderada pelo Edu.
 
 ## Documentation Links
 
