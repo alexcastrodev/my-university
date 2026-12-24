@@ -1,99 +1,94 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Spring Boot layers auto-configuration and component scanning on top of the Spring TestContext framework. The single annotation `@SpringBootTest` bootstraps a full application context for a test: it locates the Boot configuration, scans the test class's package and subpackages for beans, applies auto-configuration, and then autowires whatever the test asks for. This turns the multi-annotation setup of plain Spring (`@ExtendWith(SpringExtension.class)` + `@ContextConfiguration`) into one opinionated entry point for integration testing a Boot application.
+Spring Boot can start the whole application for a test, or only a part of it. This lesson shows how to choose, and how to avoid the main reason for slow suites: starting the application again without need. I measured it.
 
 ## Use Cases
 
-- Integration-testing a feature end to end with the real bean graph — controllers, services, repositories — loaded exactly as the app would wire them.
-- Testing behavior that spans several collaborating beans (publishing a Spring event and asserting listeners reacted) where mocking everything would defeat the purpose.
-- Migrating a plain Spring test to Boot: dropping `@ContextConfiguration` in favor of `@SpringBootTest`'s component scan.
-- Pulling extra fixture beans into the context for a test via `@Import(SomeBuilder.class)` without polluting production configuration.
-- Bridging legacy XML wiring into a Boot test with `@ImportResource` while migrating configuration to annotations/Java config.
+- Test a purchase from the service to the database.
+- Test only a controller or only a query.
+- Discover why the suite takes 15 minutes.
 
 ## Deep Dive
 
-### `@SpringBootTest` = context + component scan + auto-config
+I ran everything with Spring Boot 4.2.1 and PostgreSQL 17.
 
-`@SpringBootTest` starts the application context the way Spring Boot would at runtime. It searches the current test class's package and its subpackages for bean definitions, so beans there are discovered and can be autowired directly into the test:
+### Choose how much to start
 
-```java
-@SpringBootTest
-@Import(FlightBuilder.class)               // brings in the Flight + Country fixture beans
-public class FlightTest {
-    @Autowired
-    private Flight flight;                  // discovered/imported and injected
+| Annotation | Starts | Use for |
+|---|---|---|
+| none | nothing: only `new` | business rules |
+| `@WebMvcTest(X.class)` | the controller, validation, error handling | routes, JSON, status |
+| `@DataJpaTest`, `@JdbcTest` | the database part | queries and mapping |
+| `@SpringBootTest` | everything | a complete path, configuration |
 
-    @Autowired
-    private RegistrationManager registrationManager;  // found by component scan
+Start from the top of the table. If a test does not need Spring, do not use Spring.
 
-    @Test
-    void testFlightPassengersRegistration() {
-        for (Passenger passenger : flight.getPassengers()) {
-            assertFalse(passenger.isRegistered());
-            registrationManager.getApplicationContext()
-                .publishEvent(new PassengerRegistrationEvent(passenger));
-        }
-        for (Passenger passenger : flight.getPassengers()) {
-            assertTrue(passenger.isRegistered());
-        }
-    }
-}
-```
-
-No `@ExtendWith` is written here: `@SpringBootTest` is meta-annotated with `@ExtendWith(SpringExtension.class)`, so the extension is applied transitively.
-
-### Mixing in existing configuration
-
-While migrating, a Boot test can still consume beans defined the old way. `@ImportResource` pulls in an XML context; `@EnableAutoConfiguration` (implied by `@SpringBootTest`, but shown here explicitly in the book's migration step) triggers Boot's auto-configuration:
+### A test with everything
 
 ```java
 @SpringBootTest
-@EnableAutoConfiguration
-@ImportResource("classpath:application-context.xml")  // legacy XML beans
-class RegistrationTest {
-    @Autowired
-    private RegistrationManager registrationManager;   // still autowired
+@Import(Database.class)
+class SignUpTest {
+  @Autowired CustomerService service;
+  @Autowired Customers customers;
+
+  @Test
+  void savesTheCustomer() {
+    service.create("ana@example.com");
+
+    assertTrue(customers.findByEmail("ana@example.com").isPresent());
+  }
 }
 ```
 
-This is the "gentle migration" path: keep the XML beans working under Boot, then move them to Java config incrementally.
-
-### Book vs. today: test slices instead of always loading everything
-
-> The book (Spring Boot 2.x, 2020) reaches for `@SpringBootTest` for its examples, loading the whole context each time. Spring Boot also ships **test slices** — annotations that load only the beans for one layer, making tests much faster and more focused:
+And the database, shared by all the test classes:
 
 ```java
-@WebMvcTest(CountryController.class)   // only the web layer (controllers, MVC infra)
-class CountryControllerTest { /* no service/repository beans loaded */ }
-
-@DataJpaTest                            // only JPA repositories + an embedded DB
-class PassengerRepositoryTest { /* controllers/services not loaded */ }
+@TestConfiguration(proxyBeanMethods = false)
+class Database {
+  @Bean
+  @ServiceConnection
+  PostgreSQLContainer postgres() {
+    return new PostgreSQLContainer("postgres:17");
+  }
+}
 ```
 
-> Reach for `@SpringBootTest` when you genuinely need the full context (true end-to-end integration); reach for a slice when you're testing one layer. The book's approach still works — it's just heavier than necessary for single-layer tests.
+`@ServiceConnection` fills in the address, user and password. You do not write a URL.
+
+### Spring keeps the application between classes
+
+Starting is slow, so Spring reuses the same application when the configuration is **identical**. I measured classes with one simple test each:
+
+| Class | Time | New application? |
+|---|---|---|
+| the first | 3.7 s, with PostgreSQL | yes |
+| the same configuration | **0.004 s** | no |
+| with a `@MockitoBean` | 0.29 s | **yes** |
+| with `properties = "a.b=1"` | 0.18 s | **yes** |
+
+My application is very small. In a real one, each "yes" can cost 5 to 20 seconds. Twenty classes with different mocks are twenty applications.
+
+### How to keep the suite fast
+
+1. Put the common annotations in **one** base class or annotation, and use it in all of them.
+2. If several classes need the same mock, declare it in the base class.
+3. Avoid `@DirtiesContext`: it throws away the application. Clean the data instead (see `database-testing-lifecycle-and-scope`).
+4. To see how many applications start, count the Spring logo in the log of the tests.
+
+### With or without a real server
+
+By default, `@SpringBootTest` does not open a port. With `webEnvironment = RANDOM_PORT`, there is a real server, and the test makes HTTP calls. Use it when the server matters: filters, error page, headers. In this mode, `@Transactional` in the test does **not** undo what the server saved (see `database-testing-prerequisites-and-transactions`).
 
 ## Trade-offs
 
-- **Full-context tests are the slowest kind** — `@SpringBootTest` boots the entire application, so a suite of them is far slower than sliced or unit tests; the context is cached and reused across classes with identical configuration, but a full context is still expensive to build the first time.
-- **Component scan depends on package placement** — `@SpringBootTest` scans the test class's package and subpackages, so a bean defined outside that tree is silently not found and autowiring fails:
-
-```java
-@Autowired
-private RegistrationManager registrationManager; // fails if the bean lives outside the scanned package tree
-```
-
-- **Convenience hides what's loaded** — because one annotation pulls in auto-configuration and a full scan, it's easy to depend on a bean you didn't realize was there, making the test's true dependency surface larger and more fragile than a slice that loads a known, minimal set.
-- **`@MockBean` has moved on** — the book replaces real beans with `@MockBean`; since Spring Boot 3.4 / Spring Framework 6.2, `@MockBean` and `@SpyBean` are deprecated in favor of `@MockitoBean` and `@MockitoSpyBean` (now part of the framework, not Boot):
-
-```java
-// book (Boot 2.x)         →   today (Boot 3.4+ / Framework 6.2+)
-// @MockBean                    @MockitoBean
-private CountryRepository countryRepository;
-```
+- **A slice does not prove that the parts fit together.** Have at least one `@SpringBootTest`.
+- **`@MockBean` no longer exists.** It was removed in Spring Boot 4. Use `@MockitoBean`.
+- **The test must be in a package below the main class.** Spring looks for the configuration going up from the package of the test.
 
 ## Lab
 

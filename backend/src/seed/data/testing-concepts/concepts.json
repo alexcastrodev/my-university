@@ -877,7 +877,7 @@
     "session": "Spring and Database Testing",
     "category": "Spring",
     "title": "Testing Spring Boot Applications",
-    "summary": "Bootstrapping a full application context with @SpringBootTest — component scanning, auto-configuration, and bean autowiring — plus today's faster test slices (@WebMvcTest, @DataJpaTest) and the @MockBean→@MockitoBean change, from JUnit in Action, Third Edition, Ch. 17.",
+    "summary": "How much of the application to start in each test, and why a different mock per class makes the suite slow, with measured times.",
     "publishedAt": "2026-08-06",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/testing-concepts/spring-boot-testing",
     "references": [
@@ -909,7 +909,7 @@
     "session": "Spring and Database Testing",
     "category": "Spring",
     "title": "Testing a REST API with MockMvc",
-    "summary": "Driving a Spring REST controller through MockMvc — simulated HTTP requests, status/content-type/jsonPath assertions, and a mocked data layer — with today's @WebMvcTest slice, @MockitoBean (replacing @MockBean), and the Spring 6 NestedServletException change, from JUnit in Action, Third Edition, Ch. 18.",
+    "summary": "How to test routes, validation and JSON with MockMvc, and how to notice a password in the response or a forgotten @Valid.",
     "publishedAt": "2026-08-06",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/testing-concepts/spring-rest-api-testing-mockmvc",
     "references": [
@@ -946,7 +946,7 @@
     "session": "Spring and Database Testing",
     "category": "Spring",
     "title": "Testing JDBC and Spring JDBC",
-    "summary": "Testing data-access code against an in-memory database — from raw JDBC (Connection/PreparedStatement/ResultSet) to Spring's JdbcTemplate/NamedParameterJdbcTemplate — with notes on obsolete Class.forName driver loading, injected JdbcTemplate over JdbcDaoSupport, and the @JdbcTest slice, from JUnit in Action, Third Edition, Ch. 19.1–19.3.",
+    "summary": "How to test SQL with a real database, the cases that find errors, and why a search for % can return the whole table.",
     "publishedAt": "2026-08-06",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/testing-concepts/testing-jdbc-and-spring-jdbc",
     "references": [
@@ -978,7 +978,7 @@
     "session": "Spring and Database Testing",
     "category": "Spring",
     "title": "Testing JPA and Hibernate",
-    "summary": "Testing a JPA/Hibernate persistence layer — entity mapping, persistence.xml, and EntityManager queries against a test database — with the critical javax→jakarta package move (Hibernate 6 / Spring 6), the @DataJpaTest slice, and Testcontainers for real-database integration tests, from JUnit in Action, Third Edition, Ch. 19.4–19.6.",
+    "summary": "Why a JPA test can pass without reading the database, how to solve it with flush and clear, and how to count the queries of a list.",
     "publishedAt": "2026-08-06",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/testing-concepts/testing-jpa-hibernate",
     "references": [
@@ -1013,7 +1013,7 @@
     "slug": "database-testing-prerequisites-and-transactions",
     "category": "Java",
     "title": "Database Testing Prerequisites and Transaction Management",
-    "summary": "Why schema and reference data belong in source control, why migration-based delivery beats state-based once real data exists (the data-motion argument), and why integration tests need a separate transaction per arrange/act/assert section instead of reusing one session.",
+    "summary": "Three production errors that disappear when the test has @Transactional, when to use the annotation, and a trap with base classes.",
     "publishedAt": "2026-08-17",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/testing-concepts/database-testing-prerequisites-and-transactions",
     "references": [
@@ -1040,7 +1040,7 @@
     "slug": "database-testing-lifecycle-and-scope",
     "category": "Java",
     "title": "Test Data Lifecycle and What to Test at the Database Layer",
-    "summary": "Why cleaning up test data at the start beats the end, why in-memory databases still don't belong in integration tests despite Testcontainers changing the container-overhead trade-off, and why reads and repositories deserve a lower testing bar than writes.",
+    "summary": "How to clean the database between tests, why at the beginning and with truncate, and what is worth testing with a real database.",
     "publishedAt": "2026-08-17",
     "references": [
       {
