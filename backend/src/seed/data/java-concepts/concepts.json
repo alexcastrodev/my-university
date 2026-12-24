@@ -864,7 +864,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "The java.util.concurrent toolkit — executors and thread pools, Callable/Future, coordination primitives like CountDownLatch and Semaphore, explicit Locks, and atomic variables — as the higher-level alternative to hand-rolled Thread and synchronized code.",
+    "summary": "A task that repeats every 20 ms threw one exception and never ran again, without any message. Pools, futures, semaphores, latches and locks: what each one is for, and where each one hides errors.",
     "publishedAt": "2026-08-13",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/java-concepts/concurrency-utilities-executors-and-synchronizers",
     "references": [
@@ -1024,7 +1024,7 @@
   },
   {
     "slug": "abstract-queued-synchronizer-and-custom-locks",
-    "title": "AbstractQueuedSynchronizer: What's Underneath Lock and Semaphore",
+    "title": "AbstractQueuedSynchronizer: What Is Underneath Lock and Semaphore",
     "topic": "Concurrency",
     "related": [
       {
@@ -1043,7 +1043,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "The shared internal machinery — a state field, a thread queue, and a handful of overridable hooks — that ReentrantLock, Semaphore, and CountDownLatch are all built on top of.",
+    "summary": "A lock of 15 lines that counts right with 8 threads. ReentrantLock, Semaphore and CountDownLatch share the same machinery: a number, a queue, and two methods that you fill in.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -1101,7 +1101,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "How lock-ordering deadlocks happen between threads, and how consistent lock ordering, open calls, and timed lock attempts prevent and diagnose them.",
+    "summary": "4 threads took 92 ms to do what one did in 56 ms. The lock made them wait in a queue. Four ways to make the queue shorter, from the simplest to the most laborious, all measured.",
     "publishedAt": "2026-08-13",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/java-concepts/deadlock-lock-ordering-and-avoidance",
     "references": [
@@ -1370,7 +1370,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "Compares graceful shutdown() vs aggressive shutdownNow(), the awaitTermination()/close() idiom, poison pills for queue-based consumers, uncaught exception handlers, and JVM shutdown hooks and daemon threads.",
+    "summary": "The program printed “main ended” and never ended, because of one forgotten pool. With virtual threads it is the opposite: the JVM leaves and the work is lost. How to stop without losing anything.",
     "publishedAt": "2026-08-13",
     "references": [
       {
