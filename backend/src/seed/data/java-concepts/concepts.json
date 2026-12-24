@@ -2234,7 +2234,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "Why a stream is a lazy, single-use conduit rather than a data structure, how the pipeline shape (source → intermediate ops → terminal op) makes filter-then-findFirst short-circuit instead of scanning everything, how Collectors and the primitive stream specializations work under the hood, and when parallel streams actually help.",
+    "summary": "A stream over 1 million numbers looked at only 7 of them. Each element walks the whole path before the next one starts, and nothing runs without a final step. How to read, write and choose a stream.",
     "publishedAt": "2026-08-05",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/java-concepts/stream-api-fundamentals",
     "references": [
@@ -2745,7 +2745,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "Deep dive into multi-level Collectors (groupingBy, partitioningBy, toMap, teeing, custom Collector.of) and the mechanics and pitfalls of parallel streams.",
+    "summary": "Joining 100,000 numbers in parallel with forEach went wrong in 15 out of 20 tries, one of them with less than half of the data. How to group and add with collectors, and when parallel is worth it.",
     "publishedAt": "2026-08-21",
     "references": [
       {
@@ -3382,7 +3382,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "Optional exists to make 'this might not have a value' part of a method's return type instead of a null a caller has to remember to check — and why the JDK itself warns against using it as a field, a parameter, or inside a collection, plus the isPresent()-then-get() anti-pattern and the orElse-vs-orElseGet eagerness trap that trip up most first uses.",
+    "summary": "The user existed, and even so the code created a guest: orElse always runs what is inside it. How to use Optional to say that there may be no answer, and where not to put it.",
     "publishedAt": "2026-08-18",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/java-concepts/optional-correct-usage",
     "references": [
