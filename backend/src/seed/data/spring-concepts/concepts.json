@@ -5472,7 +5472,7 @@
       },
       {
         "label": "Spring Batch API — ChunkOrientedStepBuilder",
-        "url": "https://docs.spring.io/spring-batch/docs/6.0.0-M2/api/org/springframework/batch/core/step/builder/ChunkOrientedStepBuilder.html",
+        "url": "https://docs.spring.io/spring-batch/reference/api/org/springframework/batch/core/step/builder/ChunkOrientedStepBuilder.html",
         "type": "doc"
       },
       {
@@ -5952,7 +5952,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How Spring Batch's ItemReader contract and FlatFileItemReader turn delimited, fixed-width, multiline, heterogeneous, and JSON file records into domain objects, and the modern builder and JsonItemReader equivalents of the book's XML configuration.",
+    "summary": "How to read CSV, fixed-width and JSON files with Spring Batch, and what happens with wrong charsets, swapped columns, empty lines and decimal commas, case by case.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -5996,7 +5996,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "Stream large XML input one fragment at a time with StaxEventItemReader and a Spring OXM unmarshaller, and process an ordered set of files as one continuous item stream with MultiResourceItemReader.",
+    "summary": "How to read a large XML one element at a time and several files as one, and why strict(true) prevents a job from finishing with success without reading anything.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -6040,7 +6040,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How Spring Batch streams rows from relational databases with cursor-based and paging item readers over JDBC and ORM, and how today's builder APIs and relocated packages differ from the book's XML configuration.",
+    "summary": "How to read large tables with a cursor or in pages, why the cursor needs fetchSize on PostgreSQL, and two configurations that skip rows while the job finishes as COMPLETED.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -6089,7 +6089,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How Spring Batch plugs non-standard input into a chunk step—reusing an existing bean method with ItemReaderAdapter, draining a queue with JmsItemReader, and hand-writing a custom ItemReader made restartable via ItemStream—and how those classes moved to the org.springframework.batch.infrastructure.item.* packages in Spring Batch 6.0.",
+    "summary": "How to write a Spring Batch reader for a paginated API that continues from where it stopped, and why a reader over a list reads nothing in the second execution without @StepScope.",
     "publishedAt": "2026-08-06",
     "references": [
       {

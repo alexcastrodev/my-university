@@ -1,244 +1,106 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "ItemReaders Customizados e de Serviço no Spring Batch"
-summary: Como o Spring Batch encaixa entradas fora do padrão em um step de chunks (reaproveitando um método de bean existente com ItemReaderAdapter, consumindo uma fila com JmsItemReader e escrevendo à mão um ItemReader customizado tornado reiniciável via ItemStream), e como essas classes foram movidas para os pacotes org.springframework.batch.infrastructure.item.* no Spring Batch 6.0.
+summary: Como escrever um reader do Spring Batch para uma API paginada que continua de onde parou, e por que um reader sobre uma lista não lê nada na segunda execução sem @StepScope.
 ---
 ## Objective
 
-Arquivos e bancos de dados cobrem a maior parte do input de batch, mas às vezes os
-dados vivem atrás de um serviço Spring existente, chegam numa destination JMS, ou
-estão numa fonte para a qual o Spring Batch não distribui nenhum reader. Os três casos
-ainda se reduzem ao mesmo contrato de um método: `ItemReader<T>.read()` retorna o
-próximo item, ou `null` no fim do input, alimentando um item por vez num chunk step
-(veja `spring-batch-chunk-processing`). Este conceito cobre três formas de originar
-esse input — reaproveitando um método de bean, drenando uma fila, e escrevendo um
-reader na mão.
-
-`ItemReaderAdapter` transforma qualquer método de bean existente num reader;
-`JmsItemReader` puxa uma mensagem por `read()`; e um `ItemReader` customizado
-implementa o contrato diretamente, adicionando `ItemStream` quando precisa ser
-restartable. Diferente do `FlatFileItemReader` (`spring-batch-reading-flat-files`) ou
-dos readers cursor e paging de JDBC/JPA (`spring-batch-database-item-readers`), o
-adapter e os readers JMS não persistem automaticamente sua posição, então retomar de
-onde parou é algo que você abre mão ou implementa você mesmo em cima do execution
-context.
+Às vezes os dados vêm de uma API ou de um serviço que já existe, e não há um reader pronto. Esta lição mostra como escrever um que continua de onde parou. Mostra também por que um reader sobre uma lista funciona no primeiro dia e não lê **nada** no segundo.
 
 ## Use Cases
 
-- Reaproveitar um `ProductService` existente (um POJO, um DAO, ou um proxy EJB3
-  remoto) que já retorna objetos de domínio, em vez de duplicar sua lógica de acesso a
-  dados dentro de um reader.
-- Drenar uma fila ou tópico JMS durante uma janela de batch agendada para conter o
-  ritmo de um processamento custoso, em vez de reagir a cada mensagem no instante em
-  que ela chega.
-- Ler de uma fonte sem reader embutido — listando arquivos de um diretório, percorrendo
-  uma estrutura em memória, ou paginando uma API web remota.
-- Tornar um reader escrito à mão restartable para que um job que falhou retome no
-  próximo item não lido em vez de reler tudo desde o início.
+- Importar dados da API paginada de um parceiro.
+- Reutilizar uma consulta que um serviço já faz.
+- Continuar depois de um erro, sem pedir tudo de novo.
 
 ## Deep Dive
 
-### Reaproveitando um serviço Spring como reader: `ItemReaderAdapter`
+Testei tudo com Spring Batch 6.1.
 
-`ItemReaderAdapter` delega cada `read()` a um método configurado num bean alvo. O
-contrato é restrito: o método delegate precisa não receber **parâmetro nenhum** e
-retornar **um item** do tipo do reader (ou `null` no fim). Como serviços normalmente
-devolvem uma `List` inteira, você envolve o serviço num adapter fino que distribui
-elementos um de cada vez:
+### O contrato
+
+O `read()` devolve um item por chamada e `null` quando não há mais. Isso é tudo de que um reader precisa.
+
+### Uma lista curta: `ListItemReader`
 
 ```java
-public class ProductServiceAdapter implements InitializingBean {
-    private ProductService productService;
-    private List<Product> products;
-
-    public void afterPropertiesSet() {
-        this.products = productService.getProducts();   // load once at startup
-    }
-
-    public Product nextProduct() {                      // no args, one item or null
-        return products.isEmpty() ? null : products.remove(0);
-    }
-
-    public void setProductService(ProductService productService) {
-        this.productService = productService;
-    }
+@Bean
+@StepScope
+ListItemReader<Product> productReader(ProductService service) {
+  return new ListItemReader<>(service.findPending());
 }
 ```
 
-`targetObject` mais `targetMethod` são toda a configuração — a cada `read()` o adapter
-invoca `nextProduct()` e retorna o resultado:
+**O `@StepScope` é obrigatório aqui.** Um reader é um bean comum, e a lista dele acaba depois da primeira execução. Sem o escopo, em uma aplicação que fica rodando:
 
-```xml
-<bean id="productItemReader"
-      class="org.springframework.batch.item.adapter.ItemReaderAdapter">
-  <property name="targetObject" ref="productServiceAdapter"/>
-  <property name="targetMethod" value="nextProduct"/>
-</bean>
+| Execução | Itens lidos | Status |
+|---|---|---|
+| primeira | 2 | `COMPLETED` |
+| segunda | **0** | `COMPLETED` |
 
-<bean id="productServiceAdapter"
-      class="com.manning.sbia.reading.service.ProductServiceAdapter">
-  <property name="productService" ref="productService"/>
-</bean>
-```
+O mesmo acontece com o `ItemReaderAdapter` sobre um objeto que guarda a lista, como no livro de 2012. Com o `@StepScope`, a lista é carregada de novo a cada execução.
 
-A mesma configuração de reader funciona para um EJB3 remoto se você trocar o delegate
-por um proxy `<jee:remote-slsb>` — o Spring Remoting (Hessian/Burlap) faz o serviço
-remoto parecer local. A pegadinha: o delegate está inteiramente fora do Spring Batch,
-então nada é escrito no execution context e esse reader **não é restartable**.
+### Uma API em páginas, com reinício
 
-### Lendo de uma fila: `JmsItemReader`
-
-O Spring Batch monta seu suporte a JMS em cima do `JmsTemplate` do Spring. Cada
-`read()` recebe um payload de mensagem da destination default do template:
-
-```xml
-<bean id="productItemReader"
-      class="org.springframework.batch.item.jms.JmsItemReader">
-  <property name="itemType" value="com.manning.sbia.reading.Product"/>
-  <property name="jmsTemplate" ref="jmsTemplate"/>
-</bean>
-
-<bean id="jmsTemplate" class="org.springframework.jms.core.JmsTemplate">
-  <property name="connectionFactory" ref="jmsFactory"/>
-  <property name="defaultDestination" ref="productDestination"/>
-  <property name="receiveTimeout" value="500"/>
-  <property name="sessionTransacted" value="true"/>
-</bean>
-```
-
-`itemType` diz ao reader a classe do payload (defina como `Message` para receber a
-mensagem JMS crua). Por que ler uma fila a partir de um batch, se JMS é orientado a
-eventos? Para **conter o ritmo**: você adia o processamento custoso para uma janela
-escolhida (à noite, a cada dez minutos) e dosifica a carga de hardware em vez de
-processar cada chegada imediatamente.
-
-A ressalva transacional importa aqui. O consumo JMS é transacional, então um chunk que
-sofre rollback pode fazer com que a mesma mensagem seja **reentregue** — o próprio
-contrato de `ItemReader.read()` avisa que "num contexto transacional, o caller pode
-receber o mesmo item duas vezes ... se a primeira chamada estava numa transação que
-sofreu rollback." Um step alimentado por JMS precisa, portanto, tolerar duplicatas com
-escritas idempotentes ou chaves de deduplicação, o que se conecta diretamente com o
-tratamento de retry e skip (`spring-batch-fault-tolerant-step-configuration`).
-
-### Escrevendo um `ItemReader` customizado (e tornando-o restartable)
-
-Quando nenhum reader embutido serve, implemente `ItemReader<T>` diretamente. O contrato
-inteiro é um método: retornar itens um a um, e `null` para sinalizar fim de input. O
-Spring Batch chama `read()` até que ele retorne `null`:
+O `AbstractItemCountingItemStreamItemReader` já conta os itens e salva a posição. Você só escreve como ler:
 
 ```java
-public class ListDirectoryItemReader implements ItemReader<File> {
-    private final List<File> files;
+class PartnerReader extends AbstractItemCountingItemStreamItemReader<Product> {
 
-    public ListDirectoryItemReader(File directory) {
-        if (directory == null || !directory.isDirectory()) {
-            throw new IllegalArgumentException("The specified file must be a directory.");
-        }
-        this.files = new ArrayList<>(Arrays.asList(directory.listFiles()));
-    }
+  private final PartnerApi api;
+  private int page;
+  private Iterator<Product> items = Collections.emptyIterator();
 
-    public File read() {
-        return files.isEmpty() ? null : files.remove(0);
+  PartnerReader(PartnerApi api) {
+    this.api = api;
+    setName("partnerReader");
+  }
+
+  @Override
+  protected Product doRead() {
+    if (!items.hasNext()) {
+      items = api.page(page++).iterator();
     }
+    return items.hasNext() ? items.next() : null;
+  }
+
+  @Override
+  protected void doOpen() {
+    page = 0;
+    items = Collections.emptyIterator();
+  }
+
+  @Override
+  protected void doClose() {}
 }
 ```
 
-Isso funciona, mas é stateful e esquece sua posição: num restart ele começa do zero.
-Para retomar de onde parou, também implemente `ItemStream` — ou o combinado
-`ItemStreamReader` — que adiciona três hooks de ciclo de vida ao redor de `read()` que
-salvam e restauram a posição no `ExecutionContext` do step:
+Testei com 50 itens, chunks de 8 e um erro no meio:
 
-```java
-public class ListDirectoryItemReader implements ItemStreamReader<File> {
-    private static final String INDEX_KEY = "current.index";
-    private List<File> files;
-    private int currentIndex = 0;
+| Execução | Itens gravados no total |
+|---|---|
+| primeira, com o erro | 24 |
+| reinício | 50, sem repetir nenhum |
+| uma execução nova | 50 de novo, desde o início |
 
-    public File read() {
-        return currentIndex < files.size() ? files.get(currentIndex++) : null;
-    }
+- **O `setName`** é necessário: é a chave com que a posição é salva.
+- **O `doOpen`** precisa voltar ao início. Sem isso, a segunda execução continuaria da última página.
 
-    public void open(ExecutionContext ctx) throws ItemStreamException {
-        currentIndex = ctx.containsKey(INDEX_KEY) ? (int) ctx.getLong(INDEX_KEY) : 0;
-    }
+### Deixando o reinício mais rápido
 
-    public void update(ExecutionContext ctx) throws ItemStreamException {
-        ctx.putLong(INDEX_KEY, currentIndex);          // persisted at each chunk commit
-    }
+Por padrão, o reinício lê e descarta os itens até chegar à posição. No meu teste, ele pediu todas as páginas de novo. Se a API permite pedir uma certa página, escreva o `jumpToItem(int index)` e vá direto a ela.
 
-    public void close() throws ItemStreamException { }
-}
-```
+### Mensagens de uma fila
 
-O Spring Batch chama `open` uma vez quando o step começa (restaurando `current.index`
-se uma execução anterior o armazenou), `update` a cada commit de chunk (então a última
-posição é salva dentro da mesma transação), e `close` no final. Como a posição viaja no
-`ExecutionContext` persistido — o mesmo mecanismo que os readers embutidos de arquivo e
-banco de dados usam (`spring-batch-reading-flat-files`,
-`spring-batch-database-item-readers`) e que listeners de step/job também conseguem ler
-(`spring-batch-execution-listeners`) — um restart retoma no próximo item não lido. O
-adapter e os readers JMS acima pulam essa contabilidade, então eles não são
-restartable de fábrica.
-
-### Livro vs. hoje: contratos inalterados, classes realocadas na 6.0
-
-Duas coisas valem a pena destacar desde 2012 (o livro visa o Spring Batch 2.x com
-configuração XML).
-
-Primeiro, as abstrações permanecem inalteradas: `ItemReaderAdapter`, o contrato de
-`read()`-retorna-`null`, e `ItemStream`/`ItemStreamReader` (`open`/`update`/`close`)
-continuam funcionando da mesma forma. O que mudou foi onde elas moram. O Spring Batch
-6.0 moveu as classes de item da infraestrutura de `org.springframework.batch.item.*`
-para `org.springframework.batch.infrastructure.item.*`, então hoje é
-`org.springframework.batch.infrastructure.item.adapter.ItemReaderAdapter`,
-`...infrastructure.item.jms.JmsItemReader`, e
-`...infrastructure.item.ItemStreamReader` (os caminhos do Javadoc pré-6.0 agora dão
-404). O estilo de configuração também mudou: o namespace XML `batch:` está deprecated
-na 6.0, então você registra esses readers como `@Bean`s Java (configurando
-`targetObject`/`targetMethod` via setters para o adapter). `JmsItemReader`
-adicionalmente ganhou um construtor que injeta o template `JmsOperations` (desde a
-6.0), refletindo o movimento da 6.0 em direção à injeção via construtor, embora seu
-setter `jmsTemplate` permaneça.
-
-Segundo, `JmsItemReader` ainda existe na 6.0, mas puxar mensagens através de um reader
-de batch é nicho hoje em dia. A ingestão orientada a mensagens costuma ser tratada pela
-stack de mensageria do Spring — um `@JmsListener` ou um binder do Spring Cloud
-Stream — que deposita as mensagens numa store (uma tabela, um log, object storage), que
-um batch simples de banco de dados ou arquivo então lê com um reader restartable. Isso
-mantém o step restartable e idempotente em vez de brigar com a reentrega do JMS dentro
-do chunk. Confirmado pelo Javadoc da API do Spring Batch 6.0.x para `ItemReaderAdapter`
-e `JmsItemReader` (ambos agora sob `org.springframework.batch.infrastructure.item.*`) e
-a referência do Spring Batch "Creating Custom ItemReaders and ItemWriters".
+O `JmsItemReader` lê até a fila ficar vazia. Para um fluxo contínuo, um `@JmsListener` é mais simples. Use um job só quando você quer processar tudo em um certo horário.
 
 ## Trade-offs
 
-- **Reaproveitar com `ItemReaderAdapter` vs. sem restart** — Envolver um serviço
-  existente é código quase zero e evita duplicar lógica de acesso a dados, mas o
-  delegate vive fora do Spring Batch, então nada é escrito no execution context; uma
-  falha no meio da execução reinicia a leitura do zero. Bom para cargas pequenas ou
-  idempotentes, arriscado para cargas longas.
-- **Carregar tudo de uma vez vs. streaming** — O adapter do livro carrega o resultado
-  inteiro de `getProducts()` em memória em `afterPropertiesSet()` e distribui elementos;
-  isso é simples mas anula o streaming e pode esgotar o heap em conjuntos grandes. Um
-  delegate que genuinamente pagina ou faz streaming de um item por chamada escala muito
-  melhor.
-- **Reader JMS vs. orientado a mensagens + store** — Um `JmsItemReader` permite que um
-  batch agendado controle o ritmo do processamento de mensagens, mas um chunk com
-  rollback pode reentregar mensagens, forçando escritas idempotentes e tratamento de
-  duplicatas. Depositar mensagens numa store via `@JmsListener`/Spring Cloud Stream e
-  fazer batch em cima dessa store evita a reentrega e mantém o step cleanly
-  restartable.
-- **`ItemReader` customizado vs. `ItemStreamReader`** — Implementar só `read()` é o
-  código mínimo e perfeitamente correto para fontes stateless; o guia de referência
-  recomenda permanecer stateless quando possível. Adicione `ItemStream` só quando
-  retomar-de-onde-parou importar, já que aí você assume a contabilidade e a correção de
-  `open`/`update`/`close`.
-- **Construir vs. reaproveitar um reader** — Antes de escrever um reader customizado,
-  confira os embutidos (flat file, XML, JDBC/JPA, adapter); um reader customizado
-  significa que você assume paginação, buffering, e semântica de restart que os readers
-  já distribuídos já fornecem. Recorra ao customizado só quando nenhuma fonte embutida
-  serve.
+- **A ordem precisa ser a mesma no reinício.** A posição é um número. Se a API devolve os itens em outra ordem, alguns se perdem e outros se repetem. Peça uma ordenação por um campo fixo.
+- **O `ListItemReader` carrega tudo na memória e não reinicia do meio.** Use só para listas pequenas.
+- **Defina um tempo limite no cliente HTTP.** Sem ele, uma API que não responde deixa o job preso.
+- **Procure antes um reader pronto.** Há readers para arquivos, JSON, XML, JDBC, JPA, MongoDB, Kafka e Redis.
 
 ## Documentation Links
 
