@@ -1,56 +1,87 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 title: "Servidores NIO, Respostas Assíncronas e Virtual Threads"
-summary: "Por que os frameworks de servidor Java migraram de uma thread por conexão para selectors NIO e padrões de resposta assíncrona, e por que as virtual threads tornaram a maior parte dessa cerimônia desnecessária de escrever à mão."
+summary: Pool de threads, NIO e virtual threads atendendo 1.000 conexões: o tempo de cada um e o que acontece quando você bloqueia o event loop.
 ---
 ## Objective
 
-Entender por que os frameworks de servidor Java migraram de uma thread por conexão para selectors NIO e padrões de resposta assíncrona, que problema cada camada dessa cerimônia de fato resolve — e por que virtual threads desde então tornaram a maior parte dela desnecessária de escrever à mão.
+Um servidor passa a maior parte do tempo **esperando**: o banco, outra API, o cliente. Esta lição compara três formas de atender 1.000 conexões ao mesmo tempo e mostra por que as virtual threads tornaram desnecessária a maior parte do código assíncrono.
 
 ## Use Cases
 
-- Explicar por que um framework de servidor tem tanto threads "selector" quanto threads "worker" em vez de um único pool indiferenciado.
-- Dimensionar corretamente o pool de worker threads de um servidor REST quando a maior parte do tempo de requisição é gasta bloqueada numa chamada downstream, não fazendo trabalho de CPU.
-- Reconhecer quando recorrer a um padrão de resposta assíncrono/reativo resolve um problema real versus adicionar complexidade real que uma abordagem mais simples, de estilo bloqueante numa virtual thread, removeria de graça.
+- Escolher entre um pool de threads, NIO e virtual threads.
+- Entender por que um servidor para de responder com a CPU em 5%.
+- Evitar bloquear a única thread de um event loop.
 
 ## Deep Dive
 
-### I/O bloqueante não escala além de uma thread por conexão
+Rodei tudo com o JDK 25. Cada pedido espera 100 ms, como se consultasse um banco.
 
-O I/O Java antigo só tinha um modo: uma thread que lê de um socket bloqueia até os dados chegarem, sem forma de checar prontidão sem tentar a leitura. Isso força um mapeamento rígido um-para-um entre conexões de cliente e threads de servidor. É desperdiçado de uma forma bem específica e quantificável: 100 clientes HTTP keep-alive com 30 segundos de think time e uma requisição de 500ms cada têm, em média, menos de duas requisições em voo — ainda assim um servidor bloqueante precisa de 100 threads vivas só para manter essas conexões abertas.
+### As três formas
 
-### Selectors NIO desacoplam conexões de threads
+| Forma | 1.000 conexões simultâneas |
+|---|---|
+| pool de 50 threads | 2.234 ms |
+| selector (NIO), uma thread | 216 ms |
+| **virtual threads** | **171 ms** |
 
-O `Selector` do NIO deixa uma (ou algumas) threads observarem muitos sockets de uma vez e serem notificadas só quando um socket de fato tem dados prontos, em vez de uma thread bloquear por socket. Um selector notificado repassa o cliente pronto para um pool de worker threads dimensionado pelo número de requisições *de fato concorrentes*, não pelo número de conexões que por acaso estão abertas — o exemplo anterior de 100 clientes precisa de um pool de worker de talvez 5-6 threads, não 100.
+### Pool: as threads acabam
 
-### Dimensionar o pool de worker significa saber o que "bloqueado" significa
+Cada conexão ocupa uma thread enquanto espera. Com 50 threads e 1.000 pedidos de 100 ms, são 20 rodadas: 2 segundos. A CPU não faz quase nada. O que cresce é a fila.
 
-Se uma requisição é puramente CPU-bound, o teto do pool de worker é a contagem de cores, igual a qualquer outra carga compute-bound. Fica mais interessante quando uma requisição faz uma chamada bloqueante de saída — digamos 900ms numa chamada downstream de banco de dados mais 100ms de processamento local, numa máquina de 2 cores. Esse servidor consegue lidar com 20 requisições/segundo de trabalho de CPU, mas se uma requisição chega de cada um de 600 clientes a cada 30 segundos, aproximadamente 20 requisições estarão bloqueadas no banco de dados *a qualquer momento dado* — o pool de worker precisa de pelo menos 20 threads só para segurar essas chamadas bloqueadas, mesmo que apenas 2 threads de CPU estejam de fato ocupadas. Torne essa chamada downstream não bloqueante também, e o requisito volta a colapsar para 2 threads, já que nada mais fica estacionado esperando.
+### Selector: uma thread cuida de todas
 
-### Respostas assíncronas: escapando do throttle da request-thread manualmente
+Com o NIO, uma thread pergunta ao sistema "quais conexões têm algo para ler?" e cuida só dessas. É a base do Netty, do event loop e do WebFlux.
 
-Quando a chamada downstream não pode ser tornada não bloqueante, frameworks como JAX-RS oferecem uma rota de escape: adiar o trabalho de fato para um *segundo* pool de threads, dimensionado independentemente, liberando a request thread imediatamente:
+O preço é o código: nada pode esperar. Você escreve o que fazer **depois**, com callbacks ou tipos reativos.
+
+E há uma armadilha. Coloquei uma espera de 100 ms **dentro** do event loop:
+
+| | Tempo |
+|---|---|
+| 1.000 conexões, sem bloquear | 216 ms |
+| **50** conexões, com a espera dentro | **5.329 ms** |
+
+Enquanto a única thread espera, ninguém é atendido. Uma consulta JDBC ou um `Thread.sleep` no lugar errado faz isso com o servidor inteiro.
+
+### Virtual threads: código simples, mesmo resultado
 
 ```java
-ThreadPoolExecutor tpe = Executors.newFixedThreadPool(64);
-
-@GET @Path("/asyncsleep")
-public void sleepAsyncEndpoint(@QueryParam("delay") long delay, @Suspended final AsyncResponse ar) {
-    tpe.execute(() -> {
-        try { Thread.sleep(delay); } catch (InterruptedException ie) {}
-        ar.resume("{\"sleepTime\": \"" + delay + "\"}");
-    });
+try (var server = new ServerSocket(8080);
+     var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+  while (true) {
+    var socket = server.accept();
+    executor.submit(() -> answer(socket));
+  }
 }
 ```
 
-Isso funciona, mas note o que custa: um segundo pool de threads gerenciado explicitamente, dimensionado pelo próprio raciocínio separado, puramente para contornar o throttle do primeiro pool — nada dessa maquinaria extra existe porque a lógica de negócio precisa dela.
+O `answer` lê, consulta e escreve, uma linha depois da outra, com exceções normais. Quando ele espera, a virtual thread deixa a thread real livre para outra. Dentro do Java, por baixo, é o mesmo mecanismo do NIO.
+
+No Spring Boot, uma linha liga isso:
+
+```properties
+spring.threads.virtual.enabled=true
+```
+
+### O limite vai para outro lugar
+
+Com 1.000 pedidos ao mesmo tempo, o banco recebe 1.000 pedidos de conexão. Se o pool dele tem 10, a fila agora está ali. Limite o que é escasso com um `Semaphore` ou com o tamanho do pool de conexões (veja `thread-pool-sizing`).
+
+### O que escolher
+
+| Situação | Escolha |
+|---|---|
+| API comum, com banco e chamadas a outros | **virtual threads** |
+| cálculo que usa CPU | pool com o número de núcleos |
+| proxy, ou muitas conexões abertas com dados passando o tempo todo | Netty ou outro baseado em NIO |
 
 ## Trade-offs
 
-- **A eficiência do NIO só se sustenta se tudo downstream também for não bloqueante** — uma única chamada bloqueante em qualquer ponto da cadeia reintroduz o custo de "uma thread estacionada por requisição em voo", só que movido para qualquer pool que fez essa chamada.
-- **Padrões de resposta assíncrona trocam economia de threads por complexidade de código** — um segundo executor, bookkeeping cuidadoso sobre qual pool faz o quê, e uma API em formato de callback puramente para evitar o custo de uma platform thread bloqueada, não porque dividir o trabalho entre pools ajuda a corretude ou o throughput por mérito próprio.
-- **Book vs today**: **virtual threads (Project Loom, JEP 444, finalizadas no JDK 21)** removem a maior parte do motivo para toda essa dança. Uma virtual thread que bloqueia em `Thread.sleep()`, numa leitura de socket, ou (desde melhorias posteriores de compatibilidade com virtual threads) na maioria dos I/O bloqueantes libera a platform thread por baixo dela automaticamente — você escreve o exemplo de endpoint de sleep acima como código bloqueante simples, numa virtual thread por requisição, sem tuning de selector e sem segundo executor, e obtém escalabilidade comparável. O Spring Boot 3.2+ consegue rodar o tratamento de requisições do Tomcat/servlet em virtual threads com uma única flag de configuração, sem mudanças de código. Uma ressalva histórica que vale conhecer: virtual threads costumavam "pin" (bloquear a platform thread subjacente em vez de liberá-la) dentro de um bloco `synchronized` ou certas chamadas nativas — esse caso específico de pinning em `synchronized` foi corrigido no JDK 24 (JEP 491). O NIO em si não está obsoleto — ele ainda é como a platform thread por baixo de uma virtual thread bloqueada é liberada, para começo de conversa, e ainda importa para números genuinamente enormes de conexões ociosas por muito tempo (long-poll, SSE) — mas escrever à mão a cerimônia de selector/resposta assíncrona para dimensionar o pool de threads de um servidor REST típico é, hoje, majoritariamente um problema resolvido, não algo a que recorrer por padrão.
+- **Virtual threads não deixam nada mais rápido.** Elas só permitem muitas esperas ao mesmo tempo.
+- **Você não precisa reescrever o que já funciona com WebFlux.** Mas, em um projeto novo, pense se a complexidade vale a pena.
+- **Antes do JDK 24, um `synchronized` com uma espera dentro prendia a thread real.** Com o JDK 21, procure isso no seu código e nas bibliotecas.
 
 ## Documentation Links
 

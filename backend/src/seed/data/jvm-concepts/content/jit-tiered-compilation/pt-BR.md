@@ -1,56 +1,78 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 title: Compilação JIT e Tiered Compilation: C1, C2 e Warm-Up
-summary: Como o JVM transforma bytecode em código nativo enquanto o programa já está rodando, por que ele espera o código ficar "quente" antes de compilá-lo, e como a tiered compilation combina um compilador que inicia rápido (C1) com um mais lento e mais inteligente (C2).
+summary: Por que um programa Java começa lento e fica 20 vezes mais rápido sozinho, como ver a compilação e o que isso muda depois de um deploy.
 ---
 ## Objective
 
-Entender como o JVM transforma bytecode em código de máquina nativo enquanto o programa já está em execução — por que ele deliberadamente espera antes de compilar, o que torna um trecho de código "hot" (quente), e como o JVM combina um compilador que inicia rápido com um mais lento e mais inteligente, em vez de escolher só um.
+Um programa Java começa lento e fica rápido sozinho. A JVM primeiro interpreta o código e depois compila as partes que mais rodam. Esta lição mostra isso acontecendo, com números, e o que muda no seu dia a dia.
 
 ## Use Cases
 
-- Explicar uma "primeira requisição lenta" ou o período de warm-up de um benchmark como comportamento esperado do JIT, não um bug.
-- Ler a saída de `-XX:+PrintCompilation` ou eventos de JFR relacionados a JIT para ver o que foi compilado, quando, e em qual tier.
-- Decidir se uma ferramenta CLI de vida curta ou um serviço de longa duração se beneficia mais de velocidade de startup ou de throughput de pico — e escolher a estratégia de compilação certa para cada caso.
+- Explicar por que os primeiros pedidos depois de um deploy são lentos.
+- Evitar medir o desempenho do jeito errado.
+- Entender por que um código ficou mais lento depois de uma mudança que parece inocente.
 
 ## Deep Dive
 
-### Bytecode: compilado o suficiente para ser portável, interpretado o suficiente para ser rápido
+Rodei tudo com o JDK 25, em um computador com 14 núcleos.
 
-O `javac` não compila Java direto para as instruções nativas de uma CPU como um compilador C++ faria — ele compila para bytecode, um formato intermediário portável que o JVM então executa. É isso que torna o "just-in-time" possível: como o binário `java` está executando um conjunto de instruções idealizado em vez de source line-by-line, ele consegue compilar esse bytecode para código de máquina real *enquanto o programa roda*, misturando a portabilidade de uma linguagem interpretada com a velocidade de uma linguagem compilada.
+### Veja acontecer
 
-### Por que o JVM espera: hot spots e otimização guiada por profile
+Chamei uma função pequena 100.000 vezes por rodada:
 
-O JVM não compila um method na primeira vez que ele executa — primeiro ele interpreta, por dois motivos. Primeiro, compilar código que só executa uma vez é trabalho desperdiçado; interpretá-lo uma vez é mais barato do que compilar e depois rodar uma vez. Segundo, e mais interessante, executar o código primeiro permite que o JVM *observe* seu comportamento antes de decidir como otimizá-lo.
+| Rodada | Tempo |
+|---|---|
+| 1 | 1.107 µs |
+| 2 | 669 µs |
+| 5 | 170 µs |
+| 20 ou mais | 55 µs |
 
-O exemplo clássico é `equals()`. Todo objeto herda esse method, e ele costuma ser sobrescrito, então uma chamada ingênua exige um lookup dinâmico de qual implementação de `equals()` realmente se aplica. Se o JVM percebe que, toda vez que esse call site executa, o argumento é sempre uma `String`, ele pode compilar uma versão que chama `String.equals()` diretamente — pulando o lookup por completo. Essa otimização só é possível *depois* de observar o código rodando por um tempo; um compilador ahead-of-time sem profile de runtime não consegue fazer isso. (Se uma chamada posterior passar algo diferente de `String`, o JVM desotimiza esse código compilado e recompila para lidar com o novo caso.)
+O mesmo código ficou **20 vezes** mais rápido. Com a compilação desligada (`-Xint`), todas as rodadas levaram cerca de 1.700 µs.
 
-### C1 e C2, unificados pela tiered compilation
+### As etapas
 
-O JVM na verdade traz dois compiladores JIT, historicamente chamados de client compiler (C1) e server compiler (C2):
+1. **Interpretador:** executa o bytecode uma instrução por vez. Começa na hora.
+2. **C1:** compila rápido, com poucas melhorias, e conta como o código é usado.
+3. **C2:** compila devagar, com muitas melhorias, com base no que foi contado.
+
+Só o que roda muito é compilado. O resto não vale o custo. Para ver, use `-XX:+PrintCompilation`:
 
 ```
-C1 — compila mais cedo, de forma menos agressiva. Mais rápido para gerar código, então vence durante startup/warm-up.
-C2 — espera mais, coleta mais dados de profile em runtime, produz código muito mais otimizado.
-     Vence assim que um method está quente o suficiente para que a otimização extra compense.
+12    8       3       Jit::price (20 bytes)
+12    9       4       Jit::price (20 bytes)
+12    8       3       Jit::price (20 bytes)   made not entrant: not used
 ```
 
-JVMs mais antigas obrigavam você a escolher um compilador para toda a execução via flags `-client`/`-server` (ambas hoje são no-ops). JVMs modernas usam **tiered compilation** em vez disso: todo method começa interpretado, é promovido para compilado-por-C1 assim que fica quente, e é promovido de novo para compilado-por-C2 assim que está quente o bastante para justificar o tempo extra de otimização — o JVM ganha o startup rápido do C1 *e* o throughput de pico do C2 na mesma execução, sem que você tenha que escolher. Está ligada por padrão; `-XX:-TieredCompilation` desliga.
+A terceira coluna é o nível: 3 é o C1, 4 é o C2. A última linha não é um erro: a versão do C1 foi descartada porque uma melhor está pronta.
+
+### O C2 aposta, e pode perder
+
+Somei a área de 1.000 formas:
+
+| Lista | Tempo por soma |
+|---|---|
+| só quadrados | 644 ns |
+| quadrados, círculos e triângulos | 1.490 ns |
+| só quadrados, **depois** de ver os três tipos | 1.426 ns |
+
+Enquanto havia um tipo só, o C2 apostou nele e colocou o cálculo direto no lugar da chamada. Quando outro tipo apareceu, ele descartou essa versão (`made not entrant: uncommon trap`) e fez uma mais geral. A versão rápida não voltou.
+
+Não evite interfaces por causa disso. Só importa em laços que rodam milhões de vezes.
+
+### O que isso muda para você
+
+- **Depois de um deploy,** os primeiros pedidos são mais lentos. Faça algumas chamadas antes de receber usuários reais e libere o tráfego aos poucos.
+- **Em um container com pouca CPU,** a compilação disputa com o seu código, e o período lento dura mais.
+- **Ao medir,** descarte as primeiras rodadas. Melhor: use o JMH (veja `microbenchmarking-and-jmh`).
+- **Em um comando que dura um segundo,** quase tudo roda interpretado.
 
 ## Trade-offs
 
-- **Todo processo JVM paga um custo de warm-up** — as primeiras requisições passam por código interpretado (ou compilado por C1) antes que o C2 tenha tido chance de compilar os caminhos quentes, e é exatamente por isso que um benchmark que só roda um loop uma vez mede velocidade do interpretador, não throughput em regime permanente:
-
-  ```java
-  // Rodar isso uma vez não diz quase nada sobre performance em produção —
-  // o JIT ainda não teve chance de compilar o loop interno quente.
-  long start = System.nanoTime();
-  doExpensiveWork();
-  System.out.println(System.nanoTime() - start);
-  ```
-- **O code cache tem tamanho fixo, e um cache cheio para de compilar silenciosamente** — assim que `-XX:ReservedCodeCacheSize` se esgota, o JVM registra um warning e volta a rodar tudo interpretado, o que parece uma lentidão misteriosa se você não souber procurar por essa mensagem específica.
-- **Book vs today**: o livro (2ª ed., 2020) cobre compilação ahead-of-time baseada em `jaotc` como um "recurso experimental do JDK 11" para evitar warm-up em servidores REST com startup longo — **o `jaotc` e a compilação AOT foram removidos por completo no JDK 17** (JEP 410), então essa ferramenta específica não existe mais em nenhum JDK atual. O que de fato resolveu esse problema em produção desde então é o **GraalVM Native Image**, que o livro descreve como um recurso "Early Adopter" que produz binários nativos genuinamente rápidos para iniciar, ao custo de alguma otimização de throughput de pico e de uma lista de limitações de reflection/carregamento dinâmico de classes — essa parte ainda é precisa, mas o native image desde então se tornou totalmente mainstream, com suporte de primeira classe no Spring Boot 3 (`spring-boot:build-image`, Spring AOT processing) e frameworks construídos em torno dele desde o início (Quarkus, Micronaut), especificamente porque implantações serverless e de auto-scaling rápido fazem o custo de warm-up do JIT ser um problema maior hoje do que era em 2020, não menor.
+- **Não mude as opções de compilação sem medir.** O padrão é bom para quase tudo.
+- **O `-XX:TieredStopAtLevel=1`** usa só o C1. Começa bem e usa menos memória, mas um código pesado não chega à velocidade máxima. Pode servir para comandos curtos.
+- **Métodos pequenos ajudam.** O compilador os coloca dentro de quem os chama, o que permite mais melhorias.
 
 ## Documentation Links
 
