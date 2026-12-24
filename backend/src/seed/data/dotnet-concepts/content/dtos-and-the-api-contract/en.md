@@ -1,160 +1,110 @@
 ---
-version: 1.0
-updatedAt: 2026-10-05
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-A DTO (data transfer object) is a type that exists only to describe what crosses
-the HTTP boundary. It is the contract between the API and its clients: the front
-end is written against these shapes, so they must stay stable while the
-database model changes freely underneath. The goal is to know why a REST API
-should never serialize its entities directly, how to model one DTO per use case
-with C# records, and where the mapping between entity and DTO should live.
+A store lets anybody send a game, and somebody of the team approves it. I made the route in the shortest way, receiving the class of the database:
+
+```csharp
+app.MapPost("/games", async (Game game, StoreDb db) =>
+{
+    db.Games.Add(game);
+    await db.SaveChangesAsync();
+    return game;
+});
+```
+
+Then I sent two fields that the form does not have:
+
+```text
+POST  {"name":"Hack","genreId":1,"approved":true,"id":777}
+200   {"id":777,"name":"Hack","approved":true}
+```
+
+I approved my own game, and chose the `id`. The class of the database accepts everything that it has.
+
+The solution is a **DTO**: a small class that has only what enters or leaves through the API.
 
 ## Use Cases
 
-- Returning a game to a React front end with the genre as a display string in a
-  list, but as an id in an edit form, from the same entity.
-- Accepting a create request that cannot contain an `Id`, because the database
-  generates it.
-- Renaming a database column or splitting a table without a single change on the
-  client side.
-- Keeping sensitive or internal fields (a password hash, a soft-delete flag, a
-  navigation collection) out of every response by construction.
+- Preventing the client from changing fields that are not theirs.
+- Changing the database without breaking who uses the API.
+- Not leaking internal data, such as a password hash.
 
 ## Deep Dive
 
-### Why not return the entity
+I ran everything on .NET 10.0.16 and 11.0.1, with EF Core and SQLite.
 
-With EF Core, the entity is the persistence model: it has navigation properties,
-a change-tracking state, and columns the client should not know about.
-Returning it directly causes three problems at once:
+### One class for each use
 
-- **The client is coupled to the table.** Adding a column adds a JSON property;
-  renaming one breaks the front end.
-- **Cycles and over-fetching.** `Game.Genre.Games.Genre...` serializes forever
-  or loads far more than the screen needs.
-- **Mass assignment.** If the same type is accepted on `POST`, a client can set
-  `Id` or any other property you did not mean to expose.
-
-### Records fit the job
-
-A DTO is data with no behavior and no identity, which is exactly what a `record`
-is. A positional record is one line and immutable:
+A `record` is ideal, because it is a line:
 
 ```csharp
-public record GameSummaryDto(
-    int Id, string Name, string Genre, decimal Price, DateOnly ReleaseDate);
+public record CreateGame(string Name, int GenreId, decimal Price);          // what enters
+public record GameDetails(int Id, string Name, int GenreId, decimal Price); // one game
+public record GameSummary(int Id, string Name, string Genre);               // each line of the list
 ```
 
-The compiler generates the constructor, the properties, value equality, and
-`ToString`. `System.Text.Json` serializes positional records and can
-deserialize them through the primary constructor, so the same type works for
-requests and responses.
+`CreateGame` does not have `Approved` nor `Id`. If somebody sends them, they are ignored.
 
-### One DTO per use case
+And notice the genre: in the list it is a text, to show on the screen. In the details it is a number, to fill in the form. They are different needs, so they are different classes.
 
-The same entity usually needs several shapes. In a game store, these three are
-different on purpose:
+### Returning the class of the database also fails
 
 ```csharp
-// List screen: genre as text, enough to render a row
-public record GameSummaryDto(int Id, string Name, string Genre, decimal Price, DateOnly ReleaseDate);
-
-// Detail and edit form: genre as the id the form posts back
-public record GameDetailsDto(int Id, string Name, int GenreId, decimal Price, DateOnly ReleaseDate);
-
-// Create: no Id, the database owns it
-public record CreateGameDto(
-    [Required][StringLength(50)] string Name,
-    [Range(1, 50)] int GenreId,
-    [Range(1, 100)] decimal Price,
-    DateOnly ReleaseDate);
+app.MapGet("/games", async (StoreDb db) => await db.Games.Include(g => g.Genre).ToListAsync());
 ```
 
-Do not merge them to save typing. `GameSummaryDto.Genre` is a `string` and
-`GameDetailsDto.GenreId` is an `int` because the screens need different things.
-A single "universal" DTO ends up with nullable properties whose meaning depends
-on which endpoint returned it. `UpdateGameDto` is a fourth type that often looks
-identical to `CreateGameDto`; keep it separate anyway, because the two diverge
-the day an update must not change one of the fields.
+It answered **500**. The game has a genre, which has a list of games, which have a genre... The JSON would never end.
 
-### Where the mapping lives
-
-The mapping is repetitive, so it deserves one home. The smallest option is a set
-of extension methods next to the DTOs:
+### In a list, let the database choose the columns
 
 ```csharp
-public static class GameMappingExtensions
+app.MapGet("/games", async (StoreDb db) =>
+    await db.Games
+        .Select(g => new GameSummary(g.Id, g.Name, g.Genre!.Name))
+        .ToListAsync());
+```
+
+```sql
+SELECT "g"."Id", "g"."Name", "g0"."Name"
+FROM "Games" AS "g"
+INNER JOIN "Genres" AS "g0" ON "g"."GenreId" = "g0"."Id"
+```
+
+It brought only the three columns, and you do not need `Include`.
+
+### Where to convert?
+
+In methods next to the DTOs, so as not to repeat it in each route:
+
+```csharp
+public static class GameMapping
 {
-    public static Game ToEntity(this CreateGameDto dto) => new()
-    {
-        Name = dto.Name,
-        GenreId = dto.GenreId,
-        Price = dto.Price,
-        ReleaseDate = dto.ReleaseDate,
-    };
+    public static Game ToEntity(this CreateGame d) =>
+        new() { Name = d.Name, GenreId = d.GenreId, Price = d.Price };
 
-    public static GameDetailsDto ToDetailsDto(this Game game) =>
-        new(game.Id, game.Name, game.GenreId, game.Price, game.ReleaseDate);
-
-    public static GameSummaryDto ToSummaryDto(this Game game) =>
-        new(game.Id, game.Name, game.Genre!.Name, game.Price, game.ReleaseDate);
+    public static GameDetails ToDetails(this Game g) =>
+        new(g.Id, g.Name, g.GenreId, g.Price);
 }
 ```
 
-Handlers then read as intent: `db.Games.Add(dto.ToEntity())` and
-`return game.ToDetailsDto()`. There is one subtlety: `ToSummaryDto` touches
-`game.Genre`, which is `null` unless the query loaded it. For lists, project in
-the query instead and let the database fetch only what the DTO needs:
+The route is easy to read:
 
 ```csharp
-var games = await db.Games
-    .Select(g => new GameSummaryDto(g.Id, g.Name, g.Genre!.Name, g.Price, g.ReleaseDate))
-    .AsNoTracking()
-    .ToListAsync();
-```
-
-With a projection, EF Core translates the join and selects only these columns,
-and `Include` is not needed. A mapping library such as Mapperly (source
-generated) or AutoMapper is an option once the number of types makes the manual
-version tedious, not a starting point.
-
-### The entity never leaves the handler
-
-A useful rule: an entity may appear inside the handler and inside the data
-access code, and nowhere in a signature that the outside world sees. After
-`SaveChangesAsync`, the entity has its generated `Id`, so build the response DTO
-from it right there:
-
-```csharp
-var game = dto.ToEntity();
+var game = data.ToEntity();
 db.Games.Add(game);
-await db.SaveChangesAsync();                 // game.Id is now filled in
-return Results.CreatedAtRoute(GetGameEndpointName, new { id = game.Id }, game.ToDetailsDto());
+await db.SaveChangesAsync();        // the database fills in the Id
+return Results.CreatedAtRoute("GetGame", new { id = game.Id }, game.ToDetails());
 ```
 
 ## Trade-offs
 
-- **More types and more mapping code.** A CRUD with four DTOs per resource looks
-  like boilerplate, and for a throwaway prototype it is. The cost pays back the
-  first time the table changes and the client does not.
-- **Mapping hides mistakes silently.** Add a `Description` column and forget to
-  copy it in `ToEntity`: nothing fails, the value is just never saved. A test
-  that round-trips a fully populated DTO catches this class of bug.
-  ```csharp
-  // fails if a property is added to the DTO but not to the mapping
-  Assert.Equal(dto, dto.ToEntity().ToDetailsDto());
-  ```
-- **Contracts that mirror the entity defeat the purpose.** A DTO with the same
-  twenty properties as the entity couples the client to the table just as
-  tightly; design the DTO from the screen, not from the class.
-- **Mapping libraries trade clarity for brevity.** Reflection-based mappers move
-  errors from compile time to runtime (a renamed property breaks at the first
-  request). Source-generated mappers keep most of the compile-time safety.
-- **Positional records have a validation wrinkle.** Attributes on positional
-  parameters need to land on the properties to be read by some validators. The
-  validation concept covers how ASP.NET Core handles it.
+- **They are more classes and more code.** In a test that you will throw away, it is not worth it. In an API that others use, it is.
+- **Forgetting a field gives no error**: you create `Description`, forget it in `ToEntity`, and it is never saved. Make a test that saves and reads with all the fields filled.
+- **Do not make a DTO equal to the table.** Look at the screen or at who will use it, and put only what is necessary.
+- **Libraries that convert alone** help when there are many classes. Prefer those that generate code when compiling, such as Mapperly: the errors appear before running.
 
 ## Lab
 

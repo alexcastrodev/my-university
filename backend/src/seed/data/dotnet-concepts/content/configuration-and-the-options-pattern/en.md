@@ -1,90 +1,68 @@
 ---
-version: 1.2
-updatedAt: 2026-11-12
+version: 1.3
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-A connection string typed into a C# file works on your machine and fails
-everywhere else. ASP.NET Core separates *what the code needs* from *where the
-value comes from*: configuration is a single key-value view assembled from
-several sources, and the code reads from that view without knowing which source
-supplied each value. The goal is to know the sources and their precedence, to
-override a value per environment without touching code, to bind a section to a
-typed class with the options pattern, and to keep secrets out of the repository.
+The page size was in several places. Which one is valid? I added one at a time:
+
+| I added | `PageSize` |
+|---|---|
+| `appsettings.json`, with 10 | 10 |
+| `appsettings.Development.json`, with 11 | 11 |
+| The variable `Store__PageSize=12` | **12** |
+
+The last one read wins. This allows the same program to run on your machine and in production, changing only what is outside of it.
+
+This lesson shows the order, how to read the values with safety, and where to keep passwords.
 
 ## Use Cases
 
-- Moving the database connection string out of the code so the same build runs
-  against SQLite locally and PostgreSQL in production.
-- Overriding one setting in a container with an environment variable, with no
-  rebuild and no edited file.
-- Failing at startup when a required setting is missing, instead of at the first
-  request that needs it.
-- Keeping an API key out of source control during local development.
+- Using one database on your machine and another in production.
+- Changing a value in a container without building again.
+- Not putting passwords in Git.
 
 ## Deep Dive
 
-### One view, many providers
+I ran everything on .NET 10.0.16 and 11.0.1.
 
-`WebApplication.CreateBuilder` builds an `IConfiguration` from these sources,
-in this order. A later source overrides an earlier one for the same key:
+### The order
 
 1. `appsettings.json`
-2. `appsettings.{Environment}.json` (for example `appsettings.Development.json`)
-3. User secrets (only in the `Development` environment)
+2. `appsettings.{Environment}.json`
+3. User secrets, only in `Development`
 4. Environment variables
-5. Command-line arguments
+5. Command line
 
-The environment name comes from `ASPNETCORE_ENVIRONMENT` (default
-`Production`). The `launchSettings.json` profile sets it to `Development` for
-`dotnet run` and the IDE, but that file is only for local development and is not
-used when the app is deployed.
+The lowest in the list wins. The environment comes from `ASPNETCORE_ENVIRONMENT`, and without it the value is `Production`.
 
-### Reading a value
-
-Keys are hierarchical. This JSON:
-
-```json
-{
-  "ConnectionStrings": { "GameStore": "Data Source=GameStore.db" }
-}
-```
-
-is read with a helper made for the `ConnectionStrings` section:
-
-```csharp
-var connString = builder.Configuration.GetConnectionString("GameStore");
-builder.Services.AddSqlite<GameStoreContext>(connString);
-```
-
-The same value is addressable as `ConnectionStrings:GameStore`, with a colon as
-the separator. That separator is the reason environment variables use a
-different one.
-
-### Overriding per environment
-
-Environment variables cannot contain a colon in every shell, so the separator
-there is a double underscore:
+In the variables, `:` becomes `__` (two underscores):
 
 ```bash
-export ConnectionStrings__GameStore="Data Source=GameStoreProd.db"
-dotnet run
+export ConnectionStrings__Store="Host=db;Database=store"
+dotnet Shop.dll
 ```
 
-With that variable set, the app opens `GameStoreProd.db` and the C# code is
-identical. That is the whole point: the configuration code does not know, and
-should not know, where a value came from. In a container or on a cloud host you
-set the same variable in the deployment, with no file to edit. The variable
-lives only in the current shell session, so closing the terminal restores the
-JSON value.
+### Which one won?
 
-### Typed settings: the options pattern
-
-Reading strings by key scatters magic names through the code. Bind a section to
-a class instead, and ask for it by type:
+If the application "ignores" your change, ask it where the value came from:
 
 ```csharp
-public sealed class StoreOptions
+Console.WriteLine(app.Configuration.GetDebugView());
+```
+
+```text
+PageSize=12 (EnvironmentVariablesConfigurationProvider)
+```
+
+Do not leave this in a route: it shows the passwords.
+
+### Reading into a class
+
+Reading by text is dangerous. `GetValue<int>("Nope")`, with a name that does not exist, gave **0**, without an error. Prefer a class:
+
+```csharp
+public class StoreOptions
 {
     [Required] public string? Name { get; set; }
     [Range(1, 100)] public int PageSize { get; set; } = 20;
@@ -94,67 +72,49 @@ builder.Services.AddOptions<StoreOptions>()
     .BindConfiguration("Store")
     .ValidateDataAnnotations()
     .ValidateOnStart();
-
-app.MapGet("/info", (IOptions<StoreOptions> options) => options.Value);
 ```
 
-Two details make this better than `Configuration["Store:PageSize"]`. The value is
-a typed `int` with a default. And `ValidateOnStart` runs the data annotations
-when the app starts: with `Name` missing, the host refuses to boot with
-`OptionsValidationException: DataAnnotation validation failed for 'StoreOptions'
-members: 'Name' with the error: 'The Name field is required.'`, instead of
-failing at the first request that reads it.
+With `ValidateOnStart`, a wrong value does not let the application open. I put 500 in the page size:
 
-### Three interfaces, three lifetimes
+```text
+OptionsValidationException: DataAnnotation validation failed for 'StoreOptions' members:
+'PageSize' with the error: 'The field PageSize must be between 1 and 100.'
+```
 
-- `IOptions<T>` is a singleton: read once, never refreshed. The default choice.
-- `IOptionsSnapshot<T>` is scoped: recomputed per request, so a changed file is
-  seen on the next request. It cannot be injected into a singleton.
-- `IOptionsMonitor<T>` is a singleton that always returns the current value and
-  can notify on change. Use it in singletons and background services that must
-  react to reloads.
+It is much better than discovering it in the first client.
 
-### Secrets
+### Receiving it in your code
 
-Anything that is a credential does not belong in `appsettings.json`, because that
-file is committed. For local development use the Secret Manager:
+```csharp
+app.MapGet("/info", (IOptions<StoreOptions> options) => options.Value.Name);
+```
+
+There are three ways. I changed the file with the application running. In my container, the change took up to 8 seconds to be noticed:
+
+| Type | Value after the change |
+|---|---|
+| `IOptions<T>` | **The old one**, until restarting |
+| `IOptionsSnapshot<T>` | The new one, in the next request |
+| `IOptionsMonitor<T>` | The new one, and also works in singletons |
+
+Use `IOptions<T>`, unless you need to change without restarting.
+
+### Passwords
+
+Never in `appsettings.json`, because it goes to Git. On your machine:
 
 ```bash
 dotnet user-secrets init
-dotnet user-secrets set "Payments:ApiKey" "sk_test_..."
+dotnet user-secrets set "Payments:ApiKey" "test-key"
 ```
 
-The value is stored in your user profile, outside the repository, and is loaded
-automatically in `Development`. In production, use environment variables or a
-secret store (Azure Key Vault, AWS Secrets Manager, Kubernetes Secrets). A
-SQLite connection string can live in `appsettings.json` only because it carries
-no credentials; a PostgreSQL one with a password cannot.
+They stay in your user folder, outside the project, and without encryption. In production, use the environment or a vault, such as Azure Key Vault or the Secrets of Kubernetes.
 
 ## Trade-offs
 
-- **An empty string now overrides in .NET 11.** I stacked a JSON source with `Timeout` = `"30"` and an in-memory source with `Timeout` = `""`. On .NET 11.0.100 `configuration["Timeout"]` returned `''`, so the empty value wins over the earlier one and `GetValue<int?>` no longer sees `30`. Treat empty values in an override source as intentional, or leave the key out.
-
-- **Precedence surprises.** A leftover environment variable on your machine can
-  silently win over the JSON file, and the app seems to ignore your edit. When a
-  setting "does not take", print `builder.Configuration.GetDebugView()` to see
-  every key with the provider that supplied it.
-- **Everything is a string until bound.** `Configuration["Store:PageSize"]`
-  returns a string and `null` for a missing key, with no error. Binding to an
-  options class gives you types and `ValidateOnStart`.
-  ```csharp
-  var size = builder.Configuration.GetValue<int>("Store:PageSize"); // 0 if missing, no warning
-  ```
-- **`IOptions<T>` never reloads.** If you edit `appsettings.json` while the app
-  runs, `IOptions<T>` keeps the old value. Pick `IOptionsMonitor<T>` when
-  reloading matters, and accept that a half-applied change is now possible.
-- **Environment-specific files multiply.** `appsettings.Staging.json`,
-  `appsettings.Production.json`, and per-customer variants turn into a matrix.
-  Keep the JSON files to defaults and move anything that differs per
-  deployment into environment variables set by the platform.
-- **Environment variables are visible to the process tree.** They are better
-  than a committed file but weaker than a mounted secret file or a vault for
-  high-value credentials, since they show up in process listings and crash
-  dumps on some platforms.
+- **An empty variable also wins**: with `Timeout=` in the environment, the 30 of the file became an empty text. To use the one of the file, remove the variable.
+- **Many files by environment become confusing.** Leave the common values in the JSON, and what changes in each place in variables.
+- **Environment variables can appear in error reports and in the list of processes.** For very sensitive passwords, use a vault.
 
 ## Lab
 

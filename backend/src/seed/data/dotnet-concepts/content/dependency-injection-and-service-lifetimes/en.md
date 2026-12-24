@@ -1,189 +1,125 @@
 ---
-version: 1.1
-updatedAt: 2026-11-12
+version: 1.2
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Dependency injection (DI) means a class receives the objects it needs instead of
-creating them. ASP.NET Core has a built-in container for it, and nearly
-everything in the framework (logging, configuration, `DbContext`, your own
-handlers) goes through it. The goal is to understand what the container does
-for you, to choose the right lifetime (transient, scoped, singleton) for each
-service, and to recognize the bugs that come from getting a lifetime wrong, in
-particular a long-lived object holding a short-lived one.
+An object should be new in each request. I kept it, without noticing, inside another one that lives forever:
+
+| Environment | What happened |
+|---|---|
+| `Development` | The application **did not open**, and explained the error |
+| `Production` | It opened. Two different requests received the **same** object |
+
+If in it there was the logged-in user, the second person would see the data of the first.
+
+This lesson shows how .NET creates your objects, and how to choose how long each one lives.
 
 ## Use Cases
 
-- Handing a `GameStoreContext` to an endpoint without the endpoint knowing how
-  to build or configure it.
-- Replacing a real implementation with a fake in a test, by registering a
-  different type for the same interface.
-- Sharing one object across everything that participates in a single HTTP
-  request (a unit of work, a per-request correlation id).
-- Running code at startup that needs a database context, where there is no
-  request to borrow one from.
+- Using the database in a route without creating the connection by hand.
+- Exchanging the real e-mail for a fake one in the tests.
+- Sharing data only inside the same request.
 
 ## Deep Dive
 
-### The problem: a class that builds its own dependencies
+I ran the examples on .NET 10.0.16 and 11.0.1.
+
+### Asking, and not creating
+
+This class creates what it uses, and nobody can exchange it:
 
 ```csharp
-public class MyService
+public class OrderService
 {
-    private readonly MyLogger _logger = new MyLogger(new MyFileWriter("log.txt"));
+    private readonly EmailSender _email = new("smtp.shop.com");
 }
 ```
 
-`MyService` is coupled to `MyLogger` and also to the way `MyLogger` is built.
-When `MyLogger`'s constructor changes, `MyService` has to change. It cannot be
-unit tested without writing a real file. The fix is to ask for the dependency in
-the constructor and let someone else decide how to build it:
+This one **asks**, in the constructor:
 
 ```csharp
-public class MyService(MyLogger logger)
-{
-    public void Run() => logger.Log("started");
-}
+public class OrderService(IEmailSender email) { /* ... */ }
 ```
 
-That "someone else" is the container, an `IServiceProvider` the framework builds
-from your registrations.
-
-### Register, then resolve
-
-Registration happens before `Build()`, on `builder.Services`:
+Now you only say once which one to use, before the `Build`:
 
 ```csharp
-builder.Services.AddScoped<IGameService, GameService>();
-builder.Services.AddSingleton<ISystemClock, SystemClock>();
-builder.Services.AddTransient<IReceiptNumberGenerator, ReceiptNumberGenerator>();
+builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+builder.Services.AddScoped<OrderService>();
+
+app.MapPost("/orders", (OrderService orders) => ...);
 ```
 
-When a request needs a type, the container looks at its constructor, builds each
-parameter (recursively, from its own registrations), and passes them in. Classes
-with a primary constructor read cleanly for this. A parameter nobody registered
-makes resolution fail, which is the early error you want.
+.NET sees that the route needs an `OrderService`, that it needs an `IEmailSender`, and creates everything. This is **dependency injection**.
 
-In minimal APIs, handler parameters that are registered services are injected
-directly, with no attribute needed in the usual case:
+### How long does each one live?
 
-```csharp
-app.MapGet("/games", async (GameStoreContext db) => ...);   // db is injected
-```
+| Registration | A new object | Use for |
+|---|---|---|
+| `AddTransient` | Every time somebody asks | Small helpers, without data |
+| `AddScoped` | **In each request** | Database, data of the user |
+| `AddSingleton` | Only once | Caches, HTTP clients |
 
-### The three lifetimes
+I asked for a scoped one twice in the same request: it was the same. In another request: a new one.
 
-The lifetime answers one question: when the container is asked for the service
-again, does it hand back the same instance or a new one?
+`AddDbContext` is already scoped, and it is on purpose: an EF Core context does not support two uses at the same time.
 
-- **Transient**: a new instance every time it is requested. For small stateless
-  helpers.
-- **Scoped**: one instance per scope. In a web app, a scope is one HTTP request,
-  so everything in that request that asks for the service receives the same
-  instance, and the next request gets a new one.
-- **Singleton**: one instance for the whole life of the application.
-
-You can see "same within a request" directly:
+### The object that got stuck
 
 ```csharp
 builder.Services.AddScoped<RequestState>();
+builder.Services.AddSingleton<Cache>();
 
-app.MapGet("/ids", (RequestState a, IServiceProvider sp) => new
+class Cache(RequestState state) { }     // lives forever, and holds one of a request
+```
+
+In `Development`, .NET checks this when opening:
+
+```text
+Cannot consume scoped service 'RequestState' from singleton 'Cache'.
+```
+
+In `Production` the check is off. Turn it on always:
+
+```csharp
+builder.Host.UseDefaultServiceProvider(o =>
 {
-    a = a.Id,
-    b = sp.GetRequiredService<RequestState>().Id,   // same Guid as 'a' within this request
+    o.ValidateScopes = true;
+    o.ValidateOnBuild = true;
 });
 ```
 
-### Why `DbContext` is scoped
+**The rule: one that lives long cannot ask for one that lives little.**
 
-`AddDbContext` and `AddSqlite<T>` register the context as **scoped**, and that
-is deliberate:
+### Outside a request
 
-- A `DbContext` is not thread-safe, so two requests must not share one.
-- Connections are limited and costly; a context per request opens and releases
-  them promptly.
-- The context tracks every entity it loads. A long-lived one would grow without
-  bound and show stale data.
-- One instance per request gives you a single unit of work for all the code that
-  participates in that request.
-
-### Captive dependencies
-
-The dangerous mistake is a longer-lived service that captures a shorter-lived
-one. A singleton that takes a scoped service in its constructor keeps the first
-request's instance forever, shares it across threads, and defeats the reason the
-service was scoped:
+A task that runs in the background has no request. It creates its own scope:
 
 ```csharp
-builder.Services.AddScoped<RequestState>();
-builder.Services.AddSingleton<Cache>();      // Cache(RequestState state) -> captive dependency
-
-class Cache(RequestState state) { }
+using var scope = app.Services.CreateScope();
+var db = scope.ServiceProvider.GetRequiredService<StoreDb>();
 ```
 
-In the `Development` environment the container validates this when the host is
-built and the app refuses to start with:
-`Cannot consume scoped service 'RequestState' from singleton 'Cache'`. In
-`Production` that validation is off by default, so the same code starts and
-misbehaves. Run your integration tests in `Development`, or turn validation on
-explicitly with `builder.Host.UseDefaultServiceProvider(o => o.ValidateScopes = true)`.
+When leaving the `using`, everything that was created in it is closed.
 
-### Creating a scope by hand
+### Two of the same type
 
-Code that runs outside a request (startup, a `BackgroundService`, a singleton
-that needs a database) has no ambient scope. It must create one and dispose it:
+Give a name to each one:
 
 ```csharp
-public static void MigrateDb(this WebApplication app)
-{
-    using var scope = app.Services.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<GameStoreContext>();
-    db.Database.Migrate();
-}
-```
+builder.Services.AddKeyedSingleton<IPayment, CardPayment>("card");
+builder.Services.AddKeyedSingleton<IPayment, PixPayment>("pix");
 
-The `using` disposes the scope and, with it, the context. Do not resolve scoped
-services from `app.Services` directly: that is the root provider, and the
-service would live as long as the application.
-
-### Keyed services
-
-When several implementations share one interface, register them with a key and
-ask for one by name instead of injecting a collection and filtering:
-
-```csharp
-builder.Services.AddKeyedSingleton<IPaymentGateway, StripeGateway>("stripe");
-builder.Services.AddKeyedSingleton<IPaymentGateway, PaypalGateway>("paypal");
-
-app.MapPost("/pay", ([FromKeyedServices("stripe")] IPaymentGateway gateway) => ...);
+app.MapPost("/pay", ([FromKeyedServices("pix")] IPayment payment) => ...);
 ```
 
 ## Trade-offs
 
-- **Scope disposal tries every service in .NET 11.** I resolved two scoped `IDisposable`s where the later one throws in `Dispose`. On .NET 11.0.100 both `Dispose` methods ran (`D2 disposed`, then `D1 disposed`) and the exception surfaced after. With one failing service the original `InvalidOperationException` is rethrown. With two (`D2` and `D3` both throwing), all three `Dispose` methods ran and the scope threw `AggregateException: One or more errors occurred. (boom D3) (boom D2)`. Either way, `Dispose` should not throw.
-
-- **An interface for everything is noise.** The container can register a
-  concrete class directly. Create an interface when there is a second
-  implementation or a real seam to fake in tests, not by reflex.
-  ```csharp
-  builder.Services.AddScoped<GameService>();   // no IGameService needed until it earns one
-  ```
-- **Injecting `IServiceProvider` is the service locator.** It hides what a class
-  needs behind `GetService` calls, so dependencies stop being visible in the
-  constructor and failures move to runtime. Reserve it for creating scopes and
-  for factories.
-- **Singletons must be thread-safe.** One instance serves every request
-  concurrently. Mutable fields without synchronization, or a captive scoped
-  dependency, produce bugs that appear only under load.
-- **The container disposes what it creates.** An `IDisposable` it built is
-  disposed with its scope, but an instance you pass in yourself
-  (`AddSingleton(new Foo())`) is yours to dispose. Mixing the two leads to
-  leaks or double disposal.
-- **The built-in container is deliberately small.** No property injection, no
-  per-registration interception, no convention-based scanning. Libraries such as
-  Scrutor add scanning and decoration on top; a different container is rarely
-  worth the migration.
+- **You do not need an interface for everything**: `AddScoped<OrderService>()` works. Create one when there are two versions, or when you will exchange it in a test.
+- **A singleton is used by many requests at the same time**: do not keep in it a value that changes, without protection.
+- **Do not ask for `IServiceProvider`** to look for things inside. It hides what the class needs, and the error only appears when running.
+- **.NET closes what it created**, at the end of the request. What you created yourself and handed over with `AddSingleton(object)`, you close.
 
 ## Lab
 
