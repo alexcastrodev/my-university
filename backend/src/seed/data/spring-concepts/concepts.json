@@ -839,7 +839,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "The concrete pipeline behind a REST controller call — RequestMappingHandlerMapping matching a route via PathPattern, HandlerAdapter resolving arguments and invoking the method via reflection, and HttpMessageConverter handling JSON (de)serialization on both sides.",
+    "summary": "The path of a request in Spring MVC, which step gives 404, 405, 415 or 406, and the header that disappears.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -1918,7 +1918,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How AMQP's exchange, routing key, and binding model decouples producers from queues, and how RabbitTemplate and @RabbitListener send and receive messages in Spring.",
+    "summary": "RabbitMQ with Spring: the message tried thousands of times, the one that disappears without an error, and how to solve both.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -4490,7 +4490,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "Building the smallest OAuth2 actor — a client app that redirects to somebody else's authorization server, exchanges the returned code for a token, and reads the user's details, with no users, tokens, or protected resources of its own — modeled by Spring Security as ClientRegistration (one client's registration at one provider), ClientRegistrationRepository, and the oauth2Login() HttpSecurity method that autoconfigures almost everything from a handful of spring.security.oauth2.client.registration.* properties; the API (ClientRegistration, OAuth2AuthenticationToken, OidcUser) is largely unchanged since 2020, with the main shifts being the lambda-DSL SecurityFilterChain replacing WebSecurityConfigurerAdapter and authorizeHttpRequests() replacing authorizeRequests().",
+    "summary": "Login with Google or another provider in Spring, step by step, and the sign out that does not sign out.",
     "publishedAt": "2026-08-06",
     "references": [
       {
