@@ -176,7 +176,7 @@
     "slug": "quickselect-and-order-statistics",
     "category": "Sorting",
     "title": "Quickselect: Finding the k-th Smallest Element in Linear Time",
-    "summary": "How to find the k-th smallest element of an unsorted array in expected linear time by reusing quicksort's own partition step and recursing into only the one side that contains the target rank, plus Cormen's median-of-medians algorithm that guarantees O(n) even in the worst case.",
+    "summary": "The median of 10 million numbers took 539 ms sorting everything, and 59 ms looking only at the side that matters. How to find the k-th smallest, when a heap is better, and how to never have a bad case.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -202,7 +202,7 @@
     "slug": "counting-sort",
     "category": "Sorting",
     "title": "Counting Sort: Breaking the Comparison-Sort Lower Bound",
-    "summary": "Counting sort assumes every input element is a nonnegative integer in a bounded range 0 to k, and sorts in Theta(n + k) time — Theta(n) when k = O(n) — by counting and prefix-summing rather than comparing, which is exactly how it beats the Omega(n lg n) bound that applies only to comparison sorts.",
+    "summary": "Sorting 10 million grades from 0 to 100 took 163 ms with Arrays.sort and 19 ms counting. How to sort without comparing, how to do it digit by digit for large numbers, and when counting is 370 times slower.",
     "publishedAt": "2026-08-14",
     "references": [
       {
@@ -218,7 +218,7 @@
     "slug": "bucket-sort",
     "category": "Sorting",
     "title": "Bucket Sort: Distribution-Based Sorting",
-    "summary": "A non-comparison sort that scatters n keys — assumed uniformly distributed over a known interval [0, K) — into n equal-width buckets, sorts each bucket individually, and concatenates them; under uniformity each bucket holds O(1) elements on average, giving expected O(n) time, a different structural assumption from the sibling counting-sort (bounded integer range) and radix-sort (fixed-width keys) concepts.",
+    "summary": "With well-spread numbers, separating into buckets sorted 1 million in 7 ms, against 61 ms. With all of them close together, 100 thousand took 835 ms, against 5 ms. How it works, and why the data decides.",
     "publishedAt": "2026-08-18",
     "references": [
       {
@@ -297,7 +297,7 @@
     "slug": "two-pointers",
     "category": "Fundamentals",
     "title": "Two Pointers: Converging and Fast/Slow Scans",
-    "summary": "Two indices walking a structure instead of one — converging from opposite ends on sorted input, or moving at different speeds to detect cycles and find midpoints — turning an O(n²) nested scan into a single O(n) pass, proved correct by an exchange argument specific to each problem.",
+    "summary": "Finding two numbers with a certain sum among 200 thousand took 4 seconds with two loops and 0.16 ms with two pointers. Why it is safe to discard a number without testing it, and what breaks if the list is not in order.",
     "publishedAt": "2026-09-01",
     "references": [
       {
@@ -318,7 +318,7 @@
     "slug": "sliding-window",
     "category": "Fundamentals",
     "title": "Sliding Window: Contiguous Ranges in O(n) Amortized",
-    "summary": "Maintaining a contiguous window over an array or string with two forward-only pointers — expanding to absorb new elements, contracting to drop invalid ones — turns a recompute-every-window scan into a single O(n) amortized pass, via the same aggregate-analysis argument that makes ArrayList.add O(1) amortized.",
+    "summary": "The largest sum of 10 thousand numbers in a row took 4.1 seconds adding everything again and 0.8 ms sliding the window. How to update instead of recalculating, and why negative numbers break the version that grows and shrinks.",
     "publishedAt": "2026-09-01",
     "references": [
       {
@@ -341,7 +341,7 @@
     "session": "Data Structures",
     "category": "Data Structures",
     "title": "Binary Search Trees",
-    "summary": "The binary-search-tree property, recursive get/put from both books, why every operation costs O(height) rather than automatically O(log n), and why TreeMap/TreeSet use self-balancing red-black trees instead of a plain BST.",
+    "summary": "Inserting 100 thousand random keys in a simple tree took 42 ms. The same keys, in order, 13 seconds. How a search tree works, how to remove a key, and why TreeMap does not have this problem.",
     "publishedAt": "2026-08-13",
     "references": [
       {
