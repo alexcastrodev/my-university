@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 title: Expressões Lambda
 summary: "Como uma expressão lambda implementa o único método abstrato de uma interface funcional, as formas de sintaxe com corpo de expressão vs. corpo de bloco, o catálogo java.util.function, a regra effectively-final por trás da captura de variáveis, e os quatro tipos de referência a método."
 ---
@@ -33,7 +33,18 @@ myNum = () -> 123.45;                  // lambda supplies the body of getValue()
 System.out.println(myNum.getValue());  // 123.45
 ```
 
-Atribuir o lambda não executa nada — cria uma instância de uma classe anônima implementando `MyNumber`, com o corpo de `getValue()` vindo do lambda. O código só roda quando `getValue()` é de fato chamado através de `myNum`. Métodos `default`, `static`, e `private` de interface não contam para a regra do "um método abstrato", e nem os métodos `public` que `Object` já fornece (`equals`, `hashCode`, `toString`) — uma interface funcional pode redeclará-los sem perder seu status.
+Atribuir o lambda não executa nada: o código só roda quando `getValue()` é chamado. E um lambda **não é uma classe anônima**. O compilador não cria um arquivo `.class` a mais, a JVM cria a classe em tempo de execução, e o `this` dentro dele é o objeto em volta, não o lambda.
+
+Não conte com a identidade do objeto. No meu teste, um lambda que não captura nada foi sempre o mesmo objeto, e um que captura uma variável, ou um `this::metodo`, foi um novo a cada vez. Isso causa um bug clássico:
+
+```java
+screen.addListener(this::refresh);
+screen.removeListener(this::refresh);   // não remove: é outro objeto
+
+Runnable listener = this::refresh;      // guarde a referência
+screen.addListener(listener);
+screen.removeListener(listener);
+```
 
 ### Sintaxe de lambda: corpos de expressão vs. corpos de bloco
 

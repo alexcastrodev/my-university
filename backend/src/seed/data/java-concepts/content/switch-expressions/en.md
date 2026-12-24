@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-18
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -53,7 +53,14 @@ static String size(int code) {
 size(1); // "small"
 ```
 
-Two things are worth separating. Arrow form is a *syntax* choice: `switch (x) { case 1 -> doThing(); }` is still a statement, it just cannot fall through. Being an *expression* is a different property — it means the whole `switch` evaluates to a value, which is what the `return switch (...)` above relies on. Colon form can only ever be a statement; arrow form can be either.
+The arrow and the value are two separate choices, and the four combinations exist:
+
+| | Statement: does something | Expression: gives a value |
+|---|---|---|
+| **`:`** | `case 1: doThing(); break;` | `case 1: yield "small";` |
+| **`->`** | `case 1 -> doThing();` | `case 1 -> "small";` |
+
+The colon form can also be an expression, with `yield`, and it still falls through: forgetting a `yield` runs the next case. In new code, use the arrow in both columns.
 
 Fall-through is not purely a hazard, though: it is the one thing colon form can express and arrow form cannot. Deliberately letting one case's code run into the next — accumulating work across labels — has no arrow-form equivalent, and that is the migration risk covered under Trade-offs.
 
@@ -132,7 +139,7 @@ static String kind(Day d) {
 }
 ```
 
-The identical `switch` used as a *statement* has no such requirement, because a statement produces nothing — an uncovered value is simply a no-op:
+The same `switch` used as a *statement* has no such requirement when it has only constants: a value that is not covered does nothing. (With patterns or `case null`, the statement must be exhaustive too.)
 
 ```java
 static void report(Day d) {

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -31,7 +31,18 @@ myNum = () -> 123.45;                  // lambda supplies the body of getValue()
 System.out.println(myNum.getValue());  // 123.45
 ```
 
-Assigning the lambda doesn't run anything — it creates an instance of an anonymous class implementing `MyNumber`, with `getValue()`'s body coming from the lambda. The code only runs when `getValue()` is actually called through `myNum`. `default`, `static`, and `private` interface methods don't count toward the "one abstract method" rule, and neither do `public` methods `Object` already supplies (`equals`, `hashCode`, `toString`) — a functional interface can re-declare those without losing its status.
+Assigning the lambda doesn't run anything: the code only runs when `getValue()` is called. And a lambda is **not an anonymous class**. The compiler does not create an extra `.class` file, the JVM creates the class at runtime, and `this` inside it is the object around it, not the lambda.
+
+Do not count on the identity of the object. In my test, a lambda that captures nothing was always the same object, and one that captures a variable, or a `this::method`, was a new one each time. This causes a classic bug:
+
+```java
+screen.addListener(this::refresh);
+screen.removeListener(this::refresh);   // does not remove: it is another object
+
+Runnable listener = this::refresh;      // keep the reference
+screen.addListener(listener);
+screen.removeListener(listener);
+```
 
 ### Lambda syntax: expression bodies vs. block bodies
 

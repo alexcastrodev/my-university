@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-18
+version: 1.1
+updatedAt: 2026-12-24
 title: "Switch Expressions: yield, Rótulos com Arrow e Exaustividade"
 summary: "O switch statement e a switch expression são duas construções que compartilham uma palavra-chave — a forma com dois-pontos cai através dos casos (fall-through) e não produz nada, enquanto uma expression em forma arrow executa exatamente um ramo, produz um valor via yield quando o ramo é um bloco, e precisa ser comprovadamente exaustiva ou o compilador a rejeita."
 ---
@@ -55,7 +55,14 @@ static String size(int code) {
 size(1); // "small"
 ```
 
-Duas coisas valem a pena separar. A forma arrow é uma escolha de *sintaxe*: `switch (x) { case 1 -> doThing(); }` ainda é um statement, só que não pode cair através dos casos. Ser uma *expression* é uma propriedade diferente — significa que o `switch` inteiro é avaliado para um valor, que é do que o `return switch (...)` acima depende. A forma de dois-pontos só pode ser um statement; a forma arrow pode ser qualquer um dos dois.
+A seta e o valor são duas escolhas separadas, e as quatro combinações existem:
+
+| | Statement: faz algo | Expression: dá um valor |
+|---|---|---|
+| **`:`** | `case 1: doThing(); break;` | `case 1: yield "small";` |
+| **`->`** | `case 1 -> doThing();` | `case 1 -> "small";` |
+
+A forma com dois-pontos também pode ser uma expression, com `yield`, e continua caindo de um caso para o outro: esquecer um `yield` executa o caso seguinte. Em código novo, use a seta nas duas colunas.
 
 Fall-through não é puramente um risco, no entanto: é a única coisa que a forma de dois-pontos consegue expressar e a forma arrow não consegue. Deixar deliberadamente o código de um caso cair no seguinte — acumulando trabalho entre rótulos — não tem equivalente em forma arrow, e esse é o risco de migração coberto em Trade-offs.
 
@@ -134,7 +141,7 @@ static String kind(Day d) {
 }
 ```
 
-O mesmo `switch` idêntico usado como *statement* não tem esse requisito, porque um statement não produz nada — um valor não coberto é simplesmente um no-op:
+O mesmo `switch` usado como *statement* não tem esse requisito quando só tem constantes: um valor não coberto não faz nada. (Com patterns ou `case null`, o statement também precisa ser exaustivo.)
 
 ```java
 static void report(Day d) {

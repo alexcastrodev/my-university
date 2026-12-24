@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-26
+version: 1.1
+updatedAt: 2026-12-24
 title: Pattern Matching
 summary: Como instanceof, switch e record patterns permitem testar a estrutura de um objeto e extrair seus dados em um único passo, em vez de fazer cast depois de checar o tipo.
 ---
@@ -30,9 +30,9 @@ if (s instanceof Rectangle r) {
 
 `Rectangle r` aqui é um **type pattern**: um tipo mais uma única variável de pattern. Se `s` é um `Rectangle`, o teste tem sucesso e `r` é inicializado com `s`, já em cast — sem precisar de um `(Rectangle) s` separado. Se falha, `r` simplesmente não está em escopo.
 
-### Type patterns e generics: ainda só tipos reifiable
+### Type patterns e generics: só o que o compilador consegue provar
 
-Vincular uma variável de pattern não relaxa a restrição de longa data do `instanceof` sobre tipos genéricos: o tipo de referência em um pattern ainda precisa ser **reifiable** — totalmente conhecido em runtime — então um tipo parametrizado como `List<String>` é ilegal, vincule ou não uma variável:
+Os argumentos de tipo não existem em tempo de execução, então o `instanceof` só consegue conferir que o objeto é uma `List`, não uma `List` de `String`. Partindo de um `Object`, o compilador recusa, com ou sem variável:
 
 ```java
 static void plain(Object obj) {
@@ -44,7 +44,17 @@ static void withPattern(Object obj) {
 }
 ```
 
-Ambos falham com o mesmo erro de compilador, exatamente `Object cannot be safely cast to List<String>` — a conveniência de cast-e-vincular do pattern matching não vem com uma isenção especial do erasure. As únicas formas genéricas que `instanceof` aceita são o wildcard sem limite e o tipo raw, ambos reifiable:
+Os dois falham com `Object cannot be safely cast to List<String>`. Mas desde o Java 16 o tipo parametrizado **é aceito** quando o tipo declarado já garante os elementos:
+
+```java
+void read(Collection<String> names) {
+    if (names instanceof List<String> list) {   // compila: os elementos já eram String
+        System.out.println(list.get(0));
+    }
+}
+```
+
+Partindo de um `Object`, use o wildcard sem limite, ou o tipo raw:
 
 ```java
 if (obj instanceof List<?> list) {   // legal: unbounded wildcard is reifiable
@@ -108,11 +118,11 @@ switch (obj) {
 }
 ```
 
-Guards não participam da checagem de dominância da mesma forma que patterns simples, então o compilador permite que um pattern com guard fique antes de um label constante com o qual também poderia casar.
+Um pattern com guard pode vir antes de uma constante com a qual ele também casa, e o compilador não reclama. Em `case Integer i when i > 0 -> ...` seguido de `case 1 -> ...`, o valor 1 entra no primeiro. Ponha as constantes antes.
 
 ### Tratando null explicitamente
 
-`switch` costumava lançar `NullPointerException` sobre um seletor `null`. Um `switch` de pattern pode, em vez disso, casar com `null` diretamente:
+Um `switch` ainda lança `NullPointerException` quando o valor é `null`, **mesmo que tenha um `default`**. Para tratá-lo, escreva o caso:
 
 ```java
 switch (obj) {
@@ -126,7 +136,7 @@ switch (obj) {
 
 ### Exaustividade com tipos sealed
 
-Sem `sealed`, o compilador não consegue saber todos os subtipos possíveis, então uma expressão `switch` de pattern sem `default` falha ao compilar:
+Sem `sealed`, o compilador não consegue saber todos os subtipos. Um `switch` com patterns que não cobre tudo não compila, e isso vale para a expression **e para o statement**:
 
 ```java
 interface Shape {}
@@ -167,6 +177,8 @@ record Triangle(double base, double height) implements Shape {}
 
 Se `Shape` e `Triangle` são recompilados mas a classe contendo `area(Shape s)` não é, esse arquivo `.class` ainda acha que `Circle`/`Rectangle` são exaustivos. Chamar `area(new Triangle(3, 4))` contra o bytecode desatualizado compila normalmente na hora, mas lança `MatchException` em runtime — recompilar `area` também transforma isso de volta em um erro de compilação exigindo um case para `Triangle`.
 
+Há uma segunda causa para a mesma exceção: um método de acesso do record que lança enquanto o pattern o desmonta. A `MatchException` traz a original como causa, então olhe o `Caused by`.
+
 ### Escopo de variável de pattern e fall-through
 
 Uma variável de pattern só está em escopo para o guard e o corpo do seu próprio label. Na forma com dois-pontos, cair (fall-through) *além* de um label de pattern para o próximo é um erro de compilação, porque o próximo label não enxerga a variável do anterior:
@@ -176,7 +188,7 @@ switch (obj) {
     case Character c:
         System.out.println("char");
         // falls through
-    case Integer i:              // error: variable c is already in scope, control falls through
+    case Integer i:              // error: illegal fall-through to a pattern
         System.out.println(i);
 }
 ```
@@ -216,10 +228,10 @@ area(new Triangle(3, 4)); // MatchException at runtime
 ```java
 case Character c:
     // falls through
-case Integer i:   // error: c falls through into this label
+case Integer i:   // error: illegal fall-through to a pattern
 ```
 
-- **Uma variável de pattern não concede isenção do erasure para generics** — `obj instanceof List<String> list` falha com exatamente o mesmo erro de compilação que `obj instanceof List<String>` sem pattern; só o wildcard sem limite (`List<?>`) ou o tipo raw (`List`) são legais, e recorrer ao tipo raw reintroduz o território comum de warning unchecked assim que ele é usado de forma genérica:
+- **Os argumentos de tipo não são conferidos ao rodar.** Partindo de um `Object`, só `List<?>` e a `List` raw são aceitos. Com `List<?>` você lê os elementos como `Object`, e confere cada um. O tipo raw deixa pôr qualquer coisa dentro, só com um aviso:
 
 ```java
 if (obj instanceof List<String> list) { }   // error: Object cannot be safely cast to List<String>
