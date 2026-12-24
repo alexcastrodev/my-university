@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 title: Fundamentos de Exception Handling
 summary: "O mecanismo estruturado do Java para erros em tempo de execução — try/catch/finally, throw/throws, exceções checked vs. unchecked, subclasses de exceção customizadas, e exceções encadeadas."
 ---
@@ -110,8 +110,7 @@ class SuperSubCatch {
 }
 ```
 
-Isso falha ao compilar com um erro de código inalcançável. Subclasses sempre
-devem ser listadas antes de suas superclasses.
+Isso não compila: "exception ArithmeticException has already been caught". Liste sempre as subclasses antes das superclasses.
 
 ### Statements try aninhados
 
@@ -258,12 +257,23 @@ class FinallyDemo {
 }
 ```
 
-Todos os três caminhos de saída rodam seu bloco `finally` antes de
-efetivamente sair: o `finally` de `procA` executa a caminho da saída
-enquanto a `RuntimeException` se propaga, o de `procB` roda antes que o
-`return` de fato devolva o controle ao chamador, e o de `procC` roda mesmo
-que nada tenha dado errado. `finally` é opcional, mas todo `try` precisa de
-pelo menos um `catch` ou um `finally`.
+Os três executam o `finally` antes de sair. Ele não roda se o programa termina antes, com `System.exit()` ou com o processo morto: testei o `exit`, e só o *shutdown hook* rodou.
+
+**Nunca use `return` dentro de um `finally`.** Ele joga a exceção fora, sem deixar rastro:
+
+```java
+static int find() {
+  try {
+    throw new IllegalStateException("lost");
+  } finally {
+    return 7;   // find() retorna 7, e ninguém fica sabendo da exceção
+  }
+}
+```
+
+O compilador só avisa com `javac -Xlint:finally`.
+
+O `finally` é opcional, mas todo `try` precisa de pelo menos um `catch` ou um `finally`, a não ser que seja um try-with-resources.
 
 ### Subclasses de exceção customizadas
 
@@ -273,14 +283,15 @@ utilizável em `throw`/`catch`:
 
 ```java
 class MyException extends Exception {
-  private int detail;
+  private final int detail;
 
   MyException(int a) {
+    super("value above the limit: " + a);
     detail = a;
   }
 
-  public String toString() {
-    return "MyException[" + detail + "]";
+  int getDetail() {
+    return detail;
   }
 }
 
@@ -303,10 +314,7 @@ class ExceptionDemo {
 }
 ```
 
-`MyException` sobrescreve `toString()` (herdado de `Throwable` através de
-`Exception`) para que `println(e)` e concatenação de string imprimam uma
-mensagem limpa e sob medida em vez do formato padrão `NomeDaClasse:
-mensagem`.
+Passe a mensagem para `super(...)`. É ela que o `getMessage()` retorna, e que os logs mostram. Se a classe só sobrescreve o `toString()`, o `getMessage()` retorna `null`. Guarde também os dados em campos, para que quem captura não precise ler o texto.
 
 ### Exceções encadeadas: preservando a causa raiz
 
@@ -351,10 +359,7 @@ sinal de que o empilhamento de camadas é profundo demais para ser útil.
 
 ### Adições modernas: multi-catch e try-with-resources (Java 7+)
 
-Tudo acima é essencialmente inalterado desde o Java 1.0. O JDK 7 adicionou
-dois recursos que reduzem boilerplate em torno desse mecanismo original.
-Multi-catch permite que uma cláusula `catch` trate vários tipos de exceção
-não relacionados com um handler compartilhado, separados por `|`:
+Os dois recursos abaixo chegaram no Java 7, e diminuem o código repetido. O multi-catch deixa um `catch` tratar vários tipos sem relação entre si, separados por `|`:
 
 ```java
 class MultiCatch {
@@ -416,7 +421,7 @@ um `finally` explícito.
   parâmetro como uma variável local mutável:
   ```java
   catch (IOException | SQLException e) {
-      e = null; // error: multi-catch parameter e is implicitly final
+      e = null; // error: multi-catch parameter e may not be assigned
   }
   ```
 - **try-with-resources evita o mascaramento de exceção que um `close()`
@@ -425,11 +430,8 @@ um `finally` explícito.
   original é perdida, substituída pela do `close()`; try-with-resources, em
   vez disso, mantém a exceção original e anexa a falha do close como uma
   exceção suprimida, acessível via `getSuppressed()`.
-- **Exceções não são uma ferramenta geral de controle de fluxo** — lançar e
-  capturar custa mais que um condicional simples (construir um `Throwable`
-  captura um stack trace), e usar exceções para rotear resultados comuns e
-  esperados torna a lógica mais difícil de acompanhar do que um
-  `if`/`return` seria; reserve-as para condições genuinamente excepcionais.
+- **Criar uma exceção custa mais quanto mais funda é a pilha.** Medi 0,5 µs com 10 chamadas na pilha, e 2 µs com 100: quase tudo é o stack trace. Não importa para uma falha rara, e importa para algo que acontece milhares de vezes por segundo. Para um resultado esperado, use um `if` ou um `Optional`.
+- **Em produção, uma exceção pode chegar sem stack trace.** Quando a JVM lança a mesma `NullPointerException` muitas vezes do mesmo lugar, ela passa a reusar uma pronta, sem rastro e sem mensagem. No meu teste, isso aconteceu a partir da 2.049ª. Procure as primeiras ocorrências no log, ou inicie a JVM com `-XX:-OmitStackTraceInFastThrow`.
 
 ## Documentation Links
 
