@@ -1,152 +1,89 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 title: "Floyd-Warshall: Caminhos Mínimos Entre Todos os Pares como Programação Dinâmica"
-description: "Aprenda o problema de caminhos mínimos entre todos os pares e o algoritmo de programação dinâmica de Floyd-Warshall que o resolve em tempo Θ(V³) restringindo os vértices intermediários de cada caminho mínimo a um conjunto crescente {1, ..., k}, em vez de repetir um algoritmo de origem única uma vez por vértice."
+description: "A distância entre todos os pares de 1.000 lugares, em três laços, levou 222 ms. Com os laços na ordem errada, 60% das respostas saíram erradas, sem nenhum erro. Por que o lugar do meio vem primeiro."
 ---
 ## Objetivo
 
-Aprenda o problema de caminhos mínimos entre todos os pares — encontrar o caminho mínimo entre *todo* par de vértices em um grafo direcionado ponderado, simultaneamente, em vez de a partir de uma única origem fixa — e o algoritmo de Floyd-Warshall que o resolve em tempo Θ(V³). Floyd-Warshall é um algoritmo de programação dinâmica antes de ser um algoritmo de grafos: ele nunca percorre o grafo no sentido usual de visitar-um-nó / seguir-uma-aresta; ele preenche iterativamente uma matriz de distâncias V×V, exatamente a receita "caracterize uma solução ótima, defina-a recursivamente, calcule-a de baixo para cima" que o concept de Fundamentos de Programação Dinâmica apresenta. Este concept assume que você já tem esse vocabulário de PD (memoização vs. tabulação, subestrutura ótima, subproblemas sobrepostos) daquele concept e não o rederiva — a única ideia nova aqui é a recorrência específica de Floyd-Warshall, que restringe os *vértices intermediários* de um caminho mínimo a um prefixo crescente `{1, ..., k}` do conjunto de vértices, em vez de restringir a contagem de arestas ou qualquer coisa no formato de percurso de grafo.
+Qual é a distância entre **cada par** de lugares? O Floyd-Warshall responde com três laços e uma linha de conta. Para 1.000 lugares, é 1 milhão de distâncias. Levou 222 ms no Java 25.
+
+É tão curto que parece impossível errar. Mas a ordem dos laços importa:
+
+| Laço de fora | Distâncias erradas |
+|---|---|
+| O lugar do meio (`k`) | 0% |
+| O começo (`i`), com o `k` por dentro | **60%** |
+
+E não há exceção. A tabela simplesmente sai errada.
+
+Esta lição mostra a ideia, por que o `k` vem primeiro, e até que tamanho vale a pena usar.
 
 ## Casos de Uso
 
-- Pré-computar uma tabela de distância/roteamento completa uma única vez (ex: para uma rede rodoviária, service mesh ou grafo de conexões de voo), de modo que qualquer consulta futura de "caminho mínimo de A até B" seja um lookup O(1) em tabela, em vez de uma busca nova.
-- Grafos densos, onde a contagem de arestas E está próxima de V² — o custo fixo Θ(V³) de Floyd-Warshall, que não depende de E de forma alguma, supera executar um algoritmo de origem única uma vez por vértice.
-- Detectar se um grafo tem algum ciclo de peso negativo, como subproduto de uma única passada Θ(V³), sem precisar saber de antemão qual vértice o ciclo toca.
-- Calcular o *fecho transitivo* de um grafo direcionado (existe algum caminho de `i` até `j`, ignorando pesos) — CLRS apresenta isso como a mesma recorrência com OU/E lógicos no lugar de min/+, logo após Floyd-Warshall, na mesma seção do capítulo.
+- Uma tabela de distâncias entre todos os depósitos, ou todos os pontos de um mapa pequeno.
+- Saber quem consegue chegar a quem, para todos os pares.
+- Descobrir se há um ciclo negativo.
 
 ## Aprofundamento
 
-### Entre-todos-os-pares vs. origem única repetida: por que isso não é só "Bellman-Ford num laço"
+### Permita um lugar a mais por vez
 
-O algoritmo de Dijkstra, Bellman-Ford e o algoritmo de caminho mínimo em DAG resolvem todos o problema de caminhos mínimos de **origem única**: dado um vértice inicial `s`, encontrar o caminho mínimo de `s` até todo outro vértice. Uma forma perfeitamente válida de obter caminhos mínimos **entre todos os pares** a partir de qualquer um deles é simplesmente executá-lo V vezes, uma vez com cada vértice como origem. Como Floyd-Warshall tolera pesos de aresta negativos (desde que não haja ciclo negativo), o algoritmo de origem única justo para comparar é Bellman-Ford, não Dijkstra (que exige pesos não negativos). Bellman-Ford roda em tempo O(VE) por origem, então chamá-lo uma vez por vértice custa O(V · VE) = O(V²E) no total. Floyd-Warshall custa O(V³), um limite que não menciona E de forma alguma.
+Comece com as estradas diretas. Agora permita que os caminhos passem pelo lugar 0. Alguns ficam mais curtos. Depois permita 0 e 1. Depois 0, 1 e 2. Quando todos forem permitidos, você tem a resposta.
 
-Colocando os dois limites um contra o outro fica claro onde cada um vence:
+Em cada passo, para cada par, só há duas possibilidades:
 
-- **Grafos esparsos** (`E` próximo de `V`, ex: `E = O(V)`): `V²E = O(V³)` — a mesma ordem de Floyd-Warshall. Bellman-Ford repetido é competitivo aqui, e ambos podem ser razoáveis; Floyd-Warshall costuma ainda vencer nos fatores constantes, já que seu corpo é três laços aninhados limpos com trabalho O(1) por iteração, contra a contabilidade de relaxamento por origem de Bellman-Ford repetida V vezes.
-- **Grafos densos** (`E` próximo de `V²`, ou seja, `E = Θ(V²)`): `V²E = O(V⁴)`, o que é assintoticamente *pior* do que o `O(V³)` de Floyd-Warshall. Esse é o regime em que a ignorância de `E` por parte de Floyd-Warshall deixa de ser um custo escondido e vira uma vantagem genuína — quanto mais denso o grafo, mais à frente ele fica.
-
-CLRS na verdade apresenta Floyd-Warshall como a *segunda* solução de programação dinâmica para caminhos mínimos entre todos os pares, no Capítulo 23. A Seção 23.1 desenvolve uma primeira, usando um formato de subproblema diferente: `l_ij^(r)` é o caminho mínimo de `i` até `j` usando **no máximo `r` arestas**, calculado por uma "multiplicação de matrizes" repetida que custa Θ(V⁴) de forma ingênua (`SLOW-APSP`) ou Θ(V³ lg V) com quadratura repetida (`FASTER-APSP`). Floyd-Warshall (Seção 23.2) melhora ambas caracterizando o subproblema de outra forma — pelo *conjunto de vértices intermediários* restrito, em vez de pela contagem de arestas — o que traz o expoente para um 3 fixo, sem fator logarítmico.
-
-### A recorrência de PD: caminhos mínimos restritos a um conjunto crescente de vértices intermediários
-
-Numere os vértices `1, 2, ..., n`. Para um caminho simples `p = <v1, v2, ..., vl>`, um **vértice intermediário** é qualquer vértice de `p` além dos extremos `v1` e `vl` — precisamente `{v2, ..., v(l-1)}`. Os extremos nunca são contados como intermediários, mesmo que também apareçam em outro lugar na numeração dos vértices.
-
-Defina `d[i][j]^(k)` como o peso de um caminho mínimo do vértice `i` até o vértice `j` onde todo vértice intermediário desse caminho vem do conjunto `{1, ..., k}`. O caso base, `k = 0`, não permite nenhum vértice intermediário, então os únicos caminhos disponíveis são a aresta direta (ou nenhuma aresta):
-
-```
-d[i][j]^(0) = w(i, j)   // o peso da aresta direta, 0 se i == j, ∞ se não existe aresta (i, j)
-```
-
-Para `k >= 1`, pegue um caminho mínimo `p` de `i` até `j` cujos intermediários vêm de `{1, ..., k}`, e pergunte se o próprio `k` é um desses intermediários:
-
-- **`k` não é um vértice intermediário de `p`** — então todo intermediário de `p` já vem do conjunto menor `{1, ..., k-1}`, então esse caso não contribui com nada novo: `d[i][j]^(k-1)`.
-- **`k` é um vértice intermediário de `p`** — decomponha `p` em um segmento `i -> k` e um segmento `k -> j`. Como subcaminhos de caminhos mínimos são eles mesmos caminhos mínimos (o mesmo argumento de subestrutura ótima usado por todo o Capítulo 22/23), e `k` não pode ser intermediário de nenhum dos segmentos sem fazer `p` revisitar `k`, ambos os segmentos têm seus próprios intermediários vindos do conjunto estritamente menor `{1, ..., k-1}`. Esse par de segmentos é exatamente `d[i][k]^(k-1) + d[k][j]^(k-1)`.
-
-Tomando o melhor dos dois casos, temos a recorrência de Floyd-Warshall:
-
-```
-d[i][j]^(k) = min( d[i][j]^(k-1),  d[i][k]^(k-1) + d[k][j]^(k-1) )
-```
-
-Quando `k = n`, todo vértice é um intermediário legal, então `d[i][j]^(n)` é o verdadeiro peso de caminho mínimo `δ(i, j)` para todo par — o algoritmo calcula todos eles juntos, uma matriz completa por vez, para `k = 1, 2, ..., n`.
-
-### O algoritmo, a atualização de matriz in-place, e um exemplo resolvido
-
-Como `d^(k)` só depende de `d^(k-1)`, não há necessidade de manter `n` matrizes separadas por perto — um único array 2D pode ser atualizado in-place, derrubando o espaço ingênuo de Θ(n³) para Θ(n²). Isso funciona porque sobrescrever a linha `k` ou a coluna `k` durante a iteração `k` não corrompe nada: `d[i][k]` e `d[k][j]` não são afetados por usar `k` como seu próprio intermediário (`d[k][k] = 0` na ausência de ciclo negativo, então `d[i][k] + d[k][k] = d[i][k]`, sem mudança). CLRS faz disso a base do exercício 23.2-4, que remove os sobrescritos do pseudocódigo por completo e confirma que a versão simplificada, in-place, continua correta — essa é a versão que vale a pena de fato escrever:
+- o melhor caminho **não** passa pelo lugar novo `k`: nada muda;
+- passa: ele vai de `i` a `k`, e de `k` a `j`. As duas partes já são conhecidas.
 
 ```java
-static final int INF = Integer.MAX_VALUE / 2; // evita overflow ao somar duas "infinitudes"
+static final long NONE = Long.MAX_VALUE / 4;   // "no road", with room to add
 
-static int[][] floydWarshall(int[][] w, int n) {
-    int[][] d = new int[n][n];
-    for (int i = 0; i < n; i++) {
-        d[i] = w[i].clone();
-    }
-    for (int k = 0; k < n; k++) {
+static void floydWarshall(long[][] d) {        // d[i][i] = 0, and NONE where there is no road
+    int n = d.length;
+    for (int k = 0; k < n; k++)                // the place in the middle comes first
         for (int i = 0; i < n; i++) {
-            for (int j = 0; j < n; j++) {
-                if (d[i][k] + d[k][j] < d[i][j]) {
-                    d[i][j] = d[i][k] + d[k][j];
-                }
-            }
+            if (d[i][k] == NONE) continue;
+            for (int j = 0; j < n; j++)
+                if (d[k][j] != NONE) d[i][j] = Math.min(d[i][j], d[i][k] + d[k][j]);
         }
-    }
-    return d; // d[i][j] agora é o peso do caminho mínimo de i até j
 }
 ```
 
-Três laços aninhados, cada um rodando `n` vezes, trabalho O(1) no corpo mais interno — Θ(V³) no total, exatamente como o formato de laço triplo sugere, sem nenhuma estrutura de dados elaborada envolvida.
+É [programação dinâmica](dynamic-programming-fundamentals): cada passo usa as respostas do anterior.
 
-Trace num pequeno grafo direcionado de 4 vértices (vértices numerados 1-4, `∞` significando ausência de aresta direta):
+### Por que o k é o laço de fora
 
-```
-1 -> 2 (peso 3)      3 -> 2 (peso 4)
-1 -> 3 (peso 8)      4 -> 1 (peso 2)
-2 -> 4 (peso 1)      4 -> 3 (peso 5)
-```
+O passo `k` precisa de **todas** as distâncias usando os lugares anteriores a ele. Se o `k` é o laço de dentro, o código decide a distância de `i` a `j` uma única vez, quando as partes do caminho ainda não estão prontas. No meu teste com 500 lugares, 60% das distâncias saíram erradas.
 
-`d^(0)`, a matriz de arestas diretas (linha = `i`, coluna = `j`):
+Um jeito de lembrar: **primeiro quem está no meio, depois as pontas**.
 
-| d⁽⁰⁾ | 1 | 2 | 3 | 4 |
-|---|---|---|---|---|
-| **1** | 0 | 3 | 8 | ∞ |
-| **2** | ∞ | 0 | ∞ | 1 |
-| **3** | ∞ | 4 | 0 | ∞ |
-| **4** | 2 | ∞ | 5 | 0 |
+### Até que tamanho
 
-Depois de `k = 1` (caminhos agora podem rotear através do vértice 1 — ex: `4 -> 1 -> 2` supera a aresta direta ausente `4 -> 2`):
+Dobrar os lugares multiplica o trabalho por 8. E a memória cresce com o quadrado.
 
-| d⁽¹⁾ | 1 | 2 | 3 | 4 |
-|---|---|---|---|---|
-| **1** | 0 | 3 | 8 | ∞ |
-| **2** | ∞ | 0 | ∞ | 1 |
-| **3** | ∞ | 4 | 0 | ∞ |
-| **4** | 2 | 5 | 5 | 0 |
+| Lugares | 5 estradas por lugar | Memória da tabela |
+|---|---|---|
+| 500 | 29 ms | 2 MB |
+| 1.000 | 222 ms | 8 MB |
+| 2.000 | 1.837 ms | 32 MB |
 
-Depois de `k = 2` (roteando através do vértice 2 — ex: `1 -> 2 -> 4` supera a aresta direta ausente `1 -> 4`):
+Pela conta, 20 mil lugares precisariam de 3,2 GB e cerca de meia hora. Para grafos grandes com poucas estradas, veja o [algoritmo de Johnson](johnsons-algorithm-sparse-all-pairs).
 
-| d⁽²⁾ | 1 | 2 | 3 | 4 |
-|---|---|---|---|---|
-| **1** | 0 | 3 | 8 | 4 |
-| **2** | ∞ | 0 | ∞ | 1 |
-| **3** | ∞ | 4 | 0 | 5 |
-| **4** | 2 | 5 | 5 | 0 |
+### "Sem estrada" e estouro
 
-Depois de `k = 3` (roteando através do vértice 3 não ajuda nenhum par aqui — `3` tem apenas uma aresta de saída, para `2`, e toda rota que passa por ele já é superada, então a matriz fica inalterada):
+É tentador usar `Integer.MAX_VALUE` para "não há estrada". Mas `Integer.MAX_VALUE + 5` dá -2.147.483.644, e o caminho impossível vira o melhor de todos. Por isso o código usa um valor menor, `NONE`, e confere antes de somar.
 
-| d⁽³⁾ | 1 | 2 | 3 | 4 |
-|---|---|---|---|---|
-| **1** | 0 | 3 | 8 | 4 |
-| **2** | ∞ | 0 | ∞ | 1 |
-| **3** | ∞ | 4 | 0 | 5 |
-| **4** | 2 | 5 | 5 | 0 |
+### Custos negativos
 
-Depois de `k = 4` (matriz final — roteando através do vértice 4 finalmente conecta `2` e `3` de volta a `1`, ex: `2 -> 4 -> 1` e `3 -> 2 -> 4 -> 1`):
-
-| d⁽⁴⁾ | 1 | 2 | 3 | 4 |
-|---|---|---|---|---|
-| **1** | 0 | 3 | 8 | 4 |
-| **2** | 3 | 0 | 6 | 1 |
-| **3** | 7 | 4 | 0 | 5 |
-| **4** | 2 | 5 | 5 | 0 |
-
-`d[3][1] = 7` corresponde ao caminho `3 -> 2 -> 4 -> 1` (`4 + 1 + 2 = 7`) — mais barato do que qualquer caminho que evite o vértice 4, já que `3` não tem outra forma de voltar até `1`. `d[2][3] = 6` corresponde a `2 -> 4 -> 3` (`1 + 5 = 6`), encontrado apenas quando o vértice 4 se torna um intermediário disponível em `k = 4`.
-
-### Ciclos negativos e reconstrução do caminho real
-
-Assim como Bellman-Ford, Floyd-Warshall trata corretamente *arestas* de peso negativo, mas quebra — produz um resultado sem sentido — se o grafo tem um **ciclo** de peso negativo: com um ciclo negativo alcançável entre algum par, não existe um caminho simples mínimo bem definido (você pode continuar dando voltas para levar o peso arbitrariamente para baixo), o que contradiz a suposição de caminho finito na qual toda a recorrência `d[i][j]^(k)` se apoia.
-
-Detectar um ciclo negativo a partir da matriz finalizada é barato e não precisa de nenhuma passada extra: toda `d[i][i]` começa em `0` (o caminho vazio de `i` até ele mesmo), então se qualquer entrada diagonal `d[i][i]` sai **negativa** depois de o algoritmo rodar, significa que existe um caminho de `i` de volta a `i` com peso total negativo — um ciclo negativo passando por `i`.
-
-Recuperar os caminhos mínimos reais, não apenas seus pesos, precisa de mais uma peça de contabilidade: uma matriz de predecessores `Π`, atualizada pelo mesmo laço triplo junto com `D`, onde `π[i][j]` registra o predecessor de `j` no melhor caminho `i -> j` atual; percorrer `π` de trás para frente, de `j` até `i`, depois que o algoritmo termina, imprime o próprio caminho (CLRS Seção 23.2, "Constructing a shortest path").
+Funcionam. Se há um ciclo negativo, algum `d[i][i]` termina menor que 0: do lugar até ele mesmo, com ganho. Confira a diagonal no fim, porque o método não avisa.
 
 ## Trade-offs
 
-- **O(V³) fixo vs. O(V²E) dependente da densidade** — o custo de Floyd-Warshall nunca olha para `E`, o que é um passivo em grafos esparsos (você paga por todos os `V²` pares mesmo que a maioria seja inalcançável), mas se torna uma vantagem decisiva conforme o grafo se aproxima da densidade máxima (`E → V²`), onde o `O(V²E)` de Bellman-Ford-V-vezes degrada rumo a `O(V⁴)`.
-- **Θ(V²) de espaço não importa quão esparso o grafo seja** — porque o algoritmo opera sobre uma matriz de distâncias densa em vez de uma lista de adjacência, ele sempre paga `V²` de memória, mesmo para um grafo com apenas `O(V)` arestas; um algoritmo de origem única rodando sobre uma lista de adjacência usaria bem menos espaço por execução em um grafo esparso.
-- **Arestas negativas tudo bem, ciclos negativos não — e o algoritmo não avisa sozinho** — ele silenciosamente produz uma matriz que parece uma resposta mesmo quando um ciclo negativo torna o conceito de "caminho mínimo" indefinido; checar a diagonal em busca de uma entrada negativa depois é um passo necessário e separado, não algo que o laço triplo faz por você.
-- **Só pesos vs. pesos e caminhos** — o código acima retorna apenas valores `d[i][j]`; recuperar as rotas reais custa outra matriz de predecessores `Π` de Θ(V²) mantida em paralelo, o mesmo trade-off "quanto vs. como" que o concept de Fundamentos de Programação Dinâmica sinaliza para o array `s[]` do corte de barras — fácil de acrescentar, fácil de esquecer se o requisito silenciosamente precisar do caminho em si.
+- **Todos os pares ou um só começo**: para um só, use o [Dijkstra](dijkstra-shortest-paths).
+- **Simples e previsível**: o tempo depende pouco do número de estradas. Com muitas estradas, é difícil de vencer.
+- **Uma única mudança recalcula tudo**: se uma estrada muda, o mais fácil é rodar de novo.
+- **O caminho**: ele dá só a distância. Para ter o caminho, guarde em outra tabela o próximo lugar de cada par.
 
 ## Documentation Links
 

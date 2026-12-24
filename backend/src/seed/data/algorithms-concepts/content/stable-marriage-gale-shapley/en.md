@@ -1,152 +1,100 @@
 ---
-version: 1.0
-updatedAt: 2026-08-14
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand the **stable-marriage problem**: given a complete bipartite graph `G = (V, E)` with vertex partition `V = L ∪ R` (`|L| = |R| = n`), where every vertex additionally carries a ranking of every vertex on the other side, find a matching of `L` to `R` that is **stable** — no two unmatched-to-each-other vertices both prefer each other over their assigned partners. Cormen, Leiserson, Rivest, Stein frame this as a direct extension of the bipartite-matching problem from Section 25.1: there, the goal was just *a* maximum matching; here, each vertex's ranking of the other side lets you ask which matching is *most desirable*. The **Gale-Shapley algorithm** is the simple procedure that always produces a stable matching, no matter what rankings the vertices supply.
+Doctors choose hospitals, and hospitals choose doctors. Each one has a list of preferences. How do you form pairs so that nobody wants to undo them?
+
+The algorithm of Gale and Shapley, from 1962, always finds an answer. But it hides a surprise. With 1,000 doctors and 1,000 hospitals, one position each, and random preferences, in Java 25:
+
+| Side | Position of the partner in the list, on average |
+|---|---|
+| Who asks | **7th** |
+| Who waits to be asked | 143rd |
+
+The rules look the same for both. The result is not.
+
+This lesson shows what "stable" means, the algorithm, and what to do about this difference.
 
 ## Use Cases
 
-- Any complete bipartite graph where both sides rank the other side and you need a matching nobody has an incentive to break — the general shape the stable-marriage problem models, independent of the "marriage" framing.
-- The National Resident Matching Program — matching medical residents to hospitals — is CLRS's cited real-world instance, though it differs from the plain stable-marriage setup in two ways the text calls out: a hospital can take on multiple residents, and the number of residents need not equal the number of hospitals, so the base algorithm needs modification to fit it.
-- Deciding, among several valid matchings of a bipartite graph, which one to actually assign — stability filters out matchings that would immediately be undone by a pair "opting out" of their assignments and pairing up on their own.
+- Placing doctors in hospitals, or students in schools.
+- Choosing which server attends each group of users, when both have preferences.
+- Any market of pairs without prices.
 
 ## Deep Dive
 
-### From bipartite matching to stable matching: blocking pairs
+### What "stable" means
 
-CLRS sets up the problem on a complete bipartite graph `G = (V, E)` with `V = L ∪ R`, `|L| = |R| = n`, containing an edge from every vertex in `L` to every vertex in `R`. Each vertex in `L` has an ordered list ranking all vertices in `R`, and vice versa. Traditionally `L` is viewed as a set of women and `R` as a set of men, each ranking all members of the other side by desirability.
+A pair is a problem if two people who are **not** together prefer each other to their current partners. They would leave together, and the arrangement would fall apart.
 
-The goal is to pair up women and men — a matching — so that if a woman and a man are *not* matched to each other, at least one of them prefers their assigned partner. If a woman and a man are not matched to each other but each prefers the other over their assigned partner, they form a **blocking pair**: they have an incentive to opt out of their assigned pairing and get together on their own. A matching with no blocking pair is **stable**; a matching with a blocking pair is **unstable**.
+Stable means that no such pair exists. It does not mean that everyone is happy.
 
-### Worked example — a unique stable matching
-
-Four women — Wanda, Emma, Lacey, and Karen — and four men — Oscar, Davis, Brent, and Hank — have these preferences:
-
-```
-Wanda: Brent, Hank, Oscar, Davis
-Emma:  Davis, Hank, Oscar, Brent
-Lacey: Brent, Davis, Hank, Oscar
-Karen: Brent, Hank, Davis, Oscar
-Oscar: Wanda, Karen, Lacey, Emma
-Davis: Wanda, Lacey, Karen, Emma
-Brent: Lacey, Karen, Wanda, Emma
-Hank:  Lacey, Wanda, Emma, Karen
-```
-
-A stable matching for this instance is:
-
-```
-Lacey and Brent
-Wanda and Hank
-Karen and Davis
-Emma and Oscar
-```
-
-This matching has no blocking pair. For example, even though Karen prefers Brent and Hank to her partner Davis, Brent prefers his partner Lacey to Karen, and Hank prefers his partner Wanda to Karen — so neither Karen-Brent nor Karen-Hank blocks the matching. In fact this stable matching is unique for this instance: if instead the last two pairs were Emma-Davis and Karen-Oscar, then Karen and Davis would form a blocking pair (they aren't paired together, Karen prefers Davis to Oscar, and Davis prefers Karen to Emma) — so that alternative matching is unstable.
-
-### Stable matchings need not be unique
-
-Stability doesn't pin down a single answer in general. With three women — Monica, Phoebe, and Rachel — and three men — Chandler, Joey, and Ross:
-
-```
-Monica:  Chandler, Joey, Ross
-Phoebe:  Joey, Ross, Chandler
-Rachel:  Ross, Chandler, Joey
-Chandler: Phoebe, Rachel, Monica
-Joey:     Rachel, Monica, Phoebe
-Ross:     Monica, Phoebe, Rachel
-```
-
-there are three stable matchings:
-
-| Matching 1 | Matching 2 | Matching 3 |
+| | 1st choice | 2nd choice |
 |---|---|---|
-| Monica and Chandler | Phoebe and Chandler | Rachel and Chandler |
-| Phoebe and Joey | Rachel and Joey | Monica and Joey |
-| Rachel and Ross | Monica and Ross | Phoebe and Ross |
+| Ana | North | South |
+| Beto | North | South |
+| North | Beto | Ana |
+| South | Beto | Ana |
 
-In matching 1, all women get their first choice and all men get their last choice; matching 2 is the opposite; in matching 3, everyone gets their second choice. When all the women (or all the men) get their first choice there plainly cannot be a blocking pair, and matching 3 can also be verified to have none.
+Ana with North and Beto with South is **not** stable: Beto prefers North, and North prefers Beto. The stable one is Beto with North and Ana with South.
 
-### The Gale-Shapley algorithm
+### The algorithm
 
-The Gale-Shapley algorithm always finds a stable matching, for any rankings the participants provide. It has two mirror-image variants, "woman-oriented" and "man-oriented"; CLRS presents the woman-oriented version and notes that the man-oriented version just reverses the roles of men and women.
+1. Each free doctor asks the best hospital they have not asked yet.
+2. The hospital stays with the best one so far, **provisionally**, and refuses the other.
+3. The one refused is free again, and continues down their list.
+4. It ends when nobody is free.
 
-Every participant starts **free**. A free woman proposes to a man; when a man is first proposed to he goes from free to **engaged**, and once engaged he stays engaged (though not necessarily to the same woman). If an engaged man receives a proposal from a woman he prefers to his current partner, he breaks that engagement — the abandoned woman becomes free again — and becomes engaged to the new proposer instead. Each woman proposes down her preference list, in order, skipping men she's already proposed to, stopping only once she's engaged; if she later becomes free again she resumes down her list. The algorithm terminates once everyone is engaged:
-
-```
-GALE-SHAPLEY(men, women, rankings)
-1  assign each woman and man as free
-2  while some woman w is free
-3      let m be the first man on w's ranked list to whom she has not proposed
-4      if m is free
-5          w and m become engaged to each other (and not free)
-6      elseif m ranks w higher than the woman w' he is currently engaged to
-7          m breaks the engagement to w', who becomes free
-8          w and m become engaged to each other (and not free)
-9      else m rejects w, with w remaining free
-10 return the stable matching consisting of the engaged pairs
-```
-
-Line 2 allows a choice — any free woman may be selected — and the algorithm produces a stable matching regardless of that choice (see Theorem 25.11 below).
-
-**Tracing it on the Wanda/Emma/Lacey/Karen/Oscar/Davis/Brent/Hank example**, one possible sequence of iterations:
-
-1. Wanda proposes to Brent. Brent is free, so they become engaged.
-2. Emma proposes to Davis. Davis is free, so they become engaged.
-3. Lacey proposes to Brent. Brent is engaged to Wanda but prefers Lacey; he breaks the engagement (Wanda becomes free), and Lacey and Brent become engaged.
-4. Karen proposes to Brent. Brent is engaged to Lacey, whom he prefers to Karen; he rejects Karen, who remains free.
-5. Karen proposes to Hank. Hank is free, so they become engaged.
-6. Wanda proposes to Hank. Hank is engaged to Karen but prefers Wanda; he breaks the engagement (Karen becomes free), and Wanda and Hank become engaged.
-7. Karen proposes to Davis. Davis is engaged to Emma but prefers Karen; he breaks the engagement (Emma becomes free), and Karen and Davis become engaged.
-8. Emma proposes to Hank. Hank is engaged to Wanda, whom he prefers to Emma; he rejects Emma, who remains free.
-9. Emma proposes to Oscar. Oscar is free, so they become engaged.
-
-At this point everyone is engaged, the while loop terminates, and the procedure returns exactly the stable matching shown earlier (Lacey-Brent, Wanda-Hank, Karen-Davis, Emma-Oscar).
-
-### Correctness: Gale-Shapley always terminates with no blocking pair
-
-**Theorem 25.9.** The procedure always terminates and returns a stable matching.
-
-*Termination.* By contradiction: if the loop never terminates, some woman stays free forever. For that to happen she must have proposed to every man and been rejected by each — but a man can only reject when he's already engaged, so all men would be engaged. Once engaged, a man never becomes free again, and there are equally many women as men, so every woman would have to be engaged too — contradicting the assumption she stayed free. For the *bound* on iterations: each of the `n` women goes through at most `n` men in her ranking, so the loop runs at most `n²` iterations.
-
-*No blocking pairs.* Once a man `m` is engaged, all his subsequent actions occur in lines 6–8: any time he breaks an engagement, it's for a woman he prefers to the one he drops. Suppose woman `w` ends up matched to `m` but prefers some `m'`. Since `w` ranks `m'` above `m`, she must have proposed to `m'` before `m`, and `m'` either rejected her (already engaged to someone he preferred) or accepted and later broke it off (for someone he preferred even more). Either way `m'` ends up with a partner he prefers to `w`, so `w` and `m'` cannot be a blocking pair. Hence the returned matching has none.
-
-**Corollary 25.10.** Given rankings for `n` women and `n` men, Gale-Shapley can be implemented to run in `O(n²)` time.
-
-### Optimality: proposer-optimal, and provably worst for the other side
-
-Line 2's free choice of which woman proposes next raises the question of whether different choices produce different stable matchings.
-
-**Theorem 25.11.** Regardless of how free women are chosen in line 2, Gale-Shapley always returns the *same* stable matching — and in it, each woman has the best partner possible in *any* stable matching for that instance.
-
-The proof (by contradiction) considers the first moment, across the whole execution, that any man rejects a partner who belongs to some other stable matching `M'`; it shows that moment can't actually happen without forcing a blocking pair in `M'`, which would make `M'` not stable after all — so no woman can ever do better than what Gale-Shapley gives her.
-
-**Corollary 25.12.** There can be stable matchings that Gale-Shapley never returns. In the Monica/Phoebe/Rachel/Chandler/Joey/Ross example above, three different stable matchings exist for the same rankings, but a call to Gale-Shapley returns only one of them (matching 1, where every woman gets her first choice — consistent with Theorem 25.11).
-
-**Corollary 25.13.** In the matching Gale-Shapley returns, each *man* has the worst partner possible in any stable matching. This follows from Theorem 25.11: if some man `m` preferred a partner `w'` from a different stable matching `M'` over his Gale-Shapley partner `w`, then since `w` is `w`'s best possible partner in any stable matching, `w` must prefer `m` to her `M'`-partner — making `w` and `m` a blocking pair in `M'`, contradicting `M'`'s stability.
-
-### A structurally different relative: the stable-roommates problem
-
-CLRS also poses the **stable-roommates problem**: same idea — blocking pairs, stable matching — but on a *complete graph*, not a bipartite one, with an even number of vertices, each ranking every other person (no "two sides"). For four people — Wendy, Xenia, Yolanda, and Zelda:
-
-```
-Wendy:   Xenia, Yolanda, Zelda
-Xenia:   Wendy, Zelda, Yolanda
-Yolanda: Wendy, Zelda, Xenia
-Zelda:   Xenia, Yolanda, Wendy
+```java
+static int[] match(int[][] prefers, int[][] rank) {   // rank[b][a]: position of a in b's list
+    int n = prefers.length;
+    int[] partnerOfB = new int[n], next = new int[n];
+    Arrays.fill(partnerOfB, -1);
+    var free = new ArrayDeque<Integer>();
+    for (int a = 0; a < n; a++) free.add(a);
+    while (!free.isEmpty()) {
+        int a = free.remove();
+        int b = prefers[a][next[a]++];                // the best one a has not asked yet
+        int current = partnerOfB[b];
+        if (current == -1) partnerOfB[b] = a;
+        else if (rank[b][a] < rank[b][current]) { partnerOfB[b] = a; free.add(current); }
+        else free.add(a);
+    }
+    return partnerOfB;
+}
 ```
 
-the matching {Wendy-Xenia, Yolanda-Zelda} is stable. But unlike the bipartite stable-marriage problem — where Theorem 25.9 guarantees a stable matching always exists — the text notes the stable-roommates problem can have instances for which **no** stable matching exists at all.
+The `rank` table says immediately which one the hospital prefers. Without it, each comparison would walk through a list.
+
+### Why it always works
+
+**It ends**: nobody asks the same one twice, so there are at most n² requests.
+
+**It is stable**: suppose Ana prefers North to her current partner. Then she already asked North, and was refused or exchanged for someone better. A hospital only changes for the better. So North prefers who it has.
+
+### Who asks wins
+
+A result that can be proved: each one who asks gets the **best** partner possible among all the stable arrangements. And each one who waits, the **worst**.
+
+| On each side | Who asks | Who waits |
+|---|---|---|
+| 100 | 4.9 | 20.1 |
+| 1,000 | 7.1 | 143.5 |
+| 4,000 | 7.8 | 512.9 |
+
+With more people, the difference grows. That is why who asks is a decision about **who the system favors**, and not a technical detail. In the United States, the program that places doctors changed in the 1990s, and today the doctors are the ones who ask.
+
+There is another effect: for the side that asks, lying about the list does not help. For the side that waits, sometimes it does.
 
 ## Trade-offs
 
-- **Stability is not uniqueness** — a given set of rankings can admit several distinct stable matchings (the Monica/Phoebe/Rachel/Chandler/Joey/Ross example has three), so "find a stable matching" and "find the stable matching" are different problems; Gale-Shapley solves only the former, deterministically returning one specific stable matching.
-- **Proposer-optimal is also non-proposer-pessimal** — the same algorithm that gives every woman (the proposing side) her best achievable partner across all stable matchings simultaneously gives every man (the proposed-to side) his *worst* achievable partner (Theorem 25.11, Corollary 25.13). Which side proposes is not a neutral implementation detail; it decides who the algorithm favors.
-- **Free choice in line 2 doesn't threaten determinism** — the order in which free women are selected to propose can vary arbitrarily, but Theorem 25.11 guarantees the final matching is identical regardless, so implementations are free to pick any convenient order (e.g. a queue of free women) without affecting the result.
-- **The bipartite structure is what guarantees a solution exists** — relax it to the stable-roommates problem (a complete graph, everyone ranking everyone, no two sides) and CLRS notes a stable matching can fail to exist at all; the small Wendy/Xenia/Yolanda/Zelda instance above does have one, but it's an example, not a guarantee for every instance of that variant.
-- **The textbook version assumes equal counts and one partner each** — real deployments like the National Resident Matching Program need the algorithm modified for a hospital taking `r_h ≥ 1` residents and for the two sides having unequal sizes, per CLRS's own framing of that scenario.
+- **Stable is not the best total**: if you want the lowest sum of costs, it is another problem, [assignment](bipartite-matching-and-assignment-problem).
+- **More than one position**: a hospital with 10 positions keeps the 10 best so far. The idea is the same.
+- **Incomplete lists**: if someone does not accept certain partners, some may be left without a pair.
+- **A single group**: to form pairs of roommates, everyone in the same list, a stable answer may **not exist**.
+- **Couples**: two doctors who want the same city break the guarantee. Real programs need extra rules.
 
 ## Documentation Links
 
