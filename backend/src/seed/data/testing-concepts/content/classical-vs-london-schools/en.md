@@ -1,52 +1,71 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand the classical (Detroit) and London (mockist) schools of unit testing — two genuinely different definitions of "isolation" that lead to opposite answers about what a unit is and which dependencies should be replaced with test doubles.
+Two experienced people can disagree about the same test: one replaces all the other classes with mocks, and the other uses the real ones. They follow two schools, called **London** and **classical**. This lesson explains what each one replaces, shows the effect with a measured example and gives a practical rule.
 
 ## Use Cases
 
-- Deciding whether a class's real collaborators should be used as-is in a test, or replaced with mocks, when the class itself has no database/network dependency.
-- Explaining why two experienced developers can disagree sharply about whether a given test is "really" a unit test.
-- Recognizing a dependency on the current date/time or a random number generator as something worth isolating even though it isn't a database call.
+- Understand a discussion in a review about "this is not a unit test".
+- Decide if a class of yours should be real or a mock in a test.
+- Agree on a standard for the team.
 
 ## Deep Dive
 
-### Same three-word definition, different reading of "isolated"
+### The difference is in the word "isolated"
 
-Every definition of a unit test agrees on three attributes: it verifies a small piece of code, it runs fast, and it does so in an *isolated* manner. The first two are uncontroversial. The third is where the classical and London schools genuinely disagree, and that single disagreement is the root of everything else that differs between them.
+Both agree that a unit test is small, fast and isolated. They disagree on what to isolate:
 
-### The London take: isolate the system under test from its collaborators
+| | London | Classical |
+|---|---|---|
+| Isolates | the class from the other classes | one test from another test |
+| A "unit" is | one class | one behavior, with one or more classes |
+| Replaces | almost all the dependencies | only what is shared or changes by itself |
+| A failure shows | exactly which class | which behavior |
 
-The London school reads isolation as: replace every one of a class's dependencies — everything but immutable values — with a test double, so a test failure can only mean one thing: the system under test itself is broken, never one of its neighbors. This also lets you test a class without having to construct its entire object graph, which matters once a codebase has enough interconnected classes that instantiating the "real" version of everything becomes impractical.
+### What "shared or changes by itself" means
 
-### The classical take: isolate tests from each other, not classes from their collaborators
+- **Shared:** one test leaves something that another one sees. Examples: a database, a file, a `static` field.
+- **Changes by itself:** the clock, random numbers, the network.
 
-The classical school reads isolation differently: it's the *tests* that need to run in isolation from one another (so test order and parallelism never affect results), not the class under test from its real collaborators. Under this view, using a class's actual dependencies is fine — as long as those dependencies are fast, deterministic, and don't leak state between test runs. A unit, under this school, doesn't have to mean one class; it can be a class or a small cluster of collaborating classes tested together.
+A tax calculator of yours is neither. In the classical school, it enters the test for real.
 
+### The same class, in the two styles
+
+```java
+// London
+Taxes taxes = mock(Taxes.class);
+when(taxes.on(9000)).thenReturn(1800);
+var checkout = new Checkout(taxes);
+
+// Classical
+var checkout = new Checkout(new RealTaxes());
 ```
-                  Isolation of...          A unit is...              Uses test doubles for...
-London school     Units (the SUT)          A single class            All but immutable dependencies
-Classical school  Unit tests (from each other)  A class or a cluster  Shared dependencies only
-```
 
-### What actually needs a test double: shared and volatile dependencies
+I changed the code in three ways and ran both (the details are in `four-pillars-of-a-good-unit-test`):
 
-The classical school doesn't avoid test doubles — it just narrows *which* dependencies need one, using two properties:
+| Change | London | Classical |
+|---|---|---|
+| refactoring without an error | **fails** | passes |
+| error in `Checkout` | fails | fails |
+| error in `RealTaxes` | **passes** | fails |
 
-- **Shared dependency**: something whose state one test can leave behind for another test to accidentally see — a database, the file system, any out-of-process resource. This is the actual reason to isolate it: not "it's external," but "it can make tests interfere with each other."
-- **Volatile dependency**: something nondeterministic — a random number generator, a clock/current-time provider — because a test built on a value that changes every run can't reliably assert anything.
+London pointed to the class more precisely, but broke without a reason and did not see an error between the two classes.
 
-A database dependency is typically both shared *and* volatile. The file system is shared (tests using it can collide) but not volatile (it behaves the same way every run). A random number generator is volatile but, given a fresh instance per test, not necessarily shared. Immutable, in-process values (like a `Product` value object) satisfy neither property and don't need a double under either school — this is also the one point of overlap: even the London school allows using real objects as-is when they're immutable.
+### A practical rule
+
+1. Your class, in memory: use the **real** one.
+2. Database: use a **real** one, in a container (see `managed-vs-unmanaged-dependencies`).
+3. Another company or team, e-mail, payment: use a **substitute**.
+4. Time and random numbers: **receive** the value or a `Clock`.
 
 ## Trade-offs
 
-- **London-style isolation gives an unambiguous failure signal, at the cost of testing less real integration** — mock every collaborator and a red test can only mean the SUT is broken, but that same isolation means the test never verifies the SUT actually cooperates correctly with its real dependencies.
-- **Classical-style tests exercise more real code, at the cost of a slower, sometimes less precise failure signal** — using real collaborators gives more confidence that the whole cluster of classes actually works together, but a failure could originate in any of them, not just the one you're nominally testing.
-- **Neither school treats every dependency the same way** — both schools exempt immutable values from needing a double at all; the real disagreement is about *mutable, in-process* dependencies, where London replaces them and classical doesn't, not about whether a database call belongs in a unit test (both schools agree it doesn't).
-- **The book's own stated preference is classical** — not because London is wrong, but because over-isolating with mocks (see the four pillars' "resistance to refactoring" pillar) tends to couple tests to implementation details more than the classical style does, which is the deeper reason this choice matters beyond taste.
+- **In the classical style, one error can break many tests.** Run the tests frequently: the cause is in what you have just changed.
+- **London helps to design from the outside in.** You define the interfaces before they exist. When the real classes are ready, exchange the mocks for them.
+- **Do not rewrite everything because of the school.** Change the tests that break without a reason, when you touch them.
 
 ## Documentation Links
 

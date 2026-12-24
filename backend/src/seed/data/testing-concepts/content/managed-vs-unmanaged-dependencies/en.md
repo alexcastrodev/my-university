@@ -1,51 +1,87 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand Khorikov's managed-vs-unmanaged distinction for out-of-process dependencies — the rule that decides whether an integration test should hit a real database or mock a collaborator, and why getting this backwards quietly breaks a test suite's resistance to refactoring.
+Your application talks to a database, to an e-mail server, to other companies. In a test, which of them should be real? The answer is in one question: **does someone outside your application see this communication?** This lesson shows how to answer it, with an error that only the real database revealed.
 
 ## Use Cases
 
-- Deciding whether an integration test should spin up a real test database or mock the repository layer.
-- Deciding whether to mock an SMTP server or message bus in an integration test, instead of assuming "external system → always mock it."
-- Handling a database that started out private to your application but now has a few tables another team's system also reads.
+- Decide if a test uses PostgreSQL or a mocked repository.
+- Test the sending of a message to a queue.
+- Deal with a database that another team also reads.
 
 ## Deep Dive
 
-### Two kinds of out-of-process dependency
+### Two groups
 
-Every out-of-process dependency — database, SMTP server, message bus, third-party API — falls into one of two categories:
+| | Only yours | Seen by others |
+|---|---|---|
+| Name in the book of Khorikov | managed | unmanaged |
+| Examples | the database of the application, its cache | e-mail, payment, queue read by another team |
+| What matters | the final data | the message that left |
+| In the test | **real**, in a container | **substitute**, and check what was sent |
 
-- **Managed dependency**: only your application talks to it. A typical database, reachable exclusively through your own API — no external system connects to it directly.
-- **Unmanaged dependency**: other applications observe or depend on how you talk to it. An SMTP server, a message bus — sending an email or publishing a message is a side effect visible outside your system, not just an implementation detail of how you happen to store state.
+You can change the tables and the queries of your database, and nobody notices. A test should not break because of this: verify what is saved.
 
-### The rule: real instances for managed, mocks for unmanaged
+A message to another company is a promise. Changing a field breaks their system. This is what the test must protect.
 
+### What a mocked repository does not see
+
+```java
+class SignUp {
+  private final Users users;
+
+  SignUp(Users users) {
+    this.users = users;
+  }
+
+  void run(String email) {
+    if (users.exists(email)) {
+      throw new IllegalStateException("already registered");
+    }
+    users.save(email.toLowerCase());
+  }
+}
 ```
-Managed dependency (e.g. your own database)   → use a REAL instance in integration tests
-Unmanaged dependency (e.g. SMTP, message bus) → replace with a MOCK in integration tests
+
+There is an error: it searches with the original text and saves in lowercase. I registered `Ana@x.com` and then `ANA@x.com`:
+
+| Test | Result |
+|---|---|
+| with `mock(Users.class)` | **passes** |
+| with a real database | fails: `DuplicateKeyException` |
+
+The mock answers `false` to `exists`, whatever the text. The unique key, the transaction, the type of the column and the SQL only exist in the real database.
+
+### For a real database, use Testcontainers
+
+```java
+@Container
+@ServiceConnection
+static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17");
 ```
 
-The reasoning connects directly to the four pillars' resistance-to-refactoring pillar: communication with a managed dependency is an **implementation detail** — nothing outside your application cares how you organize your own database tables, so a test that verifies the database's *final state* survives a refactor like renaming a column or migrating engines. Communication with an unmanaged dependency is **observable behavior** — another system is watching for that email or that message, so a test needs to verify the *interaction itself* stayed the same, which is exactly what a mock's `verify()` is for.
+Use the same version as in production. H2 is another database, with other rules.
 
-### When a dependency is both: the shared-database case
+### For external systems
 
-A common real-world wrinkle: a database that started out fully private gradually gets a handful of tables exposed to another team's system for easier integration. Once that happens, the database is genuinely both managed and unmanaged at once — and the fix is to treat it as two dependencies, not one:
+- **HTTP:** a false server, such as WireMock (see `testing-http-clients-with-wiremock`). It verifies the real JSON.
+- **Queue:** Kafka or RabbitMQ in a container serves to test the connection. The content of the message is what you compare, field by field.
+- **E-mail:** an interface of yours with a mock, or a false SMTP server.
 
-```
-Tables visible only to your application  → managed:   test directly, verify final state
-Tables visible to external applications  → unmanaged: mock, verify the interaction pattern
-```
+### When a database is both
 
-Those externally visible tables are functioning like a message bus, with rows standing in for messages — and the book is explicit that sharing a database between systems this way is a poor integration pattern to begin with (an API or a real message bus is better), worth calling out as a "we did this because we had to, not because it's the design goal" situation rather than a technique to reach for on purpose.
+If another system reads the table `orders`, this table is a public contract, like an API. Test its columns and formats as you would test a message. The other tables continue to be only yours.
+
+A better solution, when possible, is to give a view or an API to the other team, and be free to change the tables.
 
 ## Trade-offs
 
-- **Mocking a managed dependency defeats the point of writing the integration test at all** — it directly compromises resistance to refactoring (a database refactor that changes nothing observable can still break a mocked-out test) and reduces the test's protection against regressions to "does the controller call the right repository method," which unit tests already cover more cheaply.
-- **If you genuinely can't use a real instance of a managed dependency (e.g. a legacy database blocked by IT policy from any test environment), the book's advice is to skip integration testing there entirely** rather than mock it — an integration test built around a mocked managed dependency provides close to no additional value over the unit test suite it duplicates, while still costing all the plumbing of an integration test.
-- **The managed/unmanaged label lives on the dependency's role, not its technology** — a database is usually managed, but the moment any part of it becomes externally observable (shared tables, a legacy system reading from it directly), that part flips to unmanaged, regardless of it still being "just a database" underneath.
+- **Tests with a container are slower to start.** Share one container among the classes, and leave the rules for tests without a database.
+- **If you cannot use the real database, do not pretend with mocks.** They would only repeat what the code does. Test the rules, and the queries by hand.
+- **A substitute can become old.** Once in a while, run some tests against the test environment of the other company.
 
 ## Documentation Links
 
