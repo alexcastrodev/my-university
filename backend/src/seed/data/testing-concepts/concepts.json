@@ -5,7 +5,7 @@
     "session": "Principles, Strategy and End-to-End",
     "category": "Java",
     "title": "Software Testing Principles",
-    "summary": "Unit vs. integration vs. system vs. acceptance testing, and black-box vs. white-box testing — the vocabulary behind how a test suite is organized, from JUnit in Action, Third Edition, Ch. 5.",
+    "summary": "The basic ideas of testing: the types of test, how to choose the values that find errors, and what makes a test reliable.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -31,7 +31,7 @@
     "session": "Principles, Strategy and End-to-End",
     "category": "Java",
     "title": "Selenium Browser Testing",
-    "summary": "Driving a real browser through the WebDriver interface — element lookup, cross-browser parameterized tests, and the Page Object model — with notes on what changed from the book's Selenium 3 to today's Selenium 4, from JUnit in Action, Third Edition, Ch. 15.",
+    "summary": "How to test in a real browser without failures at random: waits, clicks that deceive, and Page Objects, with each case measured in Chrome.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -62,7 +62,7 @@
     "session": "Principles, Strategy and End-to-End",
     "category": "Java",
     "title": "Test-Driven Development",
-    "summary": "The red-green-refactor cycle — write a failing test first, add the smallest code to pass, then refactor safely — driving design with JUnit 5, from JUnit in Action, Third Edition, Ch. 20.",
+    "summary": "A complete example of writing the test before the code, why it is important to see it fail, and how to use this in bugs and in old code.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -88,7 +88,7 @@
     "session": "Principles, Strategy and End-to-End",
     "category": "Java",
     "title": "BDD with Cucumber",
-    "summary": "Writing behavior specifications in business-readable Gherkin (Given/When/Then) and binding them to Java step definitions with Cucumber — with today's io.cucumber + JUnit 5 Platform setup replacing the book's obsolete info.cukes/@RunWith(Cucumber.class), from JUnit in Action, Third Edition, Ch. 21.",
+    "summary": "How to turn examples agreed with the business into tests with Cucumber and JUnit 6, what happens when something is wrong, and when not to use it.",
     "publishedAt": "2026-08-06",
     "references": [
       {

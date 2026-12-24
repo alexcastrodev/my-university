@@ -1,115 +1,126 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Presentation-layer testing drives the application the way a real user would — through the browser — instead of calling Java methods directly. The book covers two tools: `HtmlUnit`, a headless browser emulated in the same JVM as the tests, and `Selenium`, which drives a *real* browser process (Chrome, Firefox, …) through the `WebDriver` interface. Selenium's strength is fidelity: because it automates a native browser, test behavior is as close as possible to real user interaction, at the cost of being slower than an in-VM emulator.
+Selenium controls a real browser: it opens the page, types, clicks and reads. It is the test closest to the user, and also the slowest and the one that most fails without a reason. This lesson shows how to avoid these failures, with each case measured in Chrome.
 
 ## Use Cases
 
-- Verifying a web page's title, content, or navigation end-to-end against a real browser, not just the server's HTML output.
-- Testing an authentication flow (successful and failed login) visually, following the real redirect/flash-message behavior a user would see.
-- Running the same UI test against multiple browsers (Chrome, Firefox, Edge) from one parameterized test.
-- Structuring UI tests with the Page Object model, so the test reads as intent (`openFormAuthentication().loginWith(...)`) and selectors live in one place.
-- Choosing between a headless emulator (HtmlUnit — faster, OS-independent) and a real-browser driver (Selenium — highest fidelity, browser-specific behavior) for a given suite.
+- Test the most important path: sign up, buy, pay.
+- Correct tests that fail once in a while.
+- Organize the tests of several pages.
 
 ## Deep Dive
 
-### The WebDriver lifecycle
+I ran everything with Selenium 4.55 and Chrome without a window.
 
-`WebDriver` is the interface every browser driver implements. A test opens a page with `get(...)`, queries it, and must call `quit()` afterward to close the browser and free the process — a natural fit for `@BeforeEach`/`@AfterEach`:
+### The test and the page
 
 ```java
-public class ChromeSeleniumTest {
-    private WebDriver driver;
+class SignUpPageTest {
+  static WebDriver driver;
 
-    @BeforeEach
-    void setUp() {
-        driver = new ChromeDriver();
-    }
+  @BeforeAll
+  static void openBrowser() {
+    driver = new ChromeDriver(new ChromeOptions().addArguments("--headless=new"));
+  }
 
-    @Test
-    void testChromeManning() {
-        driver.get("https://www.manning.com/");
-        assertThat(driver.getTitle(), is("Manning | Home"));
-    }
+  @AfterAll
+  static void closeBrowser() {
+    driver.quit();
+  }
 
-    @AfterEach
-    void tearDown() {
-        driver.quit(); // closes all browser windows; driver becomes garbage-collectible
-    }
+  @Test
+  void thanksAfterTheSignUp() {
+    var page = new SignUpPage(driver).open();
+
+    page.signUp("ana@example.com");
+
+    assertEquals("Thank you", page.message());
+  }
 }
 ```
 
-### Finding and interacting with elements
-
-Locating an element uses `findElement(By...)`, which returns a `WebElement` you can query (`isDisplayed()`) or act on (`click()`):
+The addresses of the elements stay in another class, called a **Page Object**. When the screen changes, you change only it:
 
 ```java
-driver.get("https://en.wikipedia.org/");
-WebElement contents = driver.findElement(By.linkText("Contents"));
-assertTrue(contents.isDisplayed());
-contents.click();
-assertThat(driver.getTitle(), is("Wikipedia:Contents - Wikipedia"));
-```
+class SignUpPage {
+  private static final By EMAIL = By.name("email");
+  private static final By BUTTON = By.xpath("//button[text()='Sign up']");
+  private static final By MESSAGE = By.cssSelector("[role=status]");
 
-> **Book vs. today:** the 2020 book (Selenium 3) calls `driver.findElementByLinkText("Contents")` and even declares the field as `RemoteWebDriver` specifically to reach those `findElementBy*` convenience methods, which the base `WebDriver` interface didn't expose. Selenium 4 **removed** the `findElementBy*` family — the portable form was always `findElement(By.linkText(...))`, and that's the only form today, so there's no longer a reason to widen the field type to `RemoteWebDriver` just for element lookup.
+  private final WebDriver driver;
 
-### Cross-browser testing with a parameterized test
+  SignUpPage(WebDriver driver) {
+    this.driver = driver;
+  }
 
-Feeding a `@MethodSource` of driver instances into a `@ParameterizedTest` runs the same scenario against each browser without duplicating the test:
+  SignUpPage open() {
+    driver.get(System.getProperty("app.url"));
+    return this;
+  }
 
-```java
-static Collection<WebDriver> browsers() {
-    return List.of(new FirefoxDriver(), new ChromeDriver());
-}
+  void signUp(String email) {
+    driver.findElement(EMAIL).sendKeys(email);
+    driver.findElement(BUTTON).click();
+  }
 
-@ParameterizedTest
-@MethodSource("browsers")
-void loginWithValidCredentials(WebDriver webDriver) {
-    new Homepage(webDriver)
-        .openFormAuthentication()
-        .loginWith("tomsmith", "SuperSecretPassword!")
-        .thenLoginSuccessful();
-}
-```
-
-### The Page Object model
-
-Rather than scatter CSS selectors across tests, each page becomes a class exposing intent-named methods that return the next page — the test reads as a user journey, and a selector change touches one class:
-
-```java
-public class Homepage {
-    private final WebDriver webDriver;
-
-    public Homepage(WebDriver webDriver) { this.webDriver = webDriver; }
-
-    public LoginPage openFormAuthentication() {
-        webDriver.get("https://the-internet.herokuapp.com/");
-        webDriver.findElement(By.cssSelector("[href=\"/login\"]")).click();
-        return new LoginPage(webDriver);
-    }
+  String message() {
+    return new WebDriverWait(driver, Duration.ofSeconds(5))
+        .until(visibilityOfElementLocated(MESSAGE))
+        .getText();
+  }
 }
 ```
 
-The book also makes a security point worth keeping: tests use a dedicated throwaway test account (`tomsmith` / `SuperSecretPassword!`), never real user credentials — putting real credentials in a test is a security breach.
+Selenium downloads the correct driver by itself. You do not need to install `chromedriver`.
 
-### Driver setup: then vs. now
+### Wait for the correct thing
 
-> **Book vs. today:** the book (Selenium 3) requires manually downloading the exact browser driver binary matching your installed browser version and adding its folder to the OS `PATH` — and warns that Chrome 79 only works with driver 79. Selenium 4.6+ ships **Selenium Manager**, which auto-detects the browser and downloads/manages the matching driver, so `new ChromeDriver()` just works with no `PATH` setup and no third-party `WebDriverManager` library. The manual-download instructions in the book are effectively obsolete.
+In my page, the message appears 400 ms after the click:
+
+| Way | Result | Time |
+|---|---|---|
+| read immediately | **fails**: `NoSuchElementException` | 5 ms |
+| `Thread.sleep(3000)` | passes | 3,016 ms |
+| `WebDriverWait` of 5 s | passes | **529 ms** |
+
+`WebDriverWait` tries several times and continues as soon as it finds it. The 5 seconds are the maximum. With `sleep`, you always pay the full time, and it still fails on the day the server is slower.
+
+### Clicks that deceive
+
+| Situation | Result |
+|---|---|
+| a cookie notice is covering the button | fails: `ElementClickInterceptedException`, correct |
+| the same, with a click by JavaScript | **passes**: a real person would not be able to click |
+| the button is disabled | **passes, and nothing happens** |
+| the page redrew the button that you had saved | fails: `StaleElementReferenceException` |
+
+What to do:
+
+- Do not use a click by JavaScript to "solve" the first case. Close the notice, as a person would.
+- After each click, **verify the effect**. It is what reveals the disabled button.
+- Do not save elements in variables. Save the address (`By`) and search each time.
+
+### The page can have an error, and the test passes
+
+I put a JavaScript error in the page. The test that verified only the title passed. The error was in the console of the browser, which Selenium can read with `driver.manage().logs().get("browser")`.
+
+### Speed
+
+Opening the first browser took 3.3 s, and another one, 0.4 s. In an open browser, 20 visits took 0.17 s. Open one per class and clean the cookies between the tests, with `driver.manage().deleteAllCookies()`.
+
+### Choose addresses that last
+
+From best to worst: the visible text or `role`, an attribute only for tests (`data-testid`), `id`, and last the classes of the style, such as `.btn-x1`, which change with the design.
 
 ## Trade-offs
 
-- **Real browser fidelity vs. speed** — Selenium drives a native browser, so behavior matches real users, but every test launches a browser process and is slower than HtmlUnit, which emulates a browser headlessly in the same JVM:
-
-```java
-driver = new ChromeDriver();  // spawns a real Chrome process — realistic, but heavier than an in-VM emulator
-```
-
-- **Driver/browser version coupling was a real maintenance cost (now mostly gone)** — under the book's Selenium 3 workflow, a browser auto-updating past its pinned driver broke the suite until someone re-downloaded the driver; Selenium Manager removes that failure mode by resolving the driver automatically.
-- **W3C protocol replaced the JSON Wire Protocol** — the book's Selenium 3 architecture description (Selenium client → JSON Wire Protocol over HTTP → browser driver) is now the W3C WebDriver protocol in Selenium 4, which every modern browser implements natively for less flakiness; the four-component mental model (client library, protocol, browser driver, browser) still holds.
-- **HtmlUnit vs. Selenium is a fidelity/independence call** — use HtmlUnit when the app is independent of OS/browser-specific behavior and you want speed and a headless environment; use Selenium when you need validation against specific real browsers/OSs or the app depends on a browser-specific implementation. HtmlUnit is unfamiliar to teams standardized on real-browser tooling (Selenium/Playwright/Cypress), which is a reason it's less common today.
+- **Have few.** Rules and error messages are tested without a browser (see `test-pyramid-strategy`).
+- **Playwright is an alternative** that also works with Java and waits by itself before each action. For a new project, compare the two.
+- **Never use the password of a real person.** Create an account only for the tests.
 
 ## Documentation Links
 

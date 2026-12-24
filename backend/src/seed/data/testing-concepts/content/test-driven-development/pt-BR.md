@@ -1,96 +1,96 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Desenvolvimento Orientado a Testes"
-summary: "O ciclo red-green-refactor: escreva primeiro um teste que falha, adicione o menor código para passá-lo, então refatore com segurança, conduzindo o design com JUnit 5, do JUnit in Action, Third Edition, Cap. 20."
+summary: Um exemplo completo de escrever o teste antes do código, por que é importante vê-lo falhar e como usar isso em bugs e em código antigo.
 ---
 ## Objective
 
-O `test-driven development` (TDD) inverte a ordem usual de trabalho: em vez de `[código, teste]`, você trabalha `[teste, código, refatoração]`, repetindo em um ciclo curto. Você escreve um teste que **falha** e expressa o que o código deveria fazer, escreve a **menor** quantidade de código que o faz passar, então **refatora** para melhorar a estrutura enquanto o teste mantém você seguro. Atribuído a Kent Beck, o TDD busca "código limpo que funciona": o teste conduz o design, se torna o primeiro cliente da API, e serve também como documentação viva.
+No TDD, você escreve o teste **antes** do código, em passos bem pequenos. A vantagem não é só ter testes: é ter certeza de que cada teste pode falhar e pensar em como usar o código antes de escrevê-lo. Esta lição faz um exemplo completo, com as mensagens reais.
 
 ## Use Cases
 
-- Adicionar uma funcionalidade nova escrevendo primeiro um teste que a especifica, de modo que o código escrito seja conduzido por um objetivo concreto e verificável.
-- Cobrir código existente/legado com testes de caracterização antes de alterá-lo, para que uma refatoração não consiga quebrar comportamento silenciosamente.
-- Projetar uma API do ponto de vista de quem a chama: escrever o teste primeiro força você a usar o método antes de implementá-lo.
-- Construir uma rede de segurança contra regressões, para que uma refatoração posterior (ou uma correção de bug) não consiga reintroduzir um defeito sem um teste vermelho.
-- Produzir documentação executável: os testes descrevem, em código, exatamente o que cada unidade deve fazer.
+- Escrever um cálculo com muitas regras.
+- Corrigir um bug e garantir que ele não volta.
+- Mudar um código antigo que não tem testes.
 
 ## Deep Dive
 
-### O ciclo red-green-refactor
+### O ciclo
 
-O TDD é um loop de três passos curtos:
+1. **Vermelho:** escreva um teste pequeno e **veja-o falhar**.
+2. **Verde:** escreva o código mais simples que o faça passar.
+3. **Limpeza:** melhore o código, com os testes passando.
 
-```
-1. RED: escreva um teste para um comportamento que ainda não existe; rode-o; veja-o falhar.
-2. GREEN: escreva o código mínimo para passar aquele teste; rode-o; veja-o passar.
-3. REFACTOR: melhore a estrutura do código sem mudar comportamento; os testes continuam verdes.
-```
+Cada rodada leva poucos minutos.
 
-O teste que falha vem *primeiro*: ele prova que o teste consegue falhar (para que um sucesso posterior seja significativo) e fixa o requisito antes de qualquer implementação existir.
+### Um exemplo: dividir uma conta
 
-### Red: escreva primeiro o teste que falha
+Dividir um valor em centavos entre várias pessoas.
 
-Para as regras de gerenciamento de voo (qualquer passageiro pode entrar em um voo econômico), o teste é escrito antes de `EconomyFlight` se comportar corretamente:
+**Rodada 1.** O caso mais simples:
 
 ```java
 @Test
-void testEconomyFlightRegularPassenger() {
-    Flight economyFlight = new EconomyFlight("1");
-    Passenger passenger = new Passenger("Mike", false); // not VIP
-
-    assertEquals("1", economyFlight.getId());
-    assertTrue(economyFlight.addPassenger(passenger));   // fails: not implemented yet
-    assertEquals(1, economyFlight.getPassengersSet().size());
-    assertTrue(economyFlight.removePassenger(passenger));
+void splitsAnExactValue() {
+  assertEquals(List.of(50, 50), split(100, 2));
 }
 ```
 
-### Green: o menor código que passa
+O código mais simples que passa é `total / people` para cada um.
 
-Implemente apenas o suficiente para deixar o teste verde, sem comportamento extra especulativo:
+**Rodada 2.** E se a divisão não for exata?
 
 ```java
-public boolean addPassenger(Passenger passenger) {
-    return passengersSet.add(passenger);   // minimal: economy accepts anyone
+@Test
+void doesNotLoseCents() {
+  assertEquals(List.of(34, 33, 33), split(100, 3));
 }
 ```
 
-### Refactor: melhore a estrutura, mantenha os testes verdes
+Rodei, e falhou:
 
-Uma vez que os testes passam, reestruture com segurança. O livro começa com uma única classe `Flight` que decide com base em uma string `flightType`, depois refatora para polimorfismo, um `Flight` abstrato com subclasses `EconomyFlight`/`BusinessFlight`, rodando os testes depois de cada passo para confirmar que o comportamento não mudou:
+```
+expected: <[34, 33, 33]> but was: <[33, 33, 33]>
+```
+
+Um centavo sumiu. O teste achou isso antes de o código chegar a alguém. Agora a correção:
 
 ```java
-// before: decisions driven by a type flag
-public boolean addPassenger(Passenger p) {
-    if (flightType.equals("Economy")) { return passengers.add(p); }
-    else if (flightType.equals("Business")) { if (p.isVip()) return passengers.add(p); return false; }
-    throw new RuntimeException("Unknown type");
-}
-
-// after: each subclass owns its rule; no type flag, no branching
-public class BusinessFlight extends Flight {
-    @Override public boolean addPassenger(Passenger p) {
-        return p.isVip() && passengers.add(p);
-    }
+static List<Integer> split(int total, int people) {
+  var parts = new ArrayList<Integer>();
+  for (int i = 0; i < people; i++) {
+    parts.add(total / people + (i < total % people ? 1 : 0));
+  }
+  return parts;
 }
 ```
 
-Como os testes já existem e continuam verdes, a refatoração é segura; essa segurança é exatamente o que torna possível refatorar de forma agressiva.
+**Rodada 3.** E se não houver ninguém? O código devolveu uma lista vazia, e o dinheiro sumiu sem um erro. Um teste novo, `assertThrows(IllegalArgumentException.class, () -> split(100, 0))`, falha, e então vem a validação.
+
+### Por que ver a falha importa
+
+Um teste que já nasceu passando pode não testar nada. Em `test-quality-and-testable-code`, o `assertThat(total)` sem uma comparação passou com qualquer valor. Quem viu o teste no vermelho sabe que ele funciona.
+
+E leia a mensagem: ele precisa falhar **pelo motivo esperado**. Um erro de compilação ou uma `NullPointerException` na preparação não conta.
+
+### Para corrigir um bug
+
+Este é o melhor lugar para começar com TDD, mesmo em um projeto sem testes:
+
+1. Escreva um teste que reproduz o bug. Ele falha.
+2. Corrija o código. Ele passa.
+3. O bug não volta sem que alguém perceba.
+
+### Em um código antigo sem testes
+
+Você não sabe o que é o correto, mas sabe o que o código **faz hoje**. Escreva um teste com um valor esperado qualquer, veja o resultado real na mensagem e copie-o para o teste. Faça isso com alguns casos variados. Agora você pode mudar a estrutura e perceber se algo mudou.
 
 ## Trade-offs
 
-- **Disciplina e tempo inicial vs. menos defeitos e documentação viva**: escrever o teste primeiro parece mais lento por funcionalidade, e o ganho (bugs capturados cedo, uma rede de segurança que habilita refatoração, documentação executável) é real mas adiado, então o TDD é uma venda difícil sob pressão de curto prazo.
-- **Testes podem se acoplar demais à implementação**: um teste que afirma sobre passos internos, em vez de comportamento observável, quebra a cada refatoração, derrotando o propósito; testes de TDD deveriam afirmar *o quê* a unidade faz, não *como*:
-
-```java
-assertTrue(economyFlight.addPassenger(passenger)); // behavior, survives refactoring
-// vs. asserting an internal call/order, brittle, breaks when internals change
-```
-
-- **O TDD só cobre a base da pirâmide**: ele conduz o design no nível unitário, mas não substitui testes de integração, sistema ou aceitação; testes unitários verdes não dizem nada sobre se os componentes funcionam juntos (veja o conceito da pirâmide de testes).
-- **Encaixe pobre para trabalho exploratório/spike**: quando você ainda não sabe o design ou a API, escrever testes primeiro pode travar uma forma que você vai descartar; spikes costumam funcionar melhor sendo feitos primeiro pelo código, e reabordados com TDD depois que a direção estiver clara.
+- **Não serve para explorar.** Se você ainda não sabe o que construir, faça um rascunho sem testes, aprenda com ele e descarte-o. Depois comece com TDD.
+- **Funciona melhor com regras e cálculos.** Para uma tela ou uma configuração, testar depois é comum.
+- **Não pule a limpeza.** Só vermelho e verde produzem um código que funciona e é difícil de mudar.
 
 ## Documentation Links
 

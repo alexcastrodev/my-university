@@ -1,98 +1,100 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Princípios de Teste de Software"
-summary: "Teste unitário vs. integração vs. sistema vs. aceitação, e caixa-preta vs. caixa-branca: o vocabulário por trás de como uma suíte de testes é organizada, do JUnit in Action, Third Edition, Cap. 5."
+summary: As ideias básicas de testes: os tipos de teste, como escolher os valores que acham erros e o que torna um teste confiável.
 ---
 ## Objective
 
-Além de "o JUnit roda este teste", o livro estabelece o vocabulário que os times usam para falar sobre escopo e técnica de teste: **unitário**, **integração**, **sistema** e **aceitação** diferem em quanto da aplicação exercitam, enquanto **caixa-preta** e **caixa-branca** diferem em se o teste depende de conhecimento de implementação. Nenhum dos dois eixos é específico do JUnit, mas ambos moldam como uma suíte de testes JUnit deveria ser organizada.
+Um teste é um código que roda o seu código e compara o resultado com o que você esperava. Esta lição apresenta as ideias básicas: os tipos de teste, como escolher os valores e o que torna um teste confiável. É o ponto de partida desta trilha.
 
 ## Use Cases
 
-- Decidir se um cenário de falha pertence a um teste unitário (uma classe, colaboradores substituídos), um teste de integração (vários objetos reais, colaborando) ou um teste de sistema (a aplicação integrada inteira).
-- Escrever testes de aceitação como cenários Given/When/Then que uma parte interessada não desenvolvedora consegue ler e confirmar que correspondem ao requisito de negócio.
-- Escolher ferramentas caixa-preta (Selenium, um cliente HTTP acessando um endpoint) quando só a especificação funcional está disponível e a implementação ainda não está pronta.
-- Escolher testes caixa-branca ao cobrir caminhos de execução específicos (um branch específico, uma exceção específica) que só alguém que conhece a implementação pensaria em alvejar.
-- Explicar a um time por que "100% de cobertura de teste unitário" não prova, por si só, que o sistema funciona de ponta a ponta; para isso servem os testes de integração/sistema/aceitação.
+- Escrever os primeiros testes de um projeto.
+- Escolher quais valores testar, sem testar todos.
+- Entender os nomes que o time usa: unitário, de integração, de aceitação.
 
 ## Deep Dive
 
-### Testes unitário, de integração, de sistema e de aceitação
+### Como é um teste
 
-O livro delimita o escopo de cada tipo de teste por quanto do sistema real participa:
-
-```java
-// Unit test: one class, one collaborator replaced by a double
-@Test
-void transferMovesBalanceBetweenAccounts() {
-    AccountService service = new AccountService();
-    service.setAccountManager(mockAccountManager); // double, not the real thing
-    service.transfer("1", "2", 50);
-    assertEquals(150, sender.getBalance());
-}
-```
-
-```java
-// Integration test: real, collaborating objects, no doubles
-@Test
-void customerIsAssignedToOfferOnce() {
-    Customer customer = new Customer("1");
-    Offer offer = new Offer("economy");
-    offer.addCustomer(customer);           // real Offer, real Customer
-    assertTrue(customer.getOffers().contains(offer));
-}
-```
-
-O teste de **sistema** roda a aplicação completa e integrada para checar se ela atende seus requisitos especificados como um todo, mais próximo de ponta a ponta do que de uma única classe. O teste de **aceitação** é o mais amplo: verifica se a aplicação faz a coisa certa do ponto de vista do negócio, frequentemente expresso com `Given`/`When`/`Then`:
-
-```
-Given that there is an economy offer,
-When we have a regular customer,
-Then we can add them to and remove them from the offer.
-
-Given that there is an economy offer,
-When we have a VIP customer,
-Then we can add them to the offer but not remove them from it.
-```
-
-### Teste caixa-preta
-
-Um teste caixa-preta não tem conhecimento dos internos do sistema; trata o sistema como uma caixa fechada com um contrato conhecido de entrada/saída, verificado puramente pela interface externa. Só precisa da especificação funcional, que tipicamente existe cedo em um projeto, então testes caixa-preta podem começar antes de os detalhes de implementação estarem fechados. Ferramentas como o Selenium controlam uma UI web exatamente como um usuário faria, sem saber o que está por trás:
+A regra: pedidos **a partir de** 100,00 têm frete grátis. Os outros pagam 15,00. Os valores estão em centavos.
 
 ```java
 @Test
-void loginFormAcceptsValidCredentials() {
-    driver.get("https://app.example.com/login");
-    driver.findElement(By.id("username")).sendKeys("alice");
-    driver.findElement(By.id("password")).sendKeys("secret");
-    driver.findElement(By.id("submit")).click();
-    assertEquals("Welcome, alice", driver.findElement(By.id("greeting")).getText());
+void smallOrderPaysShipping() {
+  int price = shipping(5_000);
+
+  assertEquals(1_500, price);
 }
 ```
 
-### Teste caixa-branca
+Ele prepara, executa e compara. Se alguém quebrar a regra amanhã, o teste falha e avisa você antes do cliente.
 
-O teste caixa-branca (ou glass-box) usa conhecimento da implementação para alvejar caminhos de execução específicos, então o mesmo cenário Given/When/Then acima vira um teste escrito contra a API real, por alguém que sabe que `Customer`/`Offer` cooperam através de `addCustomer`/`removeCustomer`:
+### Escolha os valores no limite
+
+Este código tem um erro:
 
 ```java
-@Test
-void vipCustomerCannotBeRemovedFromOffer() {
-    Offer offer = new Offer("economy");
-    Customer vip = new Customer("2", CustomerType.VIP);
-    offer.addCustomer(vip);
-    assertThrows(UnsupportedOperationException.class, () -> offer.removeCustomer(vip));
+static int shipping(int cents) {
+  return cents > 10_000 ? 0 : 1_500;   // deveria ser >=
 }
 ```
 
-Testes caixa-branca podem ser escritos mais cedo do que os testes de UI caixa-preta (nenhuma UI necessária) e conseguem cobrir muito mais caminhos de execução, mas exigem o conhecimento de quem implementou a API para sequer serem escritos.
+Um pedido de exatamente 100,00 paga frete. Tentei achar o erro de duas formas:
+
+| Valores | Achou o erro |
+|---|---|
+| 100 valores ao acaso, de 0 a 200,00 | em **6** de 1.000 tentativas |
+| 3 valores: 99,99, 100,00 e 100,01 | **sempre** |
+
+Os erros moram nos limites: `>` no lugar de `>=`, uma lista vazia, o último dia do mês. Para cada regra, teste **logo antes, exatamente em e logo depois**:
+
+```java
+@ParameterizedTest
+@CsvSource({
+    " 9999, 1500",
+    "10000,    0",
+    "10001,    0"
+})
+void ordersFrom100HaveFreeShipping(int total, int expected) {
+  assertEquals(expected, shipping(total));
+}
+```
+
+E, para o resto, um exemplo de cada grupo basta: um pedido pequeno, um pedido grande, um valor negativo.
+
+### Duas formas de procurar casos
+
+- **Por fora (caixa-preta):** você lê a regra e não olha o código. Isso acha o que **falta** no código.
+- **Por dentro (caixa-branca):** você olha o código e testa cada caminho. Isso acha erros em casos que a regra não mencionou.
+
+Comece por fora. Depois, veja na cobertura quais caminhos ficaram sem teste (veja `test-coverage-and-its-limits`).
+
+### Os tipos de teste
+
+| Tipo | O que roda | Pergunta |
+|---|---|---|
+| **unitário** | uma parte pequena, na memória | esta regra está certa? |
+| **de integração** | o seu código com um banco real ou outro sistema | as partes se encaixam? |
+| **de sistema** | a aplicação inteira | o caminho completo funciona? |
+| **de aceitação** | a aplicação inteira, do ponto de vista do cliente | é isto que foi pedido? |
+
+Quantos ter de cada um é o assunto de `test-pyramid-strategy`.
+
+### O que torna um teste confiável
+
+- **Ele dá o mesmo resultado sempre.** Não depende da hora, da ordem nem da internet.
+- **Ele é independente.** Roda sozinho e não precisa de outro antes dele.
+- **Ele falha quando o código está errado.** Quebre o código de propósito e veja se o teste percebe.
+
+Um teste que falha de vez em quando é pior do que nenhum: o time aprende a ignorá-lo.
 
 ## Trade-offs
 
-- **Escopo mais amplo significa testes mais lentos e mais instáveis**: um teste unitário com doubles roda em milissegundos e falha por um único motivo; um teste de sistema ou aceitação exercita infraestrutura real e pode falhar por razões sem relação com a funcionalidade sendo testada (soluço de rede, dados de teste compartilhados).
-- **Testes caixa-preta precisam de uma UI suficientemente pronta, testes caixa-branca não**: um teste Selenium caixa-preta não pode rodar até existir uma página para controlar, enquanto um teste caixa-branca contra a camada de serviço pode começar assim que a API existir, independente da UI.
-- **A cobertura caixa-branca exige conhecimento de implementação que envelhece**: um teste caixa-branca escrito contra a estrutura interna de API de hoje pode quebrar em uma refatoração que não muda comportamento nenhum visível externamente, algo que um teste caixa-preta do mesmo cenário não faria.
-- **Testes de aceitação se leem como documentação, mas não são de graça**: cenários Given/When/Then comunicam bem a intenção a não desenvolvedores, mas ainda precisam de implementações reais de passo, ligadas ao sistema de fato, para serem mais do que prosa.
+- **Testes mostram erros, mas não provam que eles não existem.** Eles só provam os casos em que você pensou.
+- **Cada teste é código para manter.** Comece pelo que custaria mais se quebrasse: dinheiro, acesso, dados.
+- **Os nomes mudam de um time para outro.** O que importa é combinar o que cada um roda e quanto tempo pode levar.
 
 ## Documentation Links
 
