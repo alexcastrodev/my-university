@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 title: Injeção de Dependência — do EJB ao Jakarta CDI
 summary: Como a injeção de dependência gerenciada por container evoluiu dos deployment descriptors XML do EJB para a especificação formal Jakarta CDI, e por que @Autowired/@Component e @Inject/@Named são dois dialetos do mesmo modelo subjacente no Spring e no Quarkus.
 ---
@@ -27,11 +27,7 @@ existem lado a lado e significam quase a mesma coisa.
 - Desambiguar múltiplas implementações da mesma interface com um qualifier
   (`@Qualifier`/anotação customizada no CDI, `@Qualifier`/`@Primary` no
   Spring) em vez de recorrer a nomes de bean baseados em string.
-- Decidir se as dependências de um componente devem ser resolvidas
-  eagerly na inicialização (fail-fast, maior custo de memória/startup) ou
-  lazily no primeiro uso (startup mais rápido, adia falhas) — uma escolha
-  arquitetural de verdade, não apenas um default de framework a aceitar
-  cegamente.
+- Entender quando cada framework encontra uma dependência que falta: durante o build ou ao iniciar.
 - Escrever código de DI portável (`jakarta.inject.@Inject`/`@Named`/`@Singleton`)
   quando uma base de código pode precisar rodar em mais de um container,
   em vez de se comprometer com anotações proprietárias de framework em
@@ -153,60 +149,38 @@ portável para qualquer container CDI compatível (Payara, WildFly, TomEE)
 com pouca ou nenhuma mudança — a compatibilidade do Spring é um suporte
 adicional mais pragmático do que uma implementação nativa.
 
-### Instanciação eager vs. lazy de beans
+### Quando cada um descobre um erro
 
-Os dois frameworks também têm, por padrão, estratégias de instanciação
-opostas para beans com escopo singleton, e isso é um trade-off deliberado,
-não um acidente:
+Testei o Quarkus 4.0 e o Spring Boot 4.2 com os mesmos erros:
 
-- **Spring**: eager por padrão — o `ApplicationContext` instancia todo bean
-  singleton na inicialização. Erros de configuração (uma implementação
-  faltando, uma dependência insatisfazível) surgem imediatamente no boot em
-  vez de em tempo de requisição, ao custo de um startup mais longo e mais
-  memória usada de antemão, independentemente de todo bean chegar a ser
-  usado.
-- **Quarkus (modo dev/lazy)**: adia a instanciação até que um bean seja de
-  fato necessário pela primeira vez. O startup é mais rápido e o uso de
-  memória menor, mas um grafo de dependências quebrado pode não ser
-  descoberto até que o caminho de código que precisa dele de fato rode.
+| Erro | Quarkus | Spring |
+|---|---|---|
+| nenhum bean do tipo pedido | o **build** falha: `UnsatisfiedResolutionException` | a aplicação não inicia |
+| dois beans do mesmo tipo | o **build** falha: `AmbiguousResolutionException` | a aplicação não inicia |
+| dois beans, e o campo tem o nome de um deles | o build falha | usa o bean com esse nome |
+
+O Quarkus resolve as dependências durante o build. Por isso, o erro aparece antes mesmo de a aplicação rodar. O Spring resolve ao iniciar. Um teste com `@SpringBootTest` encontra o erro antes da produção.
+
+A última linha merece cuidado. No Spring, trocar o nome de um campo pode trocar o bean que você recebe. Use um qualifier quando houver mais de um.
+
+### Quando cada bean é criado
+
+| Anotação | Quando é criado |
+|---|---|
+| singleton no Spring | ao iniciar |
+| `@ApplicationScoped` no Quarkus | na primeira chamada a um método |
+| `@Singleton` no Quarkus | quando é injetado |
+| `@Dependent` no Quarkus | um para cada lugar que o injeta |
+
+Com `@ApplicationScoped`, o Quarkus injeta um proxy, um objeto que fica no lugar do real. O construtor rodou duas vezes no meu teste: uma para o proxy e uma para o bean real. **Não faça trabalho importante no construtor;** use `@PostConstruct`.
 
 ## Trade-offs
 
-- **`@Inject` (JSR-330) é um subconjunto estrito do comportamento do
-  `@Autowired`** — `@Inject` não tem atributo `required`; uma dependência
-  insatisfazível sempre falha. Para expressar "injete se presente, senão
-  ignore", `@Autowired(required = false)` tem uma resposta direta de uma
-  linha, enquanto o equivalente em `@Inject` significa envolver a
-  dependência em `Optional<T>` ou anotá-la com `@Nullable`.
-```java
-@Autowired(required = false)
-private PaymentProcessor optionalProcessor;   // no equivalent one-liner in plain @Inject
-```
-- **`@Named` não é componível da forma que `@Component` é** — o Spring
-  permite construir anotações de estereótipo customizadas em cima de
-  `@Component` (por exemplo, um `@RestService` específico do projeto
-  meta-anotado com `@Component`); `@Named` não suporta esse padrão, então
-  times que padronizam puramente em anotações JSR-330 perdem essa
-  extensibilidade.
-- **O escopo default do JSR-330 é prototype, o do Spring é singleton** —
-  um bean anotado com `@Named` sem escopo explícito se comporta diferente
-  sob a semântica estrita do JSR-330 (uma instância nova por injeção) do
-  que a mesma classe anotada com `@Component` (um singleton compartilhado),
-  a menos que o escopo seja declarado explicitamente — uma fonte sutil de
-  bugs ao misturar os dois estilos de anotação em uma mesma base de código.
-- **Instanciação eager troca custo de startup por detecção mais cedo de
-  falhas** — o default do Spring pega um grafo de dependências quebrado no
-  boot (discutivelmente mais seguro para produção), enquanto o default lazy
-  do Quarkus favorece iteração rápida em modo dev; nenhum dos dois é
-  universalmente "correto", e a escolha deveria combinar com o contexto de
-  deploy (um servidor de vida longa vs. uma função serverless de escala
-  rápida).
-- **Livro vs. hoje**: o material de origem deste conceito cita "Jakarta CDI
-  4.0". A especificação atual liberada é a **CDI 4.1**, distribuída com o
-  **Jakarta EE 11**; a **CDI 5.0** já está em desenvolvimento para o
-  próximo Jakarta EE 12. Nenhum dos conceitos descritos aqui (Bean Types,
-  Qualifiers, Scopes) mudou entre a 4.0 e a 4.1 — isso é uma correção de
-  número de versão, não uma mudança de comportamento.
+- **O `@Inject` não tem `required = false`.** Para uma dependência opcional, use `Optional<T>`, `@Nullable` ou `Provider<T>`. Testei os três no Spring, e a aplicação iniciou sem o bean.
+- **O `@Named` é singleton no Spring.** A especificação JSR-330 descreve uma instância nova para cada injeção, mas o Spring usa a regra dele. No Quarkus, uma classe só com `@Named` nem é um bean, e o build falhou. Se você leva código de um para o outro, escreva o escopo.
+- **O `@Component` permite criar as suas anotações,** como `@UseCase`. O `@Named` não.
+- **Escolha um estilo para o projeto.** Em uma aplicação Spring, use as anotações do Spring, que têm mais opções. No Quarkus e no Jakarta EE, use as do CDI.
+- **Versões.** O livro usa o CDI 4.0. O Jakarta EE 11 tem o CDI 4.1, e o Jakarta EE 12 ainda está em desenvolvimento (dezembro de 2026). As ideias desta lição não mudaram.
 
 ## Documentation Links
 
