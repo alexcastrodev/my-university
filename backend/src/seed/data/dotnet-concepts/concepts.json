@@ -4071,7 +4071,7 @@
     "category": "ASP.NET Core",
     "title": "Building an Authorization Server with OpenIddict",
     "topic": "Identity & Access",
-    "summary": "An OAuth 2.0 and OpenID Connect server in ASP.NET Core with OpenIddict 7.9.0, measured with curl against a SQLite lab and a separate API: the four tables, PKCE and exact redirect_uri errors, claim destinations, encrypted access tokens versus JWT, introspection, revocation and entry validation, refresh rotation and reuse, key rotation, reference tokens, PAR, mTLS and the missing DPoP; and when not to build one, against Duende IdentityServer and ready-made products.",
+    "summary": "The server gave the token, and my own API refused it with 401. How to create a server that issues tokens with OpenIddict, the two surprises of the start, and when not to do it.",
     "publishedAt": "2026-11-19",
     "requires": [
       "authentication-and-authorization-fundamentals",
@@ -4199,7 +4199,7 @@
     "category": "ASP.NET Core",
     "title": "Secrets and Managed Identities: Key Vault and Workload Identity",
     "topic": "Identity & Access",
-    "summary": "From the secret ladder (appsettings, user-secrets, environment variables, measured with GetDebugView) to the DefaultAzureCredential chain and why docs say to replace it in production, ManagedIdentityCredential against a fake App Service identity endpoint (token request, cache, retries, 429, timeouts), WorkloadIdentityCredential against a fake token endpoint that validates the client_assertion JWT, and Key Vault through the Lowkey Vault emulator (versions, soft delete, the configuration provider, rotation, vault down). Real Azure parts, Vault/OpenBao and the secrets-in-CI bridge are docs only, and it ends with a table of where a secret lives.",
+    "summary": "Outside Azure, my container was stopped for three minutes trying to discover who it was. Where to keep passwords, from your computer to the cloud, and how to need fewer of them.",
     "publishedAt": "2026-11-19",
     "requires": [
       "authentication-and-authorization-fundamentals"
@@ -4285,7 +4285,7 @@
     "category": "ASP.NET Core",
     "title": "MFA with TOTP and Recovery Codes in ASP.NET Core Identity",
     "topic": "Identity & Access",
-    "summary": "The ASP.NET Core Identity second factor measured with the real UserManager and SignInManager (net10.0, EF Core SQLite) and an independent TOTP checked against the 18 RFC 6238 vectors: the key, the otpauth URI and the QR code the framework does not draw, the five-step clock window, reuse of a code inside the window (the default does not stop it) and a provider that does, single-use recovery codes stored in clear text and ProtectPersonalData, lockout shared with the password, the cookies of the two-step sign-in and remember-this-machine, the MapIdentityApi /manage/2fa request and response shapes, a step-up policy with an mfa_at claim that survives security stamp refresh, and what the .NET 10 passkey support is and is not.",
+    "summary": "The six-digit code that somebody read over your shoulder serves to enter again. How to put a second factor in the login with ASP.NET Core Identity, and what it leaves for you to do.",
     "publishedAt": "2026-11-19",
     "requires": [
       "jwt-bearer-and-aspnet-core-identity"
@@ -4401,7 +4401,7 @@
     "category": "ASP.NET Core",
     "title": "Client Certificates, mTLS and API Keys in ASP.NET Core",
     "topic": "Identity & Access",
-    "summary": "Service-to-service authentication in ASP.NET Core, measured on Kestrel and openssl with a throwaway test CA: the ClientCertificateMode values over TLS 1.2, TLS 1.3 and HTTP/2 (DelayCertificate renegotiation fails on macOS, throws on Linux TLS 1.3 over HTTP/1.1 and silently returns no certificate over HTTP/2), AddCertificate validation (system versus custom root trust, usage, expiry, revocation by CRL and OCSP failing closed), a certificate forwarded in a header and how to forge it and close it, the client-side certificate APIs, API keys with SHA-256 hashing, constant-time comparison and overlap rotation (203 ns per check, a naive comparison leaks the prefix length), and a certificate-bound token (RFC 8705, cnf x5t#S256).",
+    "summary": "I required a client certificate, and the server let me in without one: two lines were in the wrong order. How one service proves to another who it is, with a certificate or with a key.",
     "publishedAt": "2026-11-19",
     "requires": [
       "authentication-and-authorization-fundamentals"
@@ -5000,7 +5000,7 @@
     "category": "ASP.NET Core",
     "title": "Rate Limiting and Request Timeouts",
     "topic": "Resilience & Protection",
-    "summary": "The ASP.NET Core rate limiting and request timeouts middlewares measured with real bursts: fixed window, sliding window, token bucket and concurrency limiters, the default 503, 429 with Retry-After, queueing latency, global and named policies, partitioning and its DoS risk, the reverse proxy trap, the rate limiting metrics, and what the client sees when a request times out.",
+    "summary": "One client used too much, and another, who had done nothing, was blocked. How to limit requests in ASP.NET Core, by whom to count them, and why the timeout does not always cut.",
     "publishedAt": "2026-10-28",
     "requires": [
       "middleware-pipeline-and-program-cs"
