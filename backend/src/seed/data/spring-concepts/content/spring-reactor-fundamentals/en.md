@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -194,6 +194,15 @@ reactive pipeline means asserting on a sequence of signals, not a return value:
 </dependency>
 ```
 
+**The argument of `Mono.just()` runs right away.** Only what comes inside a lambda waits for the subscription:
+
+```java
+Mono<Integer> a = Mono.just(counter.incrementAndGet());          // runs now, even without subscribe
+Mono<Integer> b = Mono.fromSupplier(counter::incrementAndGet);   // runs on each subscribe
+```
+
+For work that blocks, use `Mono.fromCallable(...)` with `subscribeOn(Schedulers.boundedElastic())`. Another detail: a `map()` that returns `null` throws `NullPointerException`. To say "no value", use `Mono.empty()` in a `flatMap()`, or `mapNotNull()`.
+
 ### Reading marble diagrams
 
 Reactor's Javadoc documents nearly every operator with a *marble diagram*, so
@@ -230,7 +239,7 @@ for combination; `map`, `flatMap`, `buffer`, `collectList` for transformation;
 > contract as `java.util.concurrent.Flow`, described by the spec as "1:1
 > semantically equivalent"; Reactor bridges the two with
 > `JdkFlowAdapter.flowPublisherToFlux(...)` and
-> `publisherToFlowPublisher(...)`. Reactor itself is on 3.8.x, and its reference
+> `publisherToFlowPublisher(...)`. Reactor itself is on 3.9.x, and its reference
 > guide still defines `Flux<T>` as "a standard `Publisher<T>` that represents an
 > asynchronous sequence of 0 to N emitted items". The book's release-train BOM
 > coordinate (`Bismuth-RELEASE`) is the one stale detail — Reactor dropped codenamed
