@@ -1,149 +1,20 @@
 ---
-version: 1.0
-updatedAt: 2026-10-15
+version: 1.1
+updatedAt: 2026-12-24
 title: "Projetos SDK-Style, MSBuild e Directory.Build.props"
-summary: O que o atributo Sdk importa, o globbing implícito de arquivos, como perguntar ao MSBuild o que ele avaliou (-getProperty, -getItem, -pp, binlog), Directory.Build.props e .targets com suas pegadinhas de ordem, .slnx e ArtifactsPath, tudo medido no SDK 10.0.100.
+summary: "Um arquivo de projeto de uma linha virou 17.836 linhas quando pedi para o MSBuild mostrar tudo. De onde vêm essas configurações, e como escrevê-las uma vez só para todos os projetos."
 ---
 ## Objective
 
-Um `.csproj` moderno costuma ter seis linhas, e mesmo assim o `dotnet build`
-compila todo `.cs` embaixo dele, adiciona `System.Linq` a todo arquivo,
-referencia o framework `Microsoft.NETCore.App` inteiro e escreve código gerado
-em `obj/`. Tudo isso vem do SDK nomeado na primeira linha, não do arquivo.
-Este conceito abre a caixa: o que `Sdk="Microsoft.NET.Sdk"` importa, como o
-globbing implícito decide quais arquivos são compilados, como perguntar ao
-MSBuild o que ele realmente avaliou (`-getProperty`, `-getItem`, `-pp` e logs
-binários), como `Directory.Build.props` e `.targets` compartilham configuração
-numa solução, por que a ordem de avaliação faz algumas dessas configurações não
-terem efeito nenhum, e onde entram o arquivo de solução e a pasta `artifacts`.
-Tudo abaixo foi executado no SDK 10.0.100 (MSBuild 18.0.2) em projetos
-descartáveis.
-
-## Use Cases
-
-- Colocar `Nullable`, `TreatWarningsAsErrors` e o target framework em um só
-  lugar, em vez de repetir em doze arquivos de projeto.
-- Descobrir por que um `.cs` perdido quebrou o build, ou por que um arquivo que
-  você queria excluir continua sendo compilado.
-- Depurar "por que esta propriedade tem este valor" sem chutar.
-- Escolher entre `Microsoft.NET.Sdk`, `.Web` e `.Worker` num projeto novo.
-- Tirar toda a saída de build da árvore de código para que ferramentas e CI
-  saibam onde olhar.
-
-## Deep Dive
-
-### O que o atributo SDK faz
-
-`<Project Sdk="Microsoft.NET.Sdk">` é atalho para dois imports: `Sdk.props` no
-topo absoluto do arquivo e `Sdk.targets` no final, ambos em
-`dotnet/sdk/10.0.100/Sdks/Microsoft.NET.Sdk/`. O arquivo de propriedades define
-os padrões, o corpo do seu projeto sobrescreve, e o arquivo de targets define a
-lógica de build usando os valores finais. Pedir ao MSBuild o projeto totalmente
-expandido mostra quanta coisa se esconde atrás de seis linhas:
-
-```text
-$ dotnet msbuild -pp:full.xml      # preprocess: inline de todos os imports
-$ wc -l full.xml
-   17147 full.xml
-```
-
-Cada arquivo importado aparece em `full.xml` entre faixas de comentário com o
-caminho completo, então o arquivo também responde "de onde vem este valor?".
-Perguntar é mais barato com `-getProperty` e `-getItem`, que imprimem o
-resultado avaliado em JSON sem compilar:
-
-```text
-$ dotnet msbuild -getProperty:AssemblyName -getProperty:RootNamespace -getProperty:Version
-{"Properties":{"AssemblyName":"c","RootNamespace":"c","Version":"1.0.0"}}
-```
-
-Os nomes do assembly e do namespace vêm do nome do arquivo de projeto, e
-`Version` começa em `1.0.0`. Os três SDKs mais comuns diferem no que somam a
-isso:
-
-| SDK | Referências de framework | Usings implícitos extras | Itens padrão extras |
-|---|---|---|---|
-| `Microsoft.NET.Sdk` | `Microsoft.NETCore.App` | `System`, `System.IO`, `System.Linq`, `System.Net.Http`, `System.Threading`... | nenhum |
-| `Microsoft.NET.Sdk.Web` | `Microsoft.NETCore.App` e `Microsoft.AspNetCore.App` | `Microsoft.AspNetCore.*`, `Microsoft.Extensions.*`, `System.Net.Http.Json` | `appsettings*.json` como `Content` |
-| `Microsoft.NET.Sdk.Worker` | `Microsoft.NETCore.App` | `Microsoft.Extensions.Hosting`, `Logging`, `Configuration`, `DependencyInjection` | nenhum (o template adiciona um package reference a `Microsoft.Extensions.Hosting`) |
-
-A coluna de usings foi lida do `obj/Debug/net10.0/*.GlobalUsings.g.cs` gerado
-por projetos `dotnet new console`, `web` e `worker`. `ImplicitUsings` é só a
-chave que liga esse arquivo, e `Nullable` é o contexto de nulabilidade do
-compilador para o projeto inteiro.
-
-### Globbing implícito: o sistema de arquivos é o projeto
-
-Os projetos antigos listavam cada arquivo-fonte. Os projetos SDK-style declaram
-um glob: a saída do preprocess contém
+Isto é um projeto completo:
 
 ```xml
-<Compile Include="**/*$(DefaultLanguageSourceExtension)"
-         Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder)"
-         Condition=" '$(EnableDefaultCompileItems)' == 'true' " />
+<Project Sdk="Microsoft.NET.Sdk" />
 ```
 
-ou seja, todo `.cs` abaixo da pasta do projeto é compilado, em qualquer
-subpasta, e `DefaultItemExcludes` tira só `bin/`, `obj/`, `*.user`, arquivos de
-projeto e de solução e alguns arquivos de editor. Um arquivo `Old.cs.bak` ou
-`Skip.txt` não casa; um `.cs` em qualquer pasta casa. O experimento: uma
-biblioteca com `A.cs`, `sub/B.cs` e um `obj_ignored/Broken.cs` esquecido.
+Mesmo assim, ele compila todos os seus arquivos e sabe qual versão do .NET usar. Pedi ao **MSBuild**, o programa que monta o build, para mostrar tudo o que essa linha traz: saíram 17.836 linhas.
 
-```text
-$ dotnet build
-obj_ignored/Broken.cs(1,14): error CS1040: Preprocessor directives must appear as the first non-whitespace character on a line
-```
-
-`dotnet msbuild -getItem:Compile` lista exatamente o que o glob pegou, e é a
-primeira coisa a rodar quando um build compila algo inesperado. A correção é um
-`Remove` explícito:
-
-```xml
-<ItemGroup>
-  <Compile Remove="obj_ignored/**" />
-</ItemGroup>
-```
-
-Depois disso `-getItem:Compile` mostra só `A.cs` e `sub/B.cs`. Incluir pelo
-nome um arquivo que o glob já inclui é erro, não um no-op:
-
-```text
-error NETSDK1022: Duplicate 'Compile' items were included. The .NET SDK includes 'Compile' items from your project directory by default. You can either remove these items from your project file, or set the 'EnableDefaultCompileItems' property to 'false' ...
-```
-
-`EnableDefaultCompileItems=false` esvazia a lista (verificado: `Compile` vira
-`[]`), e `EnableDefaultItems=false` desliga os globs de todos os tipos de item.
-O SDK `Web` soma um glob parecido para `Content`, e é assim que o
-`appsettings.json` aparece na lista de itens de um projeto web e não na de um
-console.
-
-### Condições, labels e quem vence
-
-Um `PropertyGroup` aceita `Condition`, e `Label` é uma etiqueta livre para
-ferramentas:
-
-```xml
-<PropertyGroup Condition="'$(Configuration)' == 'Release'" Label="Release only">
-  <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-</PropertyGroup>
-```
-
-```text
-$ dotnet msbuild -getProperty:TreatWarningsAsErrors                          -> false
-$ dotnet msbuild -p:Configuration=Release -getProperty:TreatWarningsAsErrors -> true
-```
-
-Propriedades de linha de comando (`-p:`) são propriedades globais e vencem
-qualquer coisa nos arquivos: com `<Greeting>from-file</Greeting>` no projeto,
-`-p:Greeting=from-cli` avalia para `from-cli`. Entre arquivos, vence a última
-atribuição, e por isso a ordem de import da próxima seção importa.
-
-### Directory.Build.props e Directory.Build.targets
-
-Ao avaliar um projeto, o MSBuild procura `Directory.Build.props` na pasta do
-projeto e depois em cada pasta pai, e importa o primeiro que encontrar.
-`Directory.Build.targets` é achado do mesmo jeito e importado no fim. Um
-arquivo típico na raiz do repositório:
+A versão do .NET, neste caso, veio de um segundo arquivo, que vale para todos os projetos da pasta:
 
 ```xml
 <Project>
@@ -156,25 +27,47 @@ arquivo típico na raiz do repositório:
 </Project>
 ```
 
-Com esse arquivo, o `Core.csproj` pode ser só `<Project Sdk="Microsoft.NET.Sdk" />`.
-As regras passam a valer: um método com `name.ToUpper()` sobre um `string?`
-quebra o build com `error CS8602: Dereference of a possibly null reference`,
-que sem o arquivo seria apenas um warning. Um log binário confirma que o
-arquivo foi importado em cada projeto (`Importing project
-".../Directory.Build.props" into project ".../Microsoft.Common.props"`), e o
-`-pp` mostra as propriedades dele inline, logo antes do corpo do projeto.
+Ele se chama `Directory.Build.props`. Esta lição mostra como usá-lo, como perguntar ao MSBuild de onde veio um valor, e duas armadilhas.
 
-Dois comportamentos surpreendem, ambos medidos aqui.
+## Use Cases
 
-**Só o arquivo mais próximo é importado.** Um segundo
-`tests/Directory.Build.props` esconde o da raiz; o projeto de testes passa a
-avaliar com `TargetFramework` vazio e `TreatWarningsAsErrors=false`:
+- Ter as mesmas regras em todos os projetos, sem copiar.
+- Descobrir por que uma configuração não faz efeito.
+- Descobrir por que um arquivo é, ou não é, compilado.
 
-```text
-{"Nullable":"","TargetFramework":"","IsTestProject":"true","TreatWarningsAsErrors":"false"}
+## Deep Dive
+
+Rodei tudo com o SDK 10.0.100.
+
+### Todo `.cs` da pasta é compilado
+
+Você não lista os arquivos. Entram todos os da pasta e das subpastas, menos `bin` e `obj`. Se um arquivo esquecido quebra o build, tire-o da lista:
+
+```xml
+<ItemGroup>
+  <Compile Remove="old/**" />
+</ItemGroup>
 ```
 
-O encadeamento é explícito, no arquivo aninhado:
+### Pergunte, não adivinhe
+
+```bash
+dotnet msbuild App.csproj -getProperty:TargetFramework -getProperty:Nullable
+dotnet msbuild App.csproj -getItem:Compile
+dotnet msbuild App.csproj -pp:everything.xml
+```
+
+Os dois primeiros dão o valor final e a lista de arquivos, sem compilar. O terceiro escreve tudo em um arquivo, com o lugar de onde veio cada linha.
+
+### Armadilha 1: só vale o arquivo mais próximo
+
+Coloquei um segundo `Directory.Build.props` na pasta `tests`. Ele não se somou ao de cima: ele o **substituiu**. Os testes ficaram sem regras:
+
+```text
+TargetFramework: ""     Nullable: ""     TreatWarningsAsErrors: false
+```
+
+Para manter os dois, traga o de cima:
 
 ```xml
 <Project>
@@ -183,112 +76,36 @@ O encadeamento é explícito, no arquivo aninhado:
 </Project>
 ```
 
-e a mesma consulta passa a devolver `Nullable=enable`,
-`TargetFramework=net10.0` e `TreatWarningsAsErrors=true`. O
-`dotnet new buildprops --inherit` gera essa linha de import.
+### Armadilha 2: a ordem
 
-**Um arquivo `.props` não enxerga o que o projeto define.** Ele é avaliado
-antes do corpo do projeto. Com a mesma condição nos dois arquivos, só a versão
-em `.targets` dispara:
+| Arquivo | É lido |
+|---|---|
+| `Directory.Build.props` | **Antes** do seu projeto |
+| `App.csproj` | No meio |
+| `Directory.Build.targets` | **Depois** do seu projeto |
 
-```text
-<PropertyGroup Condition="'$(OutputType)' == 'Exe'"><FromProps>...    -> FromProps: ""
-(o mesmo grupo no Directory.Build.targets)                            -> FromTargets: "exe-in-targets"
-```
+Coloquei a mesma condição nos dois arquivos, "se este projeto é um executável":
 
-A regra da documentação do MSBuild: padrões vão em `.props`, tudo que deriva do
-que o projeto escolheu vai em `.targets`, e itens em `.props` permitem que o
-projeto os remova depois com `Remove`.
+| Onde | Funcionou? |
+|---|---|
+| No `.props` | Não: o projeto ainda não tinha sido lido |
+| No `.targets` | Sim |
 
-O `Directory.Packages.props` é achado do mesmo jeito e guarda as versões de
-pacotes; esse é outro assunto, coberto no conceito "Central Package Management
-and Package Source Mapping".
+A regra: **valores padrão no `.props`, e o que depende do projeto no `.targets`**.
 
-### Soluções, pastas geradas e ArtifactsPath
+Quando o mesmo valor aparece em vários lugares, vence o último. E a linha de comando (`-p:Nome=valor`) vence todos.
 
-Uma solução só lista projetos para IDEs e para o `dotnet build` na raiz. O
-formato XML `.slnx` é menor que o antigo `.sln` baseado em GUIDs:
+### As outras peças
 
-```text
-$ dotnet new sln -n Demo --format slnx && dotnet sln add src/Core src/App
-<Solution>
-  <Folder Name="/src/">
-    <Project Path="src/Core/Core.csproj" />
-    <Project Path="src/App/App.csproj" />
-  </Folder>
-</Solution>
-```
-
-A documentação diz que "a partir do .NET 10" o formato padrão do `dotnet new
-sln` é `slnx`. No SDK 10.0.100 desta máquina não foi: `dotnet new sln` gerou
-`Demo.sln`, o help mostra `Default: sln` e foi preciso `--format slnx`. Trate
-o padrão como dependente da versão e passe `--format` em scripts. O
-`dotnet sln migrate` converte uma `.sln` existente e gerou um `Demo.slnx` ao
-lado dela.
-
-Ao lado de cada projeto, um build escreve `bin/Debug/net10.0/` (o `.dll`, o
-`.pdb`, o `.deps.json`, o `.runtimeconfig.json` e o apphost) e `obj/`, que
-guarda o `project.assets.json` do NuGet, o `AssemblyInfo.cs` e o
-`GlobalUsings.g.cs` gerados, e um assembly de referência em `obj/.../ref/`. O
-item `InternalsVisibleTo` do conceito de monólito modular vai parar nesse
-arquivo gerado:
-
-```csharp
-[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Core.Tests")]
-```
-
-então o `Core.csproj` não precisa de `AssemblyInfo.cs` (veja o conceito
-"Modular Monolith Module Boundaries").
-
-Para manter a saída fora das pastas de código, defina `ArtifactsPath` no
-`Directory.Build.props` (ou `UseArtifactsOutput=true` para o local padrão).
-Depois de adicionar `<ArtifactsPath>$(MSBuildThisFileDirectory)artifacts</ArtifactsPath>`,
-o layout ficou `artifacts/bin/App/debug/`, `artifacts/obj/Core/debug/` e assim
-por diante, e `src/Core` passou a conter só `Core.csproj` e o código. `publish`
-e `package` ganham pastas irmãs segundo a documentação, e `dotnet new
-buildprops --use-artifacts` gera o arquivo.
-
-### Logs binários
-
-`dotnet build -bl:build.binlog` escreve um log de 470 KB com tudo que o MSBuild
-fez. Ele pode ser reproduzido pelos loggers normais sem compilar de novo:
-
-```text
-$ dotnet msbuild build.binlog -v:diag > replay.txt     # 154.666 linhas
-```
-
-e pesquisado por imports, valores de propriedades e parâmetros de tasks (aqui,
-o parâmetro `TreatWarningsAsErrors=true` passado ao compilador). O MSBuild
-Structured Log Viewer lê o mesmo arquivo numa árvore navegável; é uma
-ferramenta à parte e não foi usada aqui.
+- **`.slnx`**: o formato novo da solution, mais curto e fácil de ler. O `dotnet new sln` ainda criou um `.sln` no SDK 10.0.100, e já cria um `.slnx` no 10.0.405 e no 11.
+- **`Directory.Packages.props`**: a mesma ideia, para as [versões dos pacotes](central-package-management-and-package-source-mapping).
+- **`-bl`**: o `dotnet build -bl` grava tudo o que o build fez, para abrir no MSBuild Structured Log Viewer.
 
 ## Trade-offs
 
-- **O globbing implícito tira cerimônia e esconde o conjunto de arquivos.**
-  Nada no projeto diz quais arquivos compilam, então um arquivo perdido em
-  qualquer subpasta entra no build. `-getItem:Compile` e `Compile Remove` são a
-  saída, e `EnableDefaultCompileItems=false` é a opção nuclear que volta a
-  exigir a lista completa.
-- **Padrões compartilhados versus autonomia do projeto.** Um
-  `Directory.Build.props` na raiz dá regras uniformes, mas uma biblioteca que
-  precisa de `Nullable` desligado tem de sobrescrever no próprio projeto, e um
-  projeto de terceiros copiado para a árvore herda suas configurações sem aviso.
-  ```xml
-  <PropertyGroup><Nullable>disable</Nullable></PropertyGroup>  <!-- o corpo do projeto vence o Directory.Build.props -->
-  ```
-- **Vence um arquivo, não todos.** Arquivos `Directory.Build.props` aninhados se
-  substituem em vez de empilhar. Encadeie com `GetPathOfFileAbove` ou mantenha
-  exatamente um por árvore.
-- **A ordem de avaliação é a principal fonte de "minha configuração não faz
-  nada".** Coloque padrões em `.props` e o que depende da escolha do projeto em
-  `.targets`; confirme com `-getProperty` em vez de ler arquivos.
-- **`TreatWarningsAsErrors` em tudo é rígido.** Transforma upgrade de analyzer
-  em build quebrado. Uma opção mais estreita é listar códigos em
-  `WarningsAsErrors`.
-- **`.slnx` é menor e dá diffs melhores, mas nem toda ferramenta o lê ainda.** O
-  padrão muda entre versões do SDK, então fixe o formato explicitamente.
-- **`ArtifactsPath` ajuda ferramentas e quebra caminhos fixos.** Scripts que
-  procuram `bin/Release` ao lado do projeto param de funcionar.
+- **O que é invisível surpreende**: quem abre o `.csproj` não vê que as regras vêm de outra pasta. Mantenha um arquivo só, na raiz.
+- **O `TreatWarningsAsErrors` mantém o código limpo, e quebra o build ao atualizar**: um SDK novo pode trazer avisos novos.
+- **Copiar um projeto para dentro da sua pasta o altera**: ele passa a seguir as suas regras.
 
 ## Lab
 

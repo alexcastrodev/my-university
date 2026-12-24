@@ -5,7 +5,7 @@
     "category": "Platform & Tooling",
     "title": "The .NET Support Lifecycle and Choosing a Target",
     "topic": "Runtime & SDK",
-    "summary": "LTS versus STS, active and maintenance phases, SDK versus runtime versions, global.json with rollForward, how the host picks a runtime, and what to target in late 2026.",
+    "summary": "A C# file that runs on its own, without a project: dotnet run hello.cs. How to use it in the place of a script, and the hidden setting that breaks JSON, Dapper and EF Core.",
     "publishedAt": "2026-10-14",
     "requires": [],
     "related": [
@@ -213,7 +213,7 @@
     "category": "Platform & Tooling",
     "title": "Porting from .NET Framework to Modern .NET",
     "topic": "Runtime & SDK",
-    "summary": "What no longer exists and how loudly each gap fails (compile error, warning or only at run time), NU1701, netstandard2.0 and multi-targeting as the bridge, the CA1416 analyzer, porting order and the current status of the official tools.",
+    "summary": "A project file of one line became 17,836 lines when I asked MSBuild to show everything. Where these settings come from, and how to write them only once for all the projects.",
     "publishedAt": "2026-10-15",
     "requires": [
       "roslyn-il-and-the-jit"
