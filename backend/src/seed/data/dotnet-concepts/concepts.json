@@ -1973,7 +1973,7 @@
     "category": "ASP.NET Core",
     "title": "Kestrel, IIS and Hosting Models",
     "topic": "Hosting & Pipeline",
-    "summary": "Kestrel alone or behind a reverse proxy, forwarded headers and the trusted proxy list, server limits, IIS in-process versus out-of-process, and memory eviction in ASP.NET Core 10.",
+    "summary": "Behind a proxy, the site redirected to HTTPS forever. What Kestrel is, what changes when there is an nginx or an IIS in front of it, and how not to believe in a false IP.",
     "publishedAt": "2026-10-14",
     "requires": [
       "minimal-apis-routing-and-route-groups"
@@ -2019,7 +2019,7 @@
     "category": "ASP.NET Core",
     "title": "The Middleware Pipeline and Program.cs",
     "topic": "Hosting & Pipeline",
-    "summary": "Use, Run and Map, what WebApplication adds automatically, the recommended order, short-circuiting, convention middleware versus IMiddleware, and environments.",
+    "summary": "I moved one line down, and the browser stopped being able to call the API. The path that each request makes inside ASP.NET Core, and why the order of the lines matters.",
     "publishedAt": "2026-10-15",
     "requires": [
       "kestrel-iis-and-hosting-models"
@@ -2081,7 +2081,7 @@
     "category": "ASP.NET Core",
     "title": "HTTPS, HSTS and Secure Defaults",
     "topic": "Hosting & Pipeline",
-    "summary": "HTTPS redirection and the port it must discover, HSTS defaults and a safe rollout, RedirectHttpResult.IsLocalUrl against open redirects, what APIs should do with plain HTTP, and the development certificate.",
+    "summary": "UseHttpsRedirection was in the code, and the site continued answering in HTTP. How to force HTTPS, what the browser remembers for 30 days, and how a login can send the person to a false site.",
     "publishedAt": "2026-10-15",
     "requires": [
       "middleware-pipeline-and-program-cs"
@@ -2137,7 +2137,7 @@
     "category": "ASP.NET Core",
     "title": "Static Files and MapStaticAssets",
     "topic": "Hosting & Pipeline",
-    "summary": "The build-time manifest, fingerprinting and precompression behind MapStaticAssets, the headers the server sends, what it will not serve, when UseStaticFiles is still needed, and the effect of ShortCircuit.",
+    "summary": "The same CSS, with 23 KB in one way and 741 bytes in the other. How to serve CSS, JavaScript and images in ASP.NET Core, and why a file that is in the folder gives 404.",
     "publishedAt": "2026-10-15",
     "requires": [
       "https-hsts-and-secure-defaults"
@@ -2193,7 +2193,7 @@
     "category": "ASP.NET Core",
     "title": "Choosing an ASP.NET Core Application Model",
     "topic": "Hosting & Pipeline",
-    "summary": "Minimal APIs, controllers, Razor Pages, MVC, Blazor, gRPC and SPA plus API side by side: what each .NET 10 template really generates, what the shared host gives all of them, and where per-model defaults still differ, measured with real requests.",
+    "summary": "Minimal API, controllers, Razor Pages, MVC, Blazor or gRPC? What each one is, how to choose with four questions, and what happens when you mix two in the same application.",
     "publishedAt": "2026-10-16",
     "requires": [
       "middleware-pipeline-and-program-cs"

@@ -1,200 +1,101 @@
 ---
-version: 1.1
-updatedAt: 2026-11-12
+version: 1.2
+updatedAt: 2026-12-24
 title: "Kestrel, IIS e Modelos de Hospedagem"
-summary: Kestrel sozinho ou atrás de reverse proxy, forwarded headers e a lista de proxies confiáveis, limites do servidor, IIS in-process versus out-of-process e a liberação de memória do ASP.NET Core 10.
+summary: "Atrás de um proxy, o site redirecionava para HTTPS para sempre. O que é o Kestrel, o que muda quando há um nginx ou um IIS na frente dele, e como não acreditar em um IP falso."
 ---
 ## Objective
 
-Uma aplicação ASP.NET Core é um programa de console que possui um servidor web.
-O servidor é uma implementação de `IServer`, e o framework não se importa com
-qual: ele transforma conexões brutas em objetos `HttpContext` e entrega ao seu
-pipeline de middleware. Na prática esse servidor pode estar em três lugares:
-Kestrel sozinho, Kestrel atrás de um reverse proxy, ou IIS (in-process ou
-out-of-process). O objetivo é entender o que cada modelo muda sobre quem
-termina o TLS, quem enxerga o endereço real do cliente, quais limites valem e o
-que você precisa configurar para o app se comportar atrás de um proxy do mesmo
-jeito que se comporta na sua máquina.
+Uma aplicação ASP.NET Core já vem com o próprio servidor web, chamado **Kestrel**. Em produção, é comum haver outro na frente, como o nginx: um **proxy**, que recebe o HTTPS e passa a requisição adiante.
+
+Simulei isso, com um cliente que já estava em HTTPS:
+
+| Configuração | O que a aplicação acha | Resposta |
+|---|---|---|
+| Nada especial | `http`, vindo do IP do proxy | **307: "vá para HTTPS"**, para sempre |
+| Conhecendo o proxy | `https`, vindo do IP do cliente | 200 |
+
+O cliente vai para HTTPS, o proxy passa adiante em HTTP, a aplicação manda para HTTPS de novo... É um laço sem fim.
+
+Esta lição mostra como corrigir, e os limites que já vêm prontos.
 
 ## Use Cases
 
-- Escolher entre expor o Kestrel direto ou colocar nginx, YARP, um ingress ou um
-  load balancer de nuvem na frente dele.
-- Depurar um app atrás de proxy que acha que toda requisição é `http` vinda de
-  `127.0.0.1`, o que quebra redirecionamentos, links absolutos e rate limiting.
-- Aumentar ou diminuir o limite de corpo da requisição de um endpoint de upload.
-- Migrar um app de um servidor Windows com IIS para um container Linux e saber
-  quais configurações deixam de valer.
+- Pôr uma aplicação atrás do nginx, de um balanceador ou do Kubernetes.
+- Descobrir por que todas as requisições parecem vir do mesmo IP.
+- Aceitar arquivos grandes.
 
 ## Deep Dive
 
-### Kestrel é o servidor padrão
+Rodei tudo no Linux, com .NET 10.0.16 e 11.0.1. A parte do IIS vem da documentação.
 
-`WebApplication.CreateBuilder` registra o Kestrel, a menos que outra coisa seja
-configurada. Ele é multiplataforma, construído sobre sockets gerenciados e
-`System.IO.Pipelines`, e fala HTTP/1.1, HTTP/2 e HTTP/3. A documentação oficial
-diz que o Kestrel pode ser usado sozinho como servidor de borda (exposto à
-Internet) e que um reverse proxy continua útil quando você quer compartilhar uma
-porta entre vários processos, camadas extras de segurança ou balanceamento. Os
-dois são válidos: a escolha é operacional, não é questão de o Kestrel ser
-"inseguro".
+### Preciso de um proxy?
 
-Endpoints em texto puro falam só HTTP/1.1. O HTTP/2 é negociado por ALPN durante
-o handshake TLS, então exige um endpoint HTTPS. Subir um app pequeno com um
-endpoint de cada tipo e pedir cada protocolo ao curl mostra isso:
+| Situação | Use |
+|---|---|
+| Uma aplicação só, na rede interna | Só o Kestrel |
+| Muitos sites na mesma porta 443, ou certificados que se renovam sozinhos | Um proxy na frente |
+| Kubernetes ou nuvem | Já existe um na sua frente |
 
-```csharp
-// k.cs, rode com: dotnet run k.cs   (file-based app, SDK 10.0.100)
-#:sdk Microsoft.NET.Sdk.Web
-using Microsoft.AspNetCore.Server.Kestrel.Core;
+O Kestrel pode ficar direto na internet. A escolha é de conveniência.
 
-var b = WebApplication.CreateBuilder(args);
-b.WebHost.ConfigureKestrel(o =>
-{
-    o.Limits.MaxRequestBodySize = 10;                 // bytes, minúsculo de propósito
-    o.ListenLocalhost(5280);                          // HTTP puro
-    o.ListenLocalhost(5281, l =>
-    {
-        l.Protocols = HttpProtocols.Http1AndHttp2;
-        l.UseHttps("t.pfx", "x");                     // certificado autoassinado descartável
-    });
-});
-var app = b.Build();
-app.MapGet("/info", (HttpContext c) => $"proto={c.Request.Protocol} scheme={c.Request.Scheme}");
-app.MapPost("/echo", async (HttpContext c) =>
-    (await new StreamReader(c.Request.Body).ReadToEndAsync()).Length.ToString());
-app.Run();
-```
+### Dizendo quem é o proxy
 
-```text
-$ curl -si http://localhost:5280/info           -> Server: Kestrel   proto=HTTP/1.1 scheme=http
-$ curl -sik --http2 https://localhost:5281/info -> HTTP/2 200        proto=HTTP/2 scheme=https
-$ curl -sik --http1.1 https://localhost:5281/info                    proto=HTTP/1.1 scheme=https
-$ curl --http2-prior-knowledge http://localhost:5280/info            (falha: a porta em texto puro é só HTTP/1.1)
-```
-
-A documentação lista uma ressalva do HTTP/2 no macOS e diz que o macOS serve
-para desenvolvimento, não para cargas de produção. Na máquina usada para esta
-lição o HTTP/2 sobre TLS negociou normalmente; trate a tabela de plataformas da
-documentação como o contrato para produção e o seu teste como conveniência.
-
-### Limites são trabalho do Kestrel, então acompanham o servidor
-
-O Kestrel aplica limites antes de o seu código rodar. O primeiro que costuma
-morder é o `MaxRequestBodySize`, cujo padrão é 30.000.000 de bytes (cerca de
-28,6 MB). Quando o corpo passa disso, a requisição é rejeitada sem chegar ao
-handler:
-
-```text
-$ curl -si -X POST -d "aaaaaaaaaaaaaaaaaaaa" http://localhost:5280/echo   (limite = 10)
-HTTP/1.1 413 Payload Too Large
-Connection: close
-```
-
-Outros limites que valem ser conhecidos pelo nome são `MaxConcurrentConnections`,
-`KeepAliveTimeout` e `RequestHeadersTimeout`. Também dá para mudar o limite de
-corpo de um endpoint com `[RequestSizeLimit]` ou `IHttpMaxRequestBodySizeFeature`,
-mas só antes de ler o corpo. Um proxy também tem limites próprios (o nginx usa
-1 MB em `client_max_body_size` por padrão), e vale o menor da cadeia, por isso um
-upload pode falhar com um 413 que os logs do seu app nunca mostram.
-
-### Atrás de um reverse proxy: forwarded headers
-
-Um proxy abre uma conexão nova até o Kestrel, então do ponto de vista do app toda
-requisição vem do proxy, em HTTP puro. O proxy conta a verdade em
-`X-Forwarded-For`, `X-Forwarded-Proto` e `X-Forwarded-Host`, e o middleware
-`ForwardedHeaders` copia esses valores para `Request.Scheme`,
-`Connection.RemoteIpAddress` e `Request.Host`:
+O proxy manda a verdade em dois cabeçalhos: `X-Forwarded-For` (o IP) e `X-Forwarded-Proto` (o protocolo). Por padrão, a aplicação os ignora. Ligue:
 
 ```csharp
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
     o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
     o.KnownProxies.Clear();
-    o.KnownNetworks.Clear();
-    o.KnownProxies.Add(IPAddress.Parse("10.9.9.9")); // o proxy que você de fato roda
+    o.KnownIPNetworks.Clear();
+    o.KnownProxies.Add(IPAddress.Parse("10.0.0.5"));   // o IP do SEU proxy
 });
 
 var app = builder.Build();
-app.UseForwardedHeaders();   // primeiro, antes de tudo que lê scheme ou IP
+app.UseForwardedHeaders();                             // antes de tudo
 ```
 
-A lista de confiança é a parte importante, porque qualquer cliente pode mandar
-esses cabeçalhos. O middleware ignora os cabeçalhos de quem não está na lista, e
-as listas padrão contêm só endereços de loopback. Esse padrão tem uma armadilha
-que o teste abaixo expôs: adicionar `10.9.9.9` em `KnownProxies` **não** impediu
-que um chamador em loopback fosse tratado como confiável, porque a entrada de
-loopback continua na lista. Só depois de `Clear()` nas duas listas a mesma
-requisição forjada passou a se comportar direito:
+### Por que o `Clear`?
+
+Qualquer pessoa pode mandar esses cabeçalhos e inventar um IP. Por isso existe uma lista de em quem confiar. Mandei cabeçalhos falsos:
+
+| Configuração | Da própria máquina | De fora |
+|---|---|---|
+| Lista padrão | **Acreditou** | Ignorou |
+| `Add` do meu proxy, sem `Clear` | **Acreditou** | Só no proxy |
+| `Clear` e `Add` | Ignorou | Só no proxy |
+
+A lista já vem com a máquina local dentro, e o `Add` não a tira.
+
+Existe um atalho: `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`. Ele acredita em **todo mundo**. Use só se ninguém consegue chegar à aplicação sem passar pelo proxy, como é comum no Kubernetes.
+
+### Limites
+
+O corpo de uma requisição pode ter até 30.000.000 de bytes. Mandei um byte a mais:
 
 ```text
-curl -H "X-Forwarded-For: 203.0.113.9" -H "X-Forwarded-Proto: https" http://localhost:5280/info
-listas padrão + Add(10.9.9.9):  scheme=https ip=203.0.113.9   (valores forjados aceitos)
-após Clear() + Add(10.9.9.9):   scheme=http  ip=::1           (valores forjados ignorados)
+HTTP/1.1 413 Payload Too Large
 ```
 
-Mais dois fatos da documentação. `ForwardLimit` vale 1 por padrão, então só a
-entrada mais à direita de um cabeçalho com vários valores é processada. E
-definir `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` liga o middleware com
-configurações pensadas para ambientes de nuvem, sem restrição de `KnownProxies`;
-use só quando a rede já garante que ninguém alcança o app sem passar pelo proxy.
+Para mudar só uma rota, use `[RequestSizeLimit(100_000_000)]`. E lembre que o proxy tem o limite dele: no nginx é 1 MB. O **menor** ganha, e nesse caso o seu log não mostra nada.
 
-### IIS: in-process versus out-of-process
+### HTTP/2 precisa de HTTPS
 
-> Esta seção vem só da documentação oficial. O IIS e o ASP.NET Core Module não
-> rodam na máquina macOS usada para escrever esta lição, então nada disto foi
-> executado.
+| Endereço | Protocolo usado |
+|---|---|
+| `http://...:5280` | HTTP/1.1. Forçar HTTP/2 falhou |
+| `https://...:5281` | HTTP/2 |
 
-No Windows, o IIS fica na frente do app por meio do ASP.NET Core Module. Desde o
-ASP.NET Core 3.0 o padrão é a hospedagem **in-process**: o app roda dentro do
-processo worker do IIS (`w3wp.exe`) e usa o `IISHttpServer` no lugar do Kestrel,
-então as requisições não passam por proxy pelo adaptador de loopback. Dá para
-declarar explicitamente com `<AspNetCoreHostingModel>InProcess</AspNetCoreHostingModel>`
-no arquivo de projeto. Consequências listadas pela documentação:
+### Com o IIS, no Windows
 
-- O Kestrel não é usado, então as configurações de `ConfigureKestrel` não valem.
-  O limite de corpo vem de `IISServerOptions.MaxRequestBodySize` (padrão
-  30.000.000), e o IIS aplica antes o seu próprio `maxAllowedContentLength`.
-- Um app pool por app, e a arquitetura (bitness) do app tem que casar com a do pool.
-- Executáveis single-file não podem ser carregados pela hospedagem in-process.
-
-O modo out-of-process mantém o Kestrel e faz do IIS um reverse proxy, que é a
-mesma forma que você tem no Linux com nginx, só que com outro proxy.
-
-### A memória volta para o sistema no ASP.NET Core 10
-
-O Kestrel aluga buffers de um memory pool. Antes do ASP.NET Core 10 esse pool
-mantinha a memória a que tinha crescido durante um pico de tráfego. As release
-notes do ASP.NET Core 10 dizem que os pools usados por Kestrel, IIS e HTTP.sys
-agora descartam blocos automaticamente quando o app está ocioso ou com menos
-carga, sem configuração, e que há métricas novas sob o nome de meter
-`Microsoft.AspNetCore.MemoryPool`. Isso não foi medido aqui; a afirmação é das
-release notes. Efeito prático: um container que teve um pico uma vez não segura
-essa memória só porque o pico aconteceu.
+Há dois jeitos. No padrão (*in-process*), a sua aplicação roda **dentro** do IIS, e o Kestrel não é usado: o que você escreveu em `ConfigureKestrel` não tem efeito. No outro (*out-of-process*), o IIS é um proxy, como o nginx.
 
 ## Trade-offs
 
-- **Conformidade de protocolo mais estrita no .NET 11.** Não rodei, vem da [breaking change](https://learn.microsoft.com/en-us/aspnet/core/breaking-changes/11/kestrel-strict-protocol-compliance): HTTP/2 e HTTP/3 rejeitam `Proxy-Connection`, `Keep-Alive`, `Transfer-Encoding` e `Upgrade`, e o HTTP/1.1 fecha a conexão depois de um request com `Content-Length` e `Transfer-Encoding` juntos (defesa contra request smuggling). Um cliente ou proxy legado que envie esses cabeçalhos pode passar a falhar depois da atualização.
-
-- **Kestrel sozinho é simples, um proxy é mais coisa para operar.** Expor direto
-  remove um salto e um arquivo de configuração, mas você cuida da renovação do
-  certificado, da filtragem de requisições e do limite de porta única (dois
-  processos não compartilham uma porta sem um proxy na frente).
-- **Um proxy esconde o cliente se você não configurar.** Sem
-  `UseForwardedHeaders`, redirecionamentos para `https` entram em loop e os logs
-  mostram o IP do proxy.
-  ```csharp
-  app.UseForwardedHeaders(); // tem que vir antes de UseHsts e UseHttpsRedirection
-  ```
-- **Confiar demais nos forwarded headers é uma brecha de segurança.** Se
-  `KnownProxies` ficar no padrão numa rede em que clientes alcançam o app
-  direto, qualquer um forja o próprio IP em `X-Forwarded-For`.
-- **Limites vivem em várias camadas.** Kestrel, IIS, proxy e load balancer de
-  nuvem limitam tamanho de corpo e timeouts; vale o menor, e a camada que falha
-  pode não ser a que tem o log.
-- **IIS in-process é rápido, mas prende o app ao Windows e ao IIS.** Mudar para
-  container significa trocar para Kestrel e rever toda configuração que na
-  verdade era do IIS ou do `web.config`.
+- **Um proxy é mais uma coisa para configurar**, com os próprios limites e os próprios logs.
+- **Confiar demais é uma falha de segurança**: se você bloqueia por IP, um IP falso passa.
+- **O .NET 11 é mais rígido com cabeçalhos antigos**, como `Keep-Alive` em HTTP/2. Segundo a [documentação](https://learn.microsoft.com/en-us/aspnet/core/breaking-changes/11/kestrel-strict-protocol-compliance), ele recusa a requisição. Não testei.
 
 ## Documentation Links
 
