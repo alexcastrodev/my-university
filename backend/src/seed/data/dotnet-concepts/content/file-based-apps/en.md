@@ -1,230 +1,121 @@
 ---
-version: 1.1
-updatedAt: 2026-11-12
+version: 1.2
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-The .NET 10 SDK can build and run a single `.cs` file with no `.csproj`:
-`dotnet run app.cs`. Configuration that used to live in the project file moves
-to `#:` directives at the top of the file, and the SDK generates a project in
-memory to build it. That makes C# usable for scripts and small tools, but the
-generated project is not a neutral one: it targets Native AOT by default, and
-that default changes how the app behaves even under `dotnet run`. This concept
-shows what the SDK generates, which directives exist, the AOT trap, and when to
-convert the file into a real project. Everything below was run on SDK 10.0.100.
+Since .NET 10, a single file is enough:
+
+```csharp
+Console.WriteLine("hello " + args.Length);
+```
+
+```text
+$ dotnet run hello.cs -- a b
+hello 2
+```
+
+There is no `.csproj` and no `Main`. The first time took 2 seconds here, and the next ones 0.15, because the result is kept.
+
+But there is a trap. This other file, just as simple, **breaks when running**:
+
+```csharp
+using System.Text.Json;
+Console.WriteLine(JsonSerializer.Serialize(new Point(1, 2)));
+record Point(int X, int Y);
+```
+
+```text
+InvalidOperationException: Reflection-based serialization has been disabled
+```
+
+This lesson shows how to use it, and how to avoid this.
 
 ## Use Cases
 
-- Replacing a Bash or Python script in a .NET repository with C#, using the same
-  libraries the application uses.
-- Trying a NuGet package or an API in seconds, without creating a project.
-- Shipping a small command-line tool as one native executable.
-- Starting a prototype as one file and converting it to a project when it grows.
+- Exchanging a Bash or Python script for C#.
+- Trying a package in one minute.
+- Making a small command-line tool.
 
 ## Deep Dive
 
-### Running a file, with packages and properties
+I ran everything with SDK 10.0.100, and also in the containers of SDKs 10.0.405 and 11.0.101 when I say so.
 
-```csharp
-#:package Humanizer@2.14.1
-#:property PublishAot=false
-using Humanizer;
-
-Console.WriteLine($"Args: {string.Join(", ", args)}");
-Console.WriteLine(TimeSpan.FromMinutes(90).Humanize(precision: 2));
-Console.WriteLine("file based app".Pascalize());
-```
-
-```text
-$ dotnet run hello.cs -- one two
-Args: one, two
-1 hour, 30 minutes
-FileBasedApp
-```
-
-Arguments for the app go after `--`. `dotnet hello.cs a b` is a shorter form,
-and `echo 'Console.WriteLine("hello from stdin");' | dotnet run -` reads the
-program from standard input. The directives are:
-
-- `#:package Name@Version` adds a `PackageReference`.
-- `#:property Name=Value` sets an MSBuild property.
-- `#:sdk Name` replaces the default `Microsoft.NET.Sdk`.
-- `#:project path` references a project (documented; not exercised here).
-
-Directives must come before any code; one placed after a statement fails with
-`CS9297: '#:' directives cannot be after first token in file`. `#:sdk Microsoft.NET.Sdk.Web` is enough
-for a minimal API:
-
-```csharp
-#:sdk Microsoft.NET.Sdk.Web
-#:property PublishAot=false
-
-var app = WebApplication.Create(args);
-app.MapGet("/ping", () => new { pong = true, at = "file-based app" });
-app.Run("http://localhost:5240");
-// curl http://localhost:5240/ping -> {"pong":true,"at":"file-based app"}
-```
-
-### The virtual project and the build cache
-
-The SDK synthesizes a project from the file and builds it like any other. The
-easiest way to see that project is to ask for it: `dotnet project convert
-hello.cs` writes a folder `hello/` with a copy of the code, directives removed,
-and this `.csproj` (the original file is left untouched):
-
-```xml
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-    <PackAsTool>true</PackAsTool>
-    <UserSecretsId>hello-fc9e4937...</UserSecretsId>
-    <PublishAot>false</PublishAot>
-  </PropertyGroup>
-  <ItemGroup>
-    <PackageReference Include="Humanizer" Version="2.14.1" />
-  </ItemGroup>
-</Project>
-```
-
-The same command on a file without `#:property PublishAot=false` produces
-`<PublishAot>true</PublishAot>`: that is the default. `PackAsTool` and a
-`UserSecretsId` derived from the file are defaults too.
-
-Build output does not land next to the file. On this macOS machine it went to
-`~/Library/Application Support/dotnet/runfile/hello-<hash>/bin/debug/` (the
-documentation describes a folder under the system temp directory, so the
-location varies by platform). The SDK skips the build when nothing changed: the
-first run after an edit took 0.79 s here and the next one 0.15 s.
-
-### The AOT default reaches dotnet run
-
-`dotnet run app.cs` still uses the JIT; it does not compile natively. But with
-`PublishAot=true`, the build writes the Native AOT feature switches into the
-generated `runtimeconfig.json`, among them:
-
-```json
-"System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported": false,
-"System.Text.Json.JsonSerializer.IsReflectionEnabledByDefault": false,
-"System.Diagnostics.Tracing.EventSource.IsSupported": false,
-"System.Reflection.Metadata.MetadataUpdater.IsSupported": false
-```
-
-So code that generates code at run time fails during development, exactly as it
-would in a native binary. Three runs on SDK 10.0.100 without `PublishAot=false`:
-
-```text
-// Dapper 2.1.66, db.Query<Row>("select 1 as Id, 'dapper' as Name")
-IsDynamicCodeSupported: False
-Unhandled exception. System.PlatformNotSupportedException: Dynamic code generation is not supported on this platform.
-   at System.Reflection.Emit.DynamicMethod..ctor(...)
-
-// EF Core 10.0.0 with SQLite, first use of the DbContext
-Unhandled exception. System.InvalidOperationException: Model building is not supported when publishing with NativeAOT. Use a compiled model.
-
-// JsonSerializer.Serialize(new Point(1, 2))
-warning IL3050: Using member 'System.Text.Json.JsonSerializer.Serialize<TValue>(...)' which has 'RequiresDynamicCodeAttribute' can break functionality when AOT compiling.
-Unhandled exception. System.InvalidOperationException: Reflection-based serialization has been disabled for this application.
-```
-
-With `#:property PublishAot=false` (or `dotnet run app.cs -p:PublishAot=false`)
-the same three programs print `Dapper: 1 dapper`, `EF Core: 1 product(s)` and
-`{"X":1,"Y":2}`. The build warnings `IL2026` and `IL3050` are the early signal:
-when they appear in a file-based app, the run will probably hit a feature switch.
-
-### Shebang: a C# file as an executable
-
-On Unix, a shebang line and the executable bit make the file a command:
+### The settings go in the file itself
 
 ```csharp
 #!/usr/bin/env -S dotnet --
-// Counts non-empty lines of each file passed as argument.
-foreach (var path in args)
-{
-    var lines = File.ReadLines(path).Count(l => l.Trim().Length > 0);
-    Console.WriteLine($"{lines,6}  {path}");
-}
+#:property PublishAot=false
+#:package Humanizer@2.14.1
+using Humanizer;
+
+Console.WriteLine(TimeSpan.FromMinutes(90).Humanize(precision: 2));   // 1 hour, 30 minutes
 ```
 
-```text
-$ chmod +x count-lines.cs
-$ ./count-lines.cs count-lines.cs ../fba/hello.cs
-     8  count-lines.cs
-     6  ../fba/hello.cs
-```
+| Line | Used for |
+|---|---|
+| `#:package Name@Version` | Using a NuGet package |
+| `#:property Name=Value` | A setting of the project |
+| `#:sdk Microsoft.NET.Sdk.Web` | Making an API |
+| `#:project path` | Using another project |
+| `#:include other.cs` | Using another file |
 
-The `--` in the shebang matters: it makes `dotnet` pass every argument to the
-app. Running `./count-lines.cs --help` delivered `--help` to the program (which
-then tried to open a file with that name) instead of printing the CLI help. The
-documentation asks for LF line endings and no BOM in such files.
+They come at the top, before the code.
 
-### Publishing and converting
+### The trap: `PublishAot`
 
-`dotnet publish count-lines.cs` honors the AOT default and produces a native
-executable in `artifacts/count-lines/` next to the file: here a 1.4 MB arm64
-Mach-O binary that runs without `dotnet`, built in under 5 seconds.
+These files come ready to become a native program (AOT). This **turns off** the parts of .NET that create code while running. And many libraries need them:
 
-`dotnet project convert` is the exit door. Use it when the script needs a second
-source file, tests, or a place in a solution.
+| | By default | With `PublishAot=false` |
+|---|---|---|
+| Common JSON | Error | `{"X":1,"Y":2}` |
+| Dapper | Error | Works |
+| EF Core | Error | Works |
 
-### One file (until SDK 11), and outside project folders
-
-In SDK 10.0.100 the app is exactly one file. A class in a sibling `greeter.cs`
-is not compiled:
-
-```text
-app.cs(1,19): error CS0103: The name 'Greeter' does not exist in the current context
-```
-
-and `#:include greeter.cs` fails with `error: Unrecognized directive 'include'`.
-SDK 11.0.100 lifts the limit: `#:include` pulls other files into the build,
-and a quoted `#:property` value now works (the assembly's `AssemblyCompany`
-came out as `Contoso Tools`):
+So, unless you want a native program, put this as the first line:
 
 ```csharp
-#!/usr/bin/env dotnet
-#:include greeter.cs
-#:include models/customer.cs
-#:property Company="Contoso Tools"
-Console.WriteLine(Greeter.Hi(new Customer("ana").Name));   // hi ana
+#:property PublishAot=false
 ```
 
-Without the shebang line, the build warns `CA2266: File-based program entry
-point should start with '#!'` as soon as the app spans more than one file; a
-single-file app does not get the warning. `dotnet run -e FOO=bar app.cs` also
-passes an environment variable to the program on SDK 11. All of this was run on
-SDK 11.0.100; the [SDK 11 notes](https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/sdk)
-list more directives (`#:ref`, metadata such as `Aliases=` on `#:package`),
-which I did not test.
+The warnings `IL2026` and `IL3050` when compiling are the sign that you need it.
 
-The file also inherits its surroundings: the documentation lists
-`Directory.Build.props`, `Directory.Packages.props`, `nuget.config` and
-`global.json` from parent folders. A file placed in a folder that has a
-`.csproj` is worse: `dotnet run side.cs` built the project instead, which
-globbed `side.cs` into it and failed with `CS8802: Only one compilation unit
-can have top-level statements`. Keep scripts in their own folder.
+### Running it as a command
+
+On Linux and Mac, with the first line `#!`:
+
+```bash
+chmod +x hello.cs
+./hello.cs ana
+```
+
+### Creating a program without .NET installed
+
+```bash
+dotnet publish hello.cs
+```
+
+A native program of 1.2 MB came out, in 3 seconds. It starts in about 10 ms, against 150 ms of `dotnet run`. Here the AOT setting must be on.
+
+### More than one file
+
+It depends on the SDK. `#:include greeter.cs` was refused by 10.0.100, and worked in 10.0.405 and in 11.0.101. Update yours before using it.
+
+### When it grows
+
+```bash
+dotnet project convert hello.cs
+```
+
+It creates a folder with a normal project, and does not erase your file. Do it when you need tests or a solution.
 
 ## Trade-offs
 
-- **No project file means less ceremony and less visibility.** Defaults such as
-  `PublishAot=true` and `PackAsTool=true` are invisible until you convert the
-  file or read the generated `runtimeconfig.json`.
-- **The AOT default protects the publish and surprises the script.** It keeps a
-  file-based app publishable as a native binary, but reflection-heavy libraries
-  fail under plain `dotnet run`.
-  ```csharp
-  #:property PublishAot=false   // first line to add before using Dapper, EF Core or reflection JSON
-  ```
-- **The build cache is fast but keyed on the file.** Changes to inherited build
-  files can be missed; the documentation recommends `dotnet clean app.cs` when a
-  build looks stale.
-- **One file is a hard limit in SDK 10.0.100, not in SDK 11.** On SDK 10,
-  shared helpers mean copying code or converting to a project; on SDK 11
-  `#:include` splits the app, at the cost of a script that older SDKs reject.
-- **A shebang ties the script to an installed SDK.** The target machine needs
-  .NET 10 on `PATH`; for machines without it, publish the native binary instead.
+- **Keep scripts in their own folder**: if there is a `.csproj` beside it, `dotnet run` runs the project, and not your file.
+- **Do not give the file the name of a package**: a `dapper.cs` that uses Dapper did not compile, with `NU1108: Cycle detected`.
+- **It inherits settings from the folders above**, such as `Directory.Build.props`. If something strange happens, look there.
+- **The other machine needs the SDK**: and not only the runtime. If it does not have it, send the native program.
+- **It is not for large systems**: the ideal is one file, with one job.
 
 ## Lab
 

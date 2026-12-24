@@ -8,7 +8,7 @@
     "related": [
       { "label": "Multiple Persistence Units in Quarkus", "slug": "multiple-persistence-units-in-quarkus" }
     ],
-    "summary": "One application, two databases. It works, until one method writes to both. How to configure two databases in Quarkus, and what happens to the transaction.",
+    "summary": "Quarkus refuses to start if the database is older than you said. This is good. What db-version does, and why it is worth declaring the version of your database.",
     "publishedAt": "2026-08-22",
     "references": [
       { "label": "Hibernate ORM guide — dialect and db-version configuration", "url": "https://quarkus.io/guides/hibernate-orm", "type": "doc" }
@@ -25,7 +25,7 @@
       { "label": "Programmatic Tenant Resolution with TenantConnectionResolver", "slug": "programmatic-tenant-resolution-with-tenantconnectionresolver" },
       { "label": "Interceptors and StatementInspector: Hooking into Hibernate's Lifecycle", "slug": "interceptors-and-statementinspector" }
     ],
-    "summary": "A test that fails when a screen makes too many queries. How to see each SQL that Hibernate sends in Quarkus, and fill in fields such as changedBy without repeating code.",
+    "summary": "One application, two databases. It works, until one method writes to both. How to configure two databases in Quarkus, and what happens to the transaction.",
     "publishedAt": "2026-08-22",
     "references": [
       { "label": "Hibernate ORM guide — multiple persistence units, @PersistenceUnit, @PersistenceUnitExtension", "url": "https://quarkus.io/guides/hibernate-orm", "type": "doc" }
@@ -40,7 +40,7 @@
     "related": [
       { "label": "Flyway Integration with Hibernate ORM", "slug": "flyway-integration-with-hibernate-orm" }
     ],
-    "summary": "I changed a migration file that had already run, and the application refused to start. How Flyway takes the tables to production in Quarkus, and what to do in a database that already existed.",
+    "summary": "I renamed a column, and Hibernate update created an empty one beside it. The old data stayed behind. Which option to use in development and in production for the tables of the database.",
     "publishedAt": "2026-08-22",
     "references": [
       { "label": "Hibernate ORM guide — schema-management strategies, import.sql, %dev/%prod profiles", "url": "https://quarkus.io/guides/hibernate-orm", "type": "doc" }
@@ -85,7 +85,7 @@
       { "label": "Programmatic Tenant Resolution with TenantConnectionResolver", "slug": "programmatic-tenant-resolution-with-tenantconnectionresolver" },
       { "label": "Flyway Integration with Hibernate ORM", "slug": "flyway-integration-with-hibernate-orm" }
     ],
-    "summary": "Quarkus offers three multitenancy strategies (SCHEMA, DATABASE, DISCRIMINATOR) selected via quarkus.hibernate-orm.multitenant, each trading isolation strength for operational simplicity.",
+    "summary": "One line of native SQL showed a customer the orders of another. Three ways to separate the data of several companies in the same application, and what each one protects.",
     "publishedAt": "2026-08-22",
     "references": [
       { "label": "Using Hibernate ORM and Jakarta Persistence — Multitenancy section — Quarkus guide", "url": "https://quarkus.io/guides/hibernate-orm", "type": "doc" }
@@ -100,7 +100,7 @@
     "related": [
       { "label": "Multitenancy Strategies: Schema, Database, and Discriminator", "slug": "multitenancy-strategies-schema-database-and-discriminator" }
     ],
-    "summary": "TenantConnectionResolver lets an application build JDBC connection providers per tenant id at runtime instead of relying on statically configured schemas or datasources.",
+    "summary": "A new customer, with its own database, without restarting the application. How to create the connection while everything is running, and the calculation of connections to do before that.",
     "publishedAt": "2026-08-22",
     "references": [
       { "label": "Using Hibernate ORM and Jakarta Persistence — Programmatically Resolving Tenant Connections — Quarkus guide", "url": "https://quarkus.io/guides/hibernate-orm", "type": "doc" }
@@ -113,7 +113,7 @@
     "title": "Interceptors and StatementInspector: Hooking into Hibernate's Lifecycle",
     "topic": "Customization & Migration",
     "related": [],
-    "summary": "Interceptor and StatementInspector CDI beans, registered with @PersistenceUnitExtension, let you observe or rewrite entity lifecycle events and SQL statements without touching entities or queries.",
+    "summary": "A test that fails when a screen makes too many queries. How to see each SQL that Hibernate sends in Quarkus, and fill in fields such as changedBy without repeating code.",
     "publishedAt": "2026-08-22",
     "references": [
       { "label": "Using Hibernate ORM and Jakarta Persistence — Interceptors and Statement Inspectors — Quarkus guide", "url": "https://quarkus.io/guides/hibernate-orm", "type": "doc" }
@@ -129,7 +129,7 @@
       { "label": "Schema Management: Dev Mode vs Production Mode", "slug": "schema-management-dev-mode-vs-production-mode" },
       { "label": "Multitenancy Strategies: Schema, Database, and Discriminator", "slug": "multitenancy-strategies-schema-database-and-discriminator" }
     ],
-    "summary": "Flyway takes over schema versioning from Hibernate by seeding its first migration from Hibernate-generated DDL, then owning every migration afterward.",
+    "summary": "I changed a migration file that had already run, and the application refused to start. How Flyway takes the tables to production in Quarkus, and what to do in a database that already existed.",
     "publishedAt": "2026-08-22",
     "references": [
       { "label": "Hibernate ORM guide — Flyway integration section", "url": "https://quarkus.io/guides/hibernate-orm", "type": "doc" },
@@ -146,7 +146,7 @@
       { "label": "Jakarta Data Repositories", "slug": "jakarta-data-repositories" },
       { "label": "Panache: Active Record and Repository Patterns", "slug": "panache-active-record-and-repository-patterns" }
     ],
-    "summary": "Saving, searching and counting in one line, without writing a repository. The two styles of Panache in Quarkus, and what to be careful with: a wrong name only appears when running.",
+    "summary": "A typing mistake in the name of a field only appears when somebody opens the screen. With the class Book_, the same mistake does not even compile. How to turn this on in Quarkus.",
     "publishedAt": "2026-08-22",
     "references": [
       { "label": "Hibernate ORM guide — Static metamodel section", "url": "https://quarkus.io/guides/hibernate-orm", "type": "doc" }
@@ -163,7 +163,7 @@
       { "label": "Static Metamodel with the Hibernate Annotation Processor", "slug": "static-metamodel-with-hibernate-processor" },
       { "label": "Multiple Persistence Units in Quarkus", "slug": "multiple-persistence-units-in-quarkus" }
     ],
-    "summary": "Jakarta Data lets you declare repository interfaces like CrudRepository and get build-time-generated implementations, custom queries via @Query/@Find, and method-level security.",
+    "summary": "An interface without any code, and the compiler refuses a query with a wrong field. Jakarta Data in Quarkus, and two surprises: changes that are not saved, and a @Delete that erases the whole table.",
     "publishedAt": "2026-08-22",
     "references": [
       { "label": "Hibernate ORM guide — Jakarta Data repositories section", "url": "https://quarkus.io/guides/hibernate-orm", "type": "doc" }
@@ -179,7 +179,7 @@
       { "label": "Jakarta Data Repositories", "slug": "jakarta-data-repositories" },
       { "label": "Static Metamodel with the Hibernate Annotation Processor", "slug": "static-metamodel-with-hibernate-processor" }
     ],
-    "summary": "Panache offers active-record entities and repository-style alternatives on top of plain Hibernate ORM, with simplified query strings, pagination, and sorting built in.",
+    "summary": "Saving, searching and counting in one line, without writing a repository. The two styles of Panache in Quarkus, and what to be careful with: a wrong name only appears when running.",
     "publishedAt": "2026-08-22",
     "references": [
       { "label": "Hibernate ORM with Panache guide", "url": "https://quarkus.io/guides/hibernate-orm-panache", "type": "doc" },
@@ -214,7 +214,7 @@
       { "label": "Schema Management: Dev Mode vs Production Mode", "slug": "schema-management-dev-mode-vs-production-mode" },
       { "label": "Flyway Integration with Hibernate ORM", "slug": "flyway-integration-with-hibernate-orm" }
     ],
-    "summary": "Dev Services auto-launches Testcontainers-backed infrastructure (Postgres, Kafka, Redis, and more) whenever an extension is present but no connection is configured, including privileged init scripts for things like CREATE EXTENSION.",
+    "summary": "I ran the tests without installing a database, without a URL and without a password, and there was a PostgreSQL 18 there. How Dev Services starts what your application needs, and the one line that turns it off without you noticing.",
     "publishedAt": "2026-08-22",
     "references": [
       { "label": "Dev Services guide — Quarkus", "url": "https://quarkus.io/guides/dev-services", "type": "doc" }
