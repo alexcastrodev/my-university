@@ -1,119 +1,104 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 title: "Replicação Lógica Nativa: Publications e Subscriptions"
-summary: Replicação em nível de linha embutida no PostgreSQL desde a v10, CREATE PUBLICATION/CREATE SUBSCRIPTION sem ferramentas de terceiros, por que DDL e sequences não replicam, o requisito de replica identity para UPDATE/DELETE, e o que o PostgreSQL 15-19 adicionou (filtros de linha/coluna, log de conflitos, pg_createsubscriber).
+summary: Como enviar algumas tabelas para outro PostgreSQL, e quatro armadilhas que param a replicação sem avisar a aplicação.
 ---
 ## Objective
 
-A replicação por streaming copia um cluster inteiro em nível de bloco: todo banco de dados, toda tabela, byte a byte, com a réplica somente leitura e presa à versão principal exata do primário. A replicação lógica nativa, adicionada no PostgreSQL 10, funciona em nível de linha em vez disso: o publicador decodifica o WAL em mudanças de linha lógicas e as envia para um subscriber que as aplica como instruções INSERT/UPDATE/DELETE comuns. Essa diferença é o que permite replicar quatro tabelas em vez de um cluster inteiro, entre versões principais, para dentro de um banco de dados que também guarda suas próprias tabelas locais. E, diferente de Slony, Bucardo ou pglogical (as ferramentas de terceiros que preenchiam essa lacuna antes do PostgreSQL 10), não há nada para instalar nem registro de nós para inicializar. Publications e subscriptions são objetos SQL nativos no catálogo do sistema, interpretados pelo próprio PostgreSQL e visíveis a ferramentas padrão.
+A replicação comum copia o servidor inteiro. A replicação lógica envia **linhas** das tabelas que você escolhe, mesmo para outra versão do PostgreSQL. Ela tem quatro armadilhas que só aparecem em produção, e esta lição provoca todas.
 
 ## Use Cases
 
-- Copiar um punhado de tabelas para outro servidor em vez do cluster inteiro: uma réplica de relatórios que só precisa das tabelas de fato, não do banco de dados inteiro.
-- Upgrades de versão principal com downtime quase zero: replicar de um publicador PostgreSQL 15 para um subscriber PostgreSQL 18, deixá-lo se atualizar, depois virar o tráfego. A replicação física não consegue atravessar versões principais de jeito nenhum.
-- Alimentar um data warehouse ou banco de dados de análise com um subconjunto curado de tabelas, onde o destino também guarda suas próprias tabelas derivadas que não podem ser sobrescritas.
-- Consolidar tabelas de vários bancos de dados de origem em um único destino, já que um subscriber pode ter várias subscriptions de publicadores diferentes.
-- Replicar para um banco de dados gravável: um subscriber lógico é um servidor normal, leitura e escrita, não um standby somente leitura.
+- Trocar de versão principal com pouca parada.
+- Enviar algumas tabelas para outro sistema.
+- Juntar tabelas de vários bancos em um só.
 
 ## Deep Dive
 
+Rodei tudo com PostgreSQL 17, com dois servidores.
+
 ```mermaid
-sequenceDiagram
-    participant P as Publisher (pgha1)
-    participant S as Subscriber (pgha2)
-
-    Note over P: pg_dump -s -t 'pgbench*'
-    P->>S: schema only (psql -f tables.sql)
-    Note over P: CREATE PUBLICATION pgbench FOR TABLE ...
-    Note over S: CREATE SUBSCRIPTION pgbench ... PUBLICATION pgbench
-    S->>P: connect, create replication slot
-    P-->>S: initial table copy (COPY)
-    loop ongoing
-        P-->>S: decoded row changes from WAL
-    end
+flowchart LR
+    A[(Origem)] -->|publication| S[slot]
+    S -->|linhas alteradas| B[(Destino)]
+    B -->|subscription| B
 ```
 
-### Inicializando o schema na mão
+### Criar
 
-O PostgreSQL não vai criar as tabelas de destino para você. O subscriber precisa já ter tabelas com nomes correspondentes e colunas compatíveis antes de a subscription começar, então o primeiro passo é um dump somente de schema a partir do publicador:
+A estrutura **não** é copiada. Leve-a primeiro:
 
 ```bash
-pg_dump -s -t 'pgbench*' postgres > /tmp/tables.sql
+pg_dump --schema-only -t orders -t customers "$SOURCE" | psql "$TARGET"
 ```
-
-```bash
-psql -U rep_user -h pgha2 -f /tmp/tables.sql postgres
-```
-
-`-s` (`--schema-only`) é quem faz o trabalho de verdade aqui: ele emite definições de `CREATE TABLE` e índice sem nenhuma linha de dado. Os dados chegam depois, pela conexão de replicação, não por esse dump. Esse passo manual não é uma falha da receita; é uma propriedade permanente da replicação lógica, que replica mudanças de linha e nunca DDL.
-
-### CREATE PUBLICATION e CREATE SUBSCRIPTION
-
-Com as tabelas vazias no lugar, o publicador declara o que oferece:
 
 ```sql
-CREATE PUBLICATION pgbench
-   FOR TABLE pgbench_accounts, pgbench_branches,
-             pgbench_tellers, pgbench_history;
+-- na origem (wal_level = logical)
+create publication sales for table orders, customers;
+
+-- no destino
+create subscription sales
+  connection 'host=source dbname=app user=replicator'
+  publication sales;
 ```
 
-`FOR ALL TABLES` também é válido e varreria toda tabela atual e futura no banco de dados, mas nomear tabelas explicitamente mantém o conjunto de replicação como uma decisão intencional em vez de um efeito colateral de alguém rodar `CREATE TABLE`.
+As linhas que já existem são copiadas, e depois as mudanças começam a chegar.
 
-O subscriber então nomeia o publicador e o conjunto que quer:
+### Armadilha 1: uma coluna nova para tudo
+
+Acrescentei uma coluna na origem e inseri uma linha. O destino parou, com isto no log:
+
+```text
+ERROR:  logical replication target relation "public.orders" is missing replicated column: "note"
+```
+
+A aplicação na origem não percebe nada. Depois que criei a coluna no destino, ele continuou sozinho. A ordem: acrescente **primeiro no destino** e remova **primeiro na origem**.
+
+### Armadilha 2: uma tabela sem chave primária
+
+Um `insert` passou. O `update` deu erro, e na **origem**, ou seja, na sua aplicação:
+
+```text
+ERROR:  cannot update table "logs" because it does not have a replica identity and publishes updates
+```
+
+Crie uma chave primária antes de publicar a tabela.
+
+### Armadilha 3: as sequências não vão
+
+As linhas chegaram com o `id` delas, mas a sequência do destino continuou em 1. O primeiro `insert` lá deu `duplicate key value`. Ao trocar de servidor, ajuste-as:
 
 ```sql
-CREATE SUBSCRIPTION pgbench
-  CONNECTION 'host=pgha1 dbname=postgres user=rep_user'
-  PUBLICATION pgbench;
+select setval(pg_get_serial_sequence('orders', 'id'), (select max(id) from orders));
 ```
 
-Não há passo de registro de nó. Com Slony, Bucardo ou pglogical você primeiro cria registros de nó para que a ferramenta saiba a topologia; aqui o PostgreSQL *é* o nó e já guarda esses registros internamente. Essa única instrução cria o replication slot no publicador, realiza o `COPY` inicial das linhas existentes e depois muda para fazer streaming das mudanças decodificadas, tudo implicitamente.
+### Armadilha 4: um conflito para a fila
 
-### Verificando se a subscription está de fato ativa
+O destino aceita escritas. Inseri a linha 3000 lá, e depois a mesma na origem. A replicação passou a repetir o erro, e a linha 3001, que não tinha nenhum problema, **também não chegou**. Quando apaguei a linha do destino, as duas chegaram.
 
-A checagem de saúde roda no publicador, unindo o slot que a subscription criou ao walsender que o alimenta:
+Dê à aplicação só permissão de leitura nas tabelas replicadas do destino.
+
+### Vigie
 
 ```sql
-SELECT slot.slot_name, slot.slot_type, slot.active,
-       stat.application_name, stat.state, stat.client_addr
-  FROM pg_replication_slots slot
-  JOIN pg_stat_replication stat ON (stat.pid = slot.active_pid);
+-- no destino: parou com um erro?
+select subname, apply_error_count, sync_error_count from pg_stat_subscription_stats;
+
+-- na origem: quanto está esperando?
+select slot_name, active,
+       pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)) as waiting
+from pg_replication_slots
+where slot_type = 'logical';
 ```
 
-A chave de junção é `slot.active_pid` (o backend atualmente segurando o slot), casado contra `pg_stat_replication.pid`. Alguma linha aparecendo já significa que um walsender está conectado e fazendo streaming. O PostgreSQL nomeia o slot a partir da subscription e o subscriber anuncia a mesma string como `application_name`, então uma subscription chamada `pgbench` aparece como `pgbench` nas duas colunas. Essa convenção de nomes é o que torna a consulta legível quando um publicador está alimentando vários subscribers ao mesmo tempo. Um slot inativo (`active = false`, nenhuma linha correspondente em `pg_stat_replication`) é o estado perigoso: o slot continua prendendo WAL no publicador enquanto nada o consome, e o disco do publicador enche.
-
-A integração vai além das views de catálogo. O `\d` do `psql` em uma tabela publicada reporta as publications às quais ela pertence, diretamente na descrição da tabela; algo que uma ferramenta baseada em extensão não consegue fazer o `psql` fazer.
-
-### O que não é replicado
-
-Três limitações importam na prática, e a última morde silenciosamente:
-
-**DDL nunca replica.** Adicione uma coluna no publicador e o subscriber não fica sabendo. O workaround documentado é ordem: aplicar mudanças aditivas de schema no subscriber *primeiro*, depois no publicador, para que não exista uma janela em que linhas chegando referenciem uma coluna que ainda não existe.
-
-**Sequences não replicam.** Os valores guardados em colunas `serial` ou de identidade viajam como dado de coluna comum, mas o objeto sequence no subscriber mantém seu próprio contador. Para um subscriber somente leitura isso é inofensivo; para um subscriber que será promovido (o caso de upgrade de versão principal), as sequences precisam ser extraídas da origem e aplicadas manualmente, ou o primeiro insert local colide com uma linha replicada.
-
-**UPDATE e DELETE exigem uma replica identity.** O livro deliberadamente publica `pgbench_history`, que não tem chave primária, e a falha só aparece quando um delete é tentado:
-
-```sql
-DELETE FROM pgbench_history WHERE aid = 1;
--- ERROR:  cannot delete from table "pgbench_history" because it does not have
--- a replica identity and publishes deletes
-```
-
-Inserts funcionam bem, então uma tabela sem chave pode ficar em uma publication parecendo saudável até que a primeira atualização ou exclusão chegue. O subscriber não tem como identificar *qual* linha mudar sem um identificador único, então o publicador simplesmente se recusa a gerar a mudança. Ou adicione uma chave primária, ou defina `REPLICA IDENTITY FULL` (que envia a linha antiga inteira como identificador; correto, mas caro, e falha em tipos de coluna como `point` ou `box` que não têm uma classe de operador B-tree ou hash padrão).
+Enquanto o destino está parado, o slot guarda tudo na origem e pode encher o disco dela.
 
 ## Trade-offs
 
-- **Replicação em nível de linha é mais flexível do que em nível de bloco, e estritamente mais cara.** A replicação por streaming física envia bytes de WAL e os reproduz sem interpretação; a replicação lógica decodifica o WAL em mudanças de linha no publicador e as reexecuta como instruções no subscriber, pagando CPU nos dois lados e abrindo mão da garantia de que os dois servidores são idênticos byte a byte. Use-a quando precisar de *seletividade*: algumas tabelas, entre versões, para dentro de um destino gravável. Quando você quer um standby completo para failover, a replicação física é a resposta mais barata e mais segura.
-- **A inicialização manual do schema é um custo de manutenção recorrente, não um passo único de configuração.** Todo `ALTER TABLE` futuro em uma tabela publicada é uma operação coordenada em dois servidores. Equipes que tratam o subscriber como "configurado uma vez" descobrem o desvio quando a replicação para com um erro de coluna incompatível.
-- **Um subscriber ser gravável é ao mesmo tempo o recurso e o risco.** Nada impede que uma aplicação escreva em uma tabela replicada no subscriber, e a colisão de constraint única resultante para o worker de apply até que alguém intervenha. `ALTER SUBSCRIPTION ... SKIP (lsn = '...')` (PostgreSQL 15+) e `disable_on_error = true` existem exatamente porque isso acontece.
-- **Publicar uma tabela sem chave é uma falha adiada, não imediata.** O exemplo `pgbench_history` da receita vale a pena internalizar: `CREATE PUBLICATION` aceita a tabela sem reclamar, a cópia inicial é bem-sucedida, inserts fluem, e o erro só aparece na primeira vez que alguém rodar um `UPDATE` ou `DELETE`. Adicionar uma chave a toda tabela antes de ela ser replicada é mais barato do que descobrir isso sob carga.
-- **Livro vs. hoje, sequences: ainda não replicadas no PostgreSQL 18, finalmente endereçadas na 19.** O aviso de "sem sequences" do livro se sustentou por mais seis anos. A página atual de restrições (PostgreSQL 18) ainda afirma que dados de sequence não são replicados. O branch de desenvolvimento para o PostgreSQL 19 adiciona `CREATE PUBLICATION all_sequences FOR ALL SEQUENCES;` mais `ALTER SUBSCRIPTION ... REFRESH SEQUENCES`, e mesmo lá a semântica é de sincronização, não streaming contínuo: a documentação de desenvolvimento diz que "mudanças incrementais de sequence não são replicadas" e o subscriber "retém o último valor que sincronizou do publicador". Então o dump-e-import manual que o livro prescreve para upgrades de versão principal continua sendo o conselho correto em toda versão lançada hoje.
-- **Livro vs. hoje, conflitos: agora são detectados e logados, mas ainda nunca resolvidos automaticamente.** O PostgreSQL 18 adicionou log estruturado de conflitos durante o apply, com tipos de conflito nomeados (`insert_exists`, `update_exists`, `multiple_unique_conflicts`, `update_origin_differs`, `delete_origin_differs`, `update_missing`, `delete_missing`) e contadores expostos em novas colunas de `pg_stat_subscription_stats`. `track_commit_timestamp` precisa estar habilitado para os tipos baseados em origem. Isso torna configurações bidirecionais e multi-writer *diagnosticáveis* de um jeito que não eram em 2020, mas a documentação é explícita que conflitos que produzem erros interrompem a replicação e exigem intervenção manual. Não existe um resolvedor last-write-wins no núcleo do PostgreSQL.
-- **Livro vs. hoje, o lado da publication ganhou filtragem de verdade.** Em 2020 uma publication era uma lista de tabelas inteiras. O PostgreSQL 15 adicionou filtros de linha (`FOR TABLE t WHERE (region = 'EU')`), listas de coluna (`FOR TABLE t (id, name)`) e `FOR TABLES IN SCHEMA`, o que transforma a escolha do livro entre lista explícita versus `FOR ALL TABLES` em uma opção intermediária que inclui automaticamente tabelas futuras de apenas um schema.
-- **Livro vs. hoje, a cópia inicial não precisa mais ser uma cópia.** O `pg_createsubscriber` (PostgreSQL 17) converte um standby *físico* já existente em um subscriber lógico, criando a publication e a subscription e pulando o `COPY` inicial por completo. Para um banco de dados grande, essa é a diferença entre horas de sincronização inicial e minutos, e agora é o caminho preferido para o caso de uso de upgrade de versão principal.
-- **Livro vs. hoje, a consulta de verificação de saúde da receita ainda está correta.** `pg_replication_slots` unida a `pg_stat_replication` por `active_pid = pid` funciona sem mudanças no PostgreSQL 18. Vale a pena combiná-la com `pg_stat_subscription` no lado do subscriber, que reporta o lag de apply diretamente em vez de exigir que seja inferido a partir do publicador.
+- **Para um servidor pronto para assumir, use a replicação comum.** Ela copia tudo, inclusive a estrutura.
+- **Transações grandes só chegam depois do commit,** por padrão, e podem atrasar a fila.
+- **O PostgreSQL 18 registra os conflitos com mais detalhes,** mas ainda não os resolve sozinho.
 
 ## Documentation Links
 

@@ -1,224 +1,102 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Streaming replication copies an entire cluster at the block level: every database,
-every table, byte-for-byte, with the replica read-only and pinned to the primary's
-exact major version. Native logical replication, added in PostgreSQL 10, works at
-the row level instead — the publisher decodes WAL into logical row changes and
-ships them to a subscriber that applies them as ordinary INSERT/UPDATE/DELETE
-statements. That difference is what lets you replicate four tables instead of a
-whole cluster, across major versions, into a database that also holds its own
-local tables. And unlike Slony, Bucardo, or pglogical — the third-party tools that
-filled this gap before PostgreSQL 10 — there is nothing to install and no node
-registry to bootstrap. Publications and subscriptions are native SQL objects in
-the system catalog, parsed by PostgreSQL itself and visible to standard tooling.
+Common replication copies the entire server. Logical replication sends **rows** of the tables that you choose, even to another version of PostgreSQL. It has four traps that only appear in production, and this lesson provokes all of them.
 
 ## Use Cases
 
-- Copying a handful of tables to another server instead of the entire cluster —
-  a reporting replica that only needs the fact tables, not the whole database.
-- Major-version upgrades with near-zero downtime: replicate from a PostgreSQL 15
-  publisher into a PostgreSQL 18 subscriber, let it catch up, then cut traffic
-  over. Physical replication cannot cross major versions at all.
-- Feeding a data warehouse or analytics database with a curated subset of tables,
-  where the target also holds its own derived tables that must not be overwritten.
-- Consolidating tables from several source databases into one destination, since
-  a subscriber can hold many subscriptions from different publishers.
-- Replicating into a writable database — a logical subscriber is a normal,
-  read-write server, not a read-only standby.
+- Change the major version with little downtime.
+- Send some tables to another system.
+- Join tables of several databases in one.
 
 ## Deep Dive
 
+I ran everything with PostgreSQL 17, with two servers.
+
 ```mermaid
-sequenceDiagram
-    participant P as Publisher (pgha1)
-    participant S as Subscriber (pgha2)
-
-    Note over P: pg_dump -s -t 'pgbench*'
-    P->>S: schema only (psql -f tables.sql)
-    Note over P: CREATE PUBLICATION pgbench FOR TABLE ...
-    Note over S: CREATE SUBSCRIPTION pgbench ... PUBLICATION pgbench
-    S->>P: connect, create replication slot
-    P-->>S: initial table copy (COPY)
-    loop ongoing
-        P-->>S: decoded row changes from WAL
-    end
+flowchart LR
+    A[(Source)] -->|publication| S[slot]
+    S -->|changed rows| B[(Target)]
+    B -->|subscription| B
 ```
 
-### Bootstrapping the schema by hand
+### Create
 
-PostgreSQL will not create the destination tables for you. The subscriber must
-already have tables with matching names and compatible columns before the
-subscription starts, so the first step is a schema-only dump from the publisher:
+The structure is **not** copied. Take it first:
 
 ```bash
-pg_dump -s -t 'pgbench*' postgres > /tmp/tables.sql
+pg_dump --schema-only -t orders -t customers "$SOURCE" | psql "$TARGET"
 ```
-
-```bash
-psql -U rep_user -h pgha2 -f /tmp/tables.sql postgres
-```
-
-`-s` (`--schema-only`) is doing the real work here: it emits `CREATE TABLE` and
-index definitions with no rows at all. The data arrives later, over the
-replication connection, not through this dump. This manual step is not an
-oversight in the recipe — it is a permanent property of logical replication,
-which replicates row changes and never DDL.
-
-### CREATE PUBLICATION and CREATE SUBSCRIPTION
-
-With empty shells in place, the publisher declares what it offers:
 
 ```sql
-CREATE PUBLICATION pgbench
-   FOR TABLE pgbench_accounts, pgbench_branches,
-             pgbench_tellers, pgbench_history;
+-- on the source (wal_level = logical)
+create publication sales for table orders, customers;
+
+-- on the target
+create subscription sales
+  connection 'host=source dbname=app user=replicator'
+  publication sales;
 ```
 
-`FOR ALL TABLES` is also valid and would sweep in every current and future table
-in the database, but naming tables explicitly keeps the replication set an
-intentional decision rather than a side effect of someone running `CREATE TABLE`.
+The existing rows are copied, and then the changes begin to arrive.
 
-The subscriber then names the publisher and the set it wants:
+### Trap 1: a new column stops everything
+
+I added a column to the source, and inserted a row. The target stopped, with this in the log:
+
+```text
+ERROR:  logical replication target relation "public.orders" is missing replicated column: "note"
+```
+
+The application on the source notices nothing. After I created the column on the target, it continued by itself. The order: add **first on the target**, and remove **first on the source**.
+
+### Trap 2: a table without a primary key
+
+An `insert` passed. The `update` gave an error, and in the **source**, that is, in your application:
+
+```text
+ERROR:  cannot update table "logs" because it does not have a replica identity and publishes updates
+```
+
+Create a primary key before publishing the table.
+
+### Trap 3: the sequences do not go
+
+The rows arrived with their `id`, but the sequence of the target continued at 1. The first `insert` there gave `duplicate key value`. When changing servers, adjust them:
 
 ```sql
-CREATE SUBSCRIPTION pgbench
-  CONNECTION 'host=pgha1 dbname=postgres user=rep_user'
-  PUBLICATION pgbench;
+select setval(pg_get_serial_sequence('orders', 'id'), (select max(id) from orders));
 ```
 
-There is no node-registration step. With Slony, Bucardo, or pglogical you first
-create node records so the tool knows the topology; here PostgreSQL *is* the
-node and already keeps those records internally. This single statement creates
-the replication slot on the publisher, performs the initial `COPY` of existing
-rows, and then switches to streaming decoded changes — all implicitly.
+### Trap 4: a conflict stops the queue
 
-### Verifying the subscription is actually live
+The target accepts writes. I inserted the row 3000 there, and then the same one on the source. The replication began to repeat the error, and the row 3001, which had no problem, **did not arrive either**. When I deleted the row from the target, both arrived.
 
-The health check runs on the publisher, joining the slot the subscription created
-to the walsender feeding it:
+Give the application only read permission on the replicated tables of the target.
+
+### Watch over
 
 ```sql
-SELECT slot.slot_name, slot.slot_type, slot.active,
-       stat.application_name, stat.state, stat.client_addr
-  FROM pg_replication_slots slot
-  JOIN pg_stat_replication stat ON (stat.pid = slot.active_pid);
+-- on the target: did it stop with an error?
+select subname, apply_error_count, sync_error_count from pg_stat_subscription_stats;
+
+-- on the source: how much is waiting?
+select slot_name, active,
+       pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)) as waiting
+from pg_replication_slots
+where slot_type = 'logical';
 ```
 
-The join key is `slot.active_pid` — the backend currently holding the slot — matched
-against `pg_stat_replication.pid`. A row appearing at all means a walsender is
-attached and streaming. PostgreSQL names the slot after the subscription and the
-subscriber advertises the same string as `application_name`, so a subscription
-called `pgbench` shows up as `pgbench` in both columns. That naming convention is
-what makes the query readable when a publisher is feeding several subscribers at
-once. An inactive slot (`active = false`, no matching `pg_stat_replication` row) is
-the dangerous state: the slot keeps pinning WAL on the publisher while nothing
-consumes it, and the publisher's disk fills.
-
-The integration goes further than catalog views. `psql`'s `\d` on a published
-table reports the publications it belongs to, directly in the table description —
-something an extension-based tool cannot make `psql` do.
-
-### What is not replicated
-
-Three limitations matter in practice, and the last one bites silently:
-
-**DDL never replicates.** Add a column on the publisher and the subscriber does
-not learn about it. The documented workaround is ordering: apply additive schema
-changes on the subscriber *first*, then on the publisher, so there is no window
-where incoming rows reference a column that does not exist yet.
-
-**Sequences do not replicate.** The values stored in `serial` or identity columns
-travel as ordinary column data, but the sequence object on the subscriber keeps
-its own counter. For a read-only subscriber this is harmless; for a subscriber
-that will be promoted — the major-version-upgrade case — the sequences must be
-dumped from the origin and applied manually, or the first local insert collides
-with a replicated row.
-
-**UPDATE and DELETE require a replica identity.** The book deliberately publishes
-`pgbench_history`, which has no primary key, and the failure surfaces only when a
-delete is attempted:
-
-```sql
-DELETE FROM pgbench_history WHERE aid = 1;
--- ERROR:  cannot delete from table "pgbench_history" because it does not have
--- a replica identity and publishes deletes
-```
-
-Inserts work fine, so a keyless table can sit in a publication looking healthy
-until the first update or delete arrives. The subscriber has no way to identify
-*which* row to change without a unique identifier, so the publisher refuses to
-generate the change at all. Either add a primary key or set
-`REPLICA IDENTITY FULL` (which ships the entire old row as the identifier — correct
-but expensive, and it fails on column types like `point` or `box` that lack a
-default B-tree or hash operator class).
+While the target is stopped, the slot keeps everything on the source, and can fill its disk.
 
 ## Trade-offs
 
-- **Row-level replication is more flexible than block-level, and strictly more
-  expensive.** Physical streaming replication ships WAL bytes and replays them
-  without interpretation; logical replication decodes WAL into row changes on the
-  publisher and re-executes them as statements on the subscriber, paying CPU on
-  both ends and forfeiting the guarantee that the two servers are byte-identical.
-  Use it when you need *selectivity* — some tables, across versions, into a
-  writable target. When you want a full standby for failover, physical
-  replication is the cheaper and safer answer.
-- **The manual schema bootstrap is a recurring maintenance cost, not a one-time
-  setup step.** Every future `ALTER TABLE` on a published table is a coordinated
-  two-server operation. Teams that treat the subscriber as "set up once" discover
-  the drift when replication stops with a column-mismatch error.
-- **A subscriber being writable is both the feature and the hazard.** Nothing
-  prevents an application from writing to a replicated table on the subscriber,
-  and the resulting unique-constraint collision stops the apply worker until
-  someone intervenes. `ALTER SUBSCRIPTION ... SKIP (lsn = '...')` (PostgreSQL 15+)
-  and `disable_on_error = true` exist precisely because this happens.
-- **Publishing a keyless table is a deferred failure, not an immediate one.**
-  The recipe's `pgbench_history` example is worth internalizing: `CREATE PUBLICATION`
-  accepts the table without complaint, the initial copy succeeds, inserts flow —
-  and the error only appears the first time someone runs an `UPDATE` or `DELETE`.
-  Adding a key to every table before it is ever replicated is cheaper than
-  discovering this under load.
-- **Book vs. today — sequences: still unreplicated in PostgreSQL 18, finally
-  addressed in 19.** The book's "No sequences" warning held for six more years.
-  The current (PostgreSQL 18) restrictions page still states that sequence data
-  is not replicated. The development branch for PostgreSQL 19 adds
-  `CREATE PUBLICATION all_sequences FOR ALL SEQUENCES;` plus
-  `ALTER SUBSCRIPTION ... REFRESH SEQUENCES`, and even there the semantics are
-  synchronization rather than continuous streaming — the devel docs say
-  "incremental sequence changes are not replicated" and the subscriber "retains
-  the last value it synchronized from the publisher." So the manual dump-and-import
-  the book prescribes for major-version upgrades remains the correct advice on
-  every released version today.
-- **Book vs. today — conflicts are now detected and logged, but still never
-  resolved automatically.** PostgreSQL 18 added structured conflict logging during
-  apply, with named conflict types (`insert_exists`, `update_exists`,
-  `multiple_unique_conflicts`, `update_origin_differs`, `delete_origin_differs`,
-  `update_missing`, `delete_missing`) and counters exposed in new
-  `pg_stat_subscription_stats` columns. `track_commit_timestamp` must be enabled
-  for the origin-based types. This makes bidirectional and multi-writer setups
-  *diagnosable* in a way they were not in 2020 — but the documentation is explicit
-  that conflicts producing errors stop replication and require manual intervention.
-  There is no last-write-wins resolver in core PostgreSQL.
-- **Book vs. today — the publication side gained real filtering.** In 2020 a
-  publication was a list of whole tables. PostgreSQL 15 added row filters
-  (`FOR TABLE t WHERE (region = 'EU')`), column lists (`FOR TABLE t (id, name)`),
-  and `FOR TABLES IN SCHEMA`, which turns the book's explicit-list-versus-`FOR ALL
-  TABLES` choice into a middle option that auto-includes future tables in one
-  schema only.
-- **Book vs. today — the initial copy no longer has to be a copy.**
-  `pg_createsubscriber` (PostgreSQL 17) converts an existing *physical* standby
-  into a logical subscriber, creating the publication and subscription and
-  skipping the initial `COPY` entirely. For a large database that is the
-  difference between hours of initial sync and minutes, and it is now the
-  preferred path for the major-version-upgrade use case.
-- **Book vs. today — the recipe's health-check query is still correct.**
-  `pg_replication_slots` joined to `pg_stat_replication` on `active_pid = pid`
-  works unchanged on PostgreSQL 18. Worth pairing it with `pg_stat_subscription`
-  on the subscriber side, which reports apply lag directly rather than requiring
-  it to be inferred from the publisher.
+- **For a server ready to take over, use common replication.** It copies everything, including the structure.
+- **Large transactions arrive only after the commit,** by default, and can delay the queue.
+- **PostgreSQL 18 records conflicts in more detail,** but still does not solve them by itself.
 
 ## Documentation Links
 

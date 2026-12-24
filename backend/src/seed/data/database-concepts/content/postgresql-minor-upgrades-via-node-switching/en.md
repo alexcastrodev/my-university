@@ -1,186 +1,89 @@
 ---
-version: 1.0
-updatedAt: 2026-08-04
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-A highly available server can't just go offline for routine patching — but
-security fixes and bug fixes still have to land, on a schedule the database
-doesn't get to opt out of. The answer isn't a maintenance window; it's having
-a spare copy of the database to switch to. Upgrade the idle replica first,
-promote it to take live traffic while the (now demoted) old primary gets
-patched in turn, and the database itself is never actually down — only the
-role each node plays changes.
+From 17.5 to 17.12 is a **minor** update: it brings security and data corrections, and does not change the format of the files. Many people postpone it for fear of stopping the database. This lesson shows that the stop is of about one second, and how to reduce it even more with a replica.
 
 ## Use Cases
 
-- Applying a routine PostgreSQL minor-version security or bug-fix release
-  (e.g., 12.3 → 12.4) to a production primary/replica pair with no
-  application-visible downtime.
-- Rehearsing a role-switch procedure (which node is primary vs. replica)
-  as a side effect of routine patching, so the mechanics are already familiar
-  before an unplanned failover ever happens.
-- Deciding how to resynchronize the just-demoted node as a fresh replica
-  after the switch, and picking a faster tool than a full base backup for it.
+- Apply a security correction.
+- Create an update routine every three months.
+- Differentiate a minor update from a major one.
 
 ## Deep Dive
 
-```mermaid
-sequenceDiagram
-    participant P as Primary (.10)
-    participant R as Replica (.20)
+### Minor or major?
 
-    Note over R: Step 1 — patch idle replica
-    R->>R: stop, upgrade, start
-    R->>P: reconnect, catch up on WAL
+| | Minor (17.5 to 17.12) | Major (17 to 18) |
+|---|---|---|
+| Files | the same | need conversion (`pg_upgrade`) |
+| New features | no | yes |
+| Return | install the previous one | restore the backup |
+| Frequency | every 3 months | every year, supported for 5 |
 
-    Note over P: Step 2 — drain and hand off
-    P->>P: remove virtual IP, CHECKPOINT
-    P->>R: verify sent_lsn = replay_lsn
-    P->>P: stop (pg_ctl stop -m fast)
-    R->>R: promote (pg_ctl promote)
-    R->>R: attach virtual IP — now primary
+### Without a replica
 
-    Note over P: Step 3 — patch former primary
-    P->>P: upgrade, pg_rewind from R
-    P->>R: rejoin as new replica
-```
-
-### Step 1: patch the idle replica first
-
-With a primary at `192.168.1.10` and a replica at `192.168.1.20` behind a
-virtual IP (`192.168.1.30`), the replica — not currently serving any traffic
-— is the safe one to touch first:
+I exchanged the version of a container, with the data in a volume:
 
 ```bash
-# on 192.168.1.20, as postgres:
-pg_ctl -D /path/to/database stop -m fast
-
-# as a root-capable user:
-sudo apt-get install postgresql-12
-
-# as postgres again:
-pg_ctl -D /path/to/database start
+docker stop db
+docker run -d --name db -v pgdata:/var/lib/postgresql/data postgres:17.12
 ```
 
-The replica reconnects to the primary and catches back up on WAL it missed
-while it was down — the same self-healing streaming replication already
-relies on for any brief outage.
-
-### Step 2: isolate and drain the primary, then hand off
-
-Before the primary can be safely stopped, the virtual IP is pulled so no new
-connections land on it, and a final `CHECKPOINT` flushes anything still
-buffered so the replica has a real chance to fully catch up:
-
-```bash
-# root-capable user, on 192.168.1.10:
-sudo ip addr del 192.168.1.30/32 dev eth0
-```
+From stopping to accepting connections, **0.8 seconds** passed, and the data was there. My database was small and without use. In a busy one, stopping takes as long as the last checkpoint. Run one before, to shorten it:
 
 ```sql
--- superuser, on 192.168.1.10:
-CHECKPOINT;
-
--- repeat until the two values match:
-SELECT sent_location, replay_location
-   FROM pg_stat_replication
-  WHERE usename = 'rep_user';
+checkpoint;
 ```
 
-Once the positions match, the old primary is stopped and the replica is
-promoted — the actual moment of handoff:
+On a machine, install the package and restart. On Debian and Ubuntu, installing the package already restarts the service: do not leave this for the automatic updates.
+
+### With a replica
+
+```mermaid
+flowchart LR
+    A[update the replica] --> B[exchange the roles] --> C[update the old primary] --> D[exchange back, if you want]
+```
+
+1. Update and restart the **replica**. Nobody notices.
+2. Wait for it to catch up, in `pg_stat_replication`.
+3. Stop the primary and promote the replica: 239 ms in my test (see `postgresql-server-migration-via-streaming-replication`).
+4. Update the old one, and connect it as a replica of the new one, with `pg_rewind`.
+
+The replica goes first on purpose. In a minor update, the notes recommend this order when there is a change in replication.
+
+With Patroni, there are two commands:
 
 ```bash
-# on 192.168.1.10, as postgres:
-pg_ctl -D /path/to/database stop -m fast
-
-# on 192.168.1.20, as postgres:
-pg_ctl -D /path/to/database promote
+patronictl restart cluster replica1
+patronictl switchover cluster
 ```
 
-```bash
-# root-capable user, on 192.168.1.20:
-sudo ip addr add 192.168.1.30 dev eth0
+### Read the notes
+
+Some minor versions ask for something **after** the update, such as rebuilding a type of index that was created with an error. The notes say "A dump/restore is not required", and then "However, if you...". Read this part of **all** the versions that you skipped.
+
+Also update the extensions, which have their own version:
+
+```sql
+select name, default_version, installed_version
+from pg_available_extensions
+where installed_version is distinct from default_version
+  and installed_version is not null;
+-- then: alter extension name update;
 ```
 
-The virtual IP moving to `192.168.1.20` is what makes the handoff transparent
-to applications — they keep talking to `192.168.1.30`, unaware that a
-different physical server is now answering. Connection pools may still need
-an explicit restart/reconnect signal if they cache TCP connections rather
-than re-resolving the address per request.
+### The application
 
-### Step 3: patch the (now demoted) former primary, then rebuild it as a replica
-
-`192.168.1.10` gets the exact same patch applied while it's no longer live
-traffic, then the recipe's default approach to resynchronizing it is a full
-wipe-and-reclone:
-
-```bash
-# on 192.168.1.10, as postgres:
-rm -Rf /path/to/database
-pg_basebackup -U rep_user -h 192.168.1.20 -D /path/to/database
-```
-
-```ini
-# postgresql.conf on 192.168.1.10 (PostgreSQL 12+):
-primary_conninfo = 'host=192.168.1.20 port=5432 user=rep_user'
-```
-
-```bash
-# an empty file named standby.signal in /path/to/database, then:
-pg_ctl -D /path/to/database start
-```
-
-The two nodes end the procedure with roles fully reversed from where they
-started: `192.168.1.20` is now primary, `192.168.1.10` is now the replica —
-ready for the exact same procedure next time a patch needs applying.
+The connections fall in the exchange. A pool that tests the connection and an application that tries again transform one second of stop into one second of slowness. Test this before, with traffic.
 
 ## Trade-offs
 
-- **The whole procedure depends on the replica being genuinely caught up
-  before the primary is stopped.** The `CHECKPOINT` + repeated
-  `sent_location`/`replay_location` check is what turns "probably in sync"
-  into "confirmed in sync" — skipping it risks promoting a replica that's
-  still missing the last few committed transactions.
-- **A cached connection pool can keep talking to the old primary's IP even
-  after the virtual IP has moved**, if it holds long-lived TCP connections
-  instead of re-resolving per request — the book's own step 11 (notify
-  developers/support to restart connection pools) exists specifically to
-  cover this gap, since the infrastructure switch alone doesn't guarantee
-  every client notices.
-- **Book vs. today: the book's own verification query already uses column
-  names that were renamed before its target PostgreSQL version shipped.**
-  `sent_location`/`replay_location` on `pg_stat_replication` were renamed to
-  `sent_lsn`/`replay_lsn` in PostgreSQL 10 (2017) — the same gap already
-  flagged in this workflow's concept on the "Managing system migrations"
-  recipe, which this one explicitly builds on and repeats verbatim. Confirmed
-  via the current PostgreSQL documentation.
-- **Book gap, not a book-vs-today change: the recipe's own "There's more..."
-  section admits the full `pg_basebackup` re-copy is wasteful, and defers to
-  a "later recipe" — but `pg_rewind` was already available at the book's own
-  PostgreSQL 12 target (introduced in PostgreSQL 9.5) and directly solves
-  this.** Instead of erasing and re-copying the entire demoted primary,
-  `pg_rewind` only copies the blocks that actually diverged since the two
-  nodes' timelines split:
-  ```bash
-  # instead of rm -Rf + pg_basebackup:
-  pg_ctl -D /path/to/database stop -m fast   # ensure the old primary is down
-  pg_rewind --target-pgdata=/path/to/database \
-            --source-server="host=192.168.1.20 port=5432 user=rep_user dbname=postgres"
-  ```
-  `pg_rewind` needs either `wal_log_hints = on` in `postgresql.conf` or data
-  checksums enabled at `initdb` time on the target cluster — a requirement
-  unchanged since its introduction, confirmed via the current documentation.
-  On a cluster initialized without either, a full `pg_basebackup` reclone (or
-  turning on `wal_log_hints` and restarting first) is still the fallback.
-- **Book vs. today: PostgreSQL 18 changed `initdb`'s own default, closing part
-  of that prerequisite gap for any newly created cluster.** As of PostgreSQL
-  18, data checksums are enabled by default at `initdb` time (opt out via the
-  new `--no-data-checksums` flag) — a cluster created on PostgreSQL 18+
-  satisfies `pg_rewind`'s requirement automatically, where the book's
-  PostgreSQL 12-era clusters needed a deliberate, easy-to-forget opt-in.
-  Confirmed via the official PostgreSQL 18 release notes.
+- **Without a requirement for no stop, one second in the early morning is enough.** The exchange of servers has more steps, and more places for error.
+- **Pin the complete version** (`postgres:17.12`). With `postgres:17`, a restart can update without you noticing.
+- **Postponing is what is risky.** The corrections of a version tell everyone which failures the previous one has.
 
 ## Documentation Links
 

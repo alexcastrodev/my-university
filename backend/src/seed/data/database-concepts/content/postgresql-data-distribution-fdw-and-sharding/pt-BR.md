@@ -1,111 +1,90 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 title: "Distribuição de Dados: Foreign Data Wrappers e Sharding Caseiro"
-summary: Consultas entre servidores via postgres_fdw (CREATE SERVER, user mappings, foreign tables, IMPORT FOREIGN SCHEMA), construção de um esquema de sharding artesanal com um gerador de ID único empacotado em bits, e por que o Citus é o caminho mais pragmático para sharding horizontal de verdade hoje em dia.
+summary: Como consultar outro servidor com postgres_fdw sem trazer a tabela inteira, e o que fazer antes de pensar em sharding.
 ---
 ## Objective
 
-Foreign Data Wrappers permitem que o PostgreSQL trate uma tabela em um servidor completamente diferente como se fosse local (consultável, combinável em joins, às vezes até gravável) sem que a aplicação saiba que os dados não estão fisicamente por perto. `postgres_fdw` é o wrapper embutido para conversar com outros servidores PostgreSQL, e é a base tanto para acesso simples entre servidores (um servidor de relatórios consultando tabelas que moram no primário) quanto para sharding horizontal artesanal: distribuir linhas entre várias instâncias PostgreSQL construindo você mesmo a lógica de geração de ID, roteamento e gerenciamento de shards por cima das primitivas do FDW.
+O `postgres_fdw` faz uma tabela de outro servidor parecer local. É muito prático, e um detalhe pequeno da consulta a deixa 23 vezes mais lenta. Esta lição mostra como perceber isso e quando vale a pena dividir os dados entre servidores (sharding), o que é bem mais tarde do que parece.
 
 ## Use Cases
 
-- Consultar tabelas que moram em um servidor PostgreSQL diferente (por exemplo, uma réplica de relatórios acessando um subconjunto de tabelas do primário) sem copiar fisicamente os dados.
-- Centralizar um pequeno conjunto de tabelas de referência/lookup em um servidor que muitos outros bancos consultam via foreign tables, em vez de duplicá-las em todo lugar.
-- Migrar dados incrementalmente entre servidores consultando as localizações antiga e nova de forma transparente durante um período de transição.
-- Construir um esquema de sharding em nível de aplicação quando uma solução completa de banco distribuído não se justifica: o caminho DIY que este livro ensina.
+- Consultar outro PostgreSQL sem exportar arquivos.
+- Migrar dados entre servidores com um `insert ... select`.
+- Decidir se é hora de dividir o banco.
 
 ## Deep Dive
 
-### Registrando um servidor PostgreSQL remoto
+Rodei tudo com PostgreSQL 17, com dois servidores e uma tabela remota com 5 milhões de linhas.
+
+### Conectar
 
 ```sql
-CREATE EXTENSION postgres_fdw;
+create extension postgres_fdw;
 
-CREATE SERVER primary_db
-    FOREIGN DATA WRAPPER postgres_fdw
-    OPTIONS (host 'pg-primary', dbname 'pgbench');
+create server legacy foreign data wrapper postgres_fdw
+  options (host '10.0.0.20', dbname 'erp');
+
+create user mapping for app server legacy
+  options (user 'reader', password '...');
+
+create schema legacy;
+import foreign schema public limit to (orders)
+  from server legacy into legacy;
 ```
 
-`CREATE SERVER` deliberadamente omite usuário/senha: as credenciais de conexão são tratadas separadamente por user mappings, o que significa que a mesma definição de servidor pode ser compartilhada por muitos usuários locais, cada um autenticando como si mesmo do lado remoto em vez de usar uma credencial compartilhada.
+A partir daí, `select * from legacy.orders` funciona, também em um `join` com tabelas locais. Use um usuário remoto só com permissão de leitura: a senha fica salva no banco.
 
-### Mapeando usuários locais para credenciais remotas
+### O que viaja pela rede?
+
+Essa é a única pergunta que importa. O `explain (verbose)` responde:
+
+| Condição | Comando enviado ao outro servidor | Tempo |
+|---|---|---|
+| `where v = 5` | `SELECT count(*) ... WHERE v = 5` | **142 ms** |
+| `where v = (random() * 0 + 5)::int` | `SELECT v FROM t` | **3.338 ms** |
+
+Na primeira, o outro servidor contou e enviou uma linha. Na segunda, ele enviou os **5 milhões**, e a conta foi feita aqui. A função `random()` pode dar um resultado diferente em cada servidor, então o PostgreSQL não a envia. O mesmo acontece com funções que você criou.
+
+Um `join` de 100 linhas locais com a tabela remota também trouxe ela inteira: 3,2 segundos. A solução é enviar os ids como um valor:
 
 ```sql
-CREATE USER MAPPING FOR bench_user
-    SERVER primary_db
-    OPTIONS (user 'bench_user', password 'testing');
+select * from legacy.orders
+where id = any (array(select order_id from local_list));
 ```
 
-Todo usuário local que consulta o servidor remoto precisa do seu próprio mapeamento: o PostgreSQL exige isso explicitamente (a opção de senha é obrigatória para não superusuários, especificamente para impedir que um usuário mapeado extraia credenciais silenciosamente do `.pgpass` ou de outro armazenamento automatizado de senhas). Para muitos usuários, um bloco PL/pgSQL anônimo `DO $$ ... $$` pode gerar os mapeamentos em massa em vez de um `CREATE USER MAPPING` por usuário.
+Confira de novo a linha `Remote SQL` depois de cada mudança.
 
-### Criando e usando uma foreign table
+### Dois servidores não fazem uma transação
 
-```sql
-CREATE FOREIGN TABLE pgbench_accounts (
-    aid       INTEGER NOT NULL,
-    bid       INTEGER,
-    abalance  INTEGER,
-    filler    CHAR(84)
-)
-SERVER primary_db
-OPTIONS (table_name 'pgbench_accounts');
+Um comando que escreve aqui e lá pode ser confirmado em um e falhar no outro. Para dados importantes, escreva em um lugar só e envie ao outro por uma fila ou por replicação.
 
-ANALYZE pgbench_accounts;
-```
+### Antes de dividir o banco
 
-Uma foreign table declara apenas nomes de coluna/tipos/nulabilidade, sem índices ou constraints, já que esses moram no servidor remoto e o PostgreSQL não consegue aplicá-los localmente de qualquer forma. Rodar `ANALYZE` ainda importa: sem estatísticas locais, o planejador de consultas não tem ideia de quão seletivo será um filtro sobre a foreign table e pode tomar decisões ruins de ordem de join. Para muitas tabelas de uma vez, `IMPORT FOREIGN SCHEMA` evita escrever cada `CREATE FOREIGN TABLE` na mão:
+Sharding é colocar uma parte dos clientes em cada servidor. Antes disso, nesta ordem:
 
-```sql
-IMPORT FOREIGN SCHEMA public
-  FROM SERVER primary_db
-  INTO public;
-```
+1. Corrija consultas e índices. Quase sempre está aqui.
+2. Um servidor maior. Custa menos que meses de trabalho.
+3. Réplicas para leitura.
+4. Partições, no mesmo servidor, para tabelas que crescem por data.
+5. Leve os logs e eventos para outro banco.
 
-O PostgreSQL aplica a distinção entre foreign e local em todo lugar: um `DROP TABLE` simples sobre uma foreign table falha diretamente (tem que ser `DROP FOREIGN TABLE`), e `pg_class.relkind` reporta `f` em vez de `r`, então as ferramentas sempre conseguem diferenciar as duas.
+### Se for necessário
 
-### Sharding DIY: empacotando shard + tempo + sequência em um único ID
+Escolha uma chave que esteja em **quase todas** as consultas, normalmente o cliente (`tenant_id`). Assim cada pedido vai a um servidor só. O que fica difícil:
 
-A abordagem do livro para IDs únicos entre muitos shards (a mesma técnica que o Instagram documentou publicamente para seu próprio sistema de sharding) empacota três informações em um único inteiro de 64 bits em vez de depender de uma sequência global única (que se tornaria ela mesma um gargalo e um ponto único de falha entre os shards):
+- `join` e totais entre clientes de servidores diferentes;
+- uma regra `unique` que valha para todos;
+- mover um cliente grande para outro servidor.
 
-```sql
-CREATE SEQUENCE shard.table_id_seq;
-
-CREATE OR REPLACE FUNCTION shard.next_unique_id(shard_id INT)
-RETURNS BIGINT AS $$
-DECLARE
-  epoch     DATE := '2020-01-01';
-  epoch_ms  BIGINT;
-  now_ms    BIGINT;
-  next_id   BIGINT;
-BEGIN
-  epoch_ms := floor(extract(EPOCH FROM epoch) * 1000);
-  now_ms   := floor(extract(EPOCH FROM clock_timestamp()) * 1000);
-  next_id  := (now_ms - epoch_ms) << 22
-            | (shard_id << 11)
-            | (nextval('shard.table_id_seq') % 2048);
-  RETURN next_id;
-END;
-$$ LANGUAGE plpgsql;
-```
-
-Layout de bits: os bits mais altos guardam milissegundos desde uma época escolhida (viável por ~140 anos), os próximos 11 bits guardam o número do shard (até 2.048 shards lógicos), e os 11 bits mais baixos guardam um valor de sequência por shard (até 2.048 IDs por milissegundo por shard). `clock_timestamp()` é usado em vez de `now()` deliberadamente: `now()` retorna o horário de início *da transação*, que seria idêntico para todo ID gerado dentro da mesma transação e arriscaria colisões; `clock_timestamp()` reflete o horário real do relógio de parede a cada chamada.
-
-### De um gerador de ID a uma API de sharding
-
-O livro enquadra um sistema de sharding de verdade como muito mais do que apenas a função de ID: uma implementação real precisa de uma tabela de configuração de shards, uma tabela rastreando quais tabelas da aplicação existem em quais shards, funções para construir/alterar a estrutura de cada shard de forma consistente, uma camada de mapeamento de shard lógico para físico (para que um número de shard lógico possa se mover para um servidor físico diferente sem que a aplicação saiba), e um papel (role) dedicado com escopo apenas nas permissões que essa maquinaria precisa. O gerador de ID é os 10% fáceis: a API de gerenciamento de shards em volta dele são os outros 90%.
+Não escreva isso à mão. A extensão Citus faz a divisão dentro do PostgreSQL. Para os ids, use UUIDv7: cada servidor cria os seus, sem conflito.
 
 ## Trade-offs
 
-- **A qualidade do plano de consulta de uma foreign table depende inteiramente de estatísticas que o PostgreSQL não coleta automaticamente.** Pular o `ANALYZE` depois de criar uma foreign table deixa o planejador cego quanto à seletividade e à contagem de linhas, o que pode produzir um plano tecnicamente correto mas muito ineficiente (buscando muito mais linhas remotas do que uma consulta realmente precisa) sem nenhum erro ou aviso, apenas desempenho silenciosamente ruim.
-- **User mappings são por servidor e por usuário por design, o que é seguro mas não escala para "mapear todo mundo automaticamente".** O workaround do bloco anônimo para mapear em massa usuários locais para usuários remotos com nomes idênticos só funciona de forma limpa quando os nomes de usuário coincidem dos dois lados; um sistema remoto administrado por outra pessoa, com nomes de usuário diferentes, quebra essa suposição e força o mapeamento manual.
-- **Sharding feito à mão dá controle total ao custo de construir (e manter) um sistema distribuído de verdade do zero.** O esquema de ID empacotado em bits é um padrão inteligente e bem compreendido, mas é apenas a camada de geração de ID: joins entre shards, rebalanceamento de shards, consistência transacional entre shards e roteamento de consultas ainda precisam ser projetados e construídos; nada disso vem de graça do FDW ou da função de ID.
-```sql
--- o gerador de ID sozinho não responde perguntas como:
--- "qual servidor físico guarda o shard 42 agora?"
--- "como eu faço join de dados que moram em dois shards diferentes?"
-```
-- **Livro vs. hoje**: este capítulo constrói um sistema de sharding essencialmente à mão (FDW para acesso entre servidores, um gerador de ID customizado e uma API de gerenciamento de shards do zero). O **Citus**, uma extensão PostgreSQL madura e ativamente mantida (open source, com uma oferta gerenciada da Microsoft como Azure Cosmos DB for PostgreSQL), resolve a mesma classe de problema com uma fração do código customizado: `SELECT create_distributed_table('table_name', 'shard_key_column');` transforma uma tabela comum em uma distribuída, com o Citus cuidando internamente do posicionamento de shards, do roteamento de consultas e do planejamento de consultas entre shards. Para sistemas novos que precisam de sharding horizontal de verdade hoje, recorrer ao Citus (ou a uma solução Postgres distribuída madura equivalente) é geralmente o ponto de partida mais pragmático do que reimplementar a abordagem DIY deste capítulo; a técnica do livro continua valiosa para entender *o que* uma camada de sharding realmente precisa resolver, mesmo quando a implementação em si é delegada a uma extensão.
+- **Para consultas frequentes, copie a tabela** com replicação lógica ou uma materialized view. É mais rápido e funciona quando o outro servidor cai.
+- **Rode `analyze` nas tabelas estrangeiras,** ou ligue o `use_remote_estimate`. Sem estatísticas, o plano é um chute.
+- **Voltar do sharding é tão difícil quanto ir.** Decida com números de crescimento, não com medo.
 
 ## Documentation Links
 

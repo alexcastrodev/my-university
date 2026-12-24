@@ -1,211 +1,92 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-`postgresql.conf` only controls what happens inside the PostgreSQL process. A
-server can have a perfectly tuned `shared_buffers` and `checkpoint_completion_target`
-and still stall for tens of seconds because of decisions the Linux kernel makes
-underneath it — how aggressively it defers writing dirty memory to disk, how
-willing it is to swap out an idle backend, how it schedules PostgreSQL's worker
-processes against everything else on the box, and whether it silently reshapes
-memory into huge pages behind PostgreSQL's back. These are `sysctl` and `/sys`
-settings, configured once at the OS level, and they are the difference between a
-server that degrades gracefully under load and one that goes unresponsive for
-seconds at a time with nothing showing up as a slow query.
+Linux comes configured for general use. On a server only for the database, a few settings avoid sudden stops: the system killing PostgreSQL due to lack of memory, and pauses when writing everything to disk at once. This lesson shows which ones still make sense today, and which ones you can ignore.
 
 ## Use Cases
 
-- Provisioning a large-RAM server (many tens or hundreds of GB) and wanting to
-  avoid a single enormous "emergency" dirty-page flush that can saturate the
-  disk subsystem and block all writes until it finishes.
-- Diagnosing a production PostgreSQL server that intermittently freezes for
-  several seconds to tens of seconds under memory pressure, with no
-  corresponding entry in `pg_stat_activity` or the slow query log — a classic
-  symptom of Transparent Huge Page (THP) defragmentation, not a database
-  problem at all.
-- Hardening a dedicated PostgreSQL host against memory pressure without fully
-  disabling swap outright (`swappiness=0` can itself introduce OOM-killer risk
-  on some kernels) — keeping a thin safety margin instead of an all-or-nothing
-  switch.
-- Tuning CPU scheduler behavior on a server handling hundreds of concurrent
-  client connections, where default process-migration and autogrouping
-  settings (tuned for desktop responsiveness, not daemon throughput) add
-  measurable scheduling overhead.
+- Prepare a Linux machine for PostgreSQL.
+- Understand why all the connections fell at the same time.
+- Review an old configuration copied from the internet.
 
 ## Deep Dive
 
-### Where these settings live
+### What happens when Linux kills a process
 
-Kernel parameters are set with `sysctl`. On systems with an `/etc/sysctl.d`
-directory, a dedicated file survives package updates better than editing
-`/etc/sysctl.conf` directly:
+When memory runs out, Linux chooses a process and kills it. I killed **one** connection with `kill -9`, and all the others fell:
 
-```bash
+```text
+server process (PID 109) was terminated by signal 9: Killed
+all server processes terminated; reinitializing
+```
+
+PostgreSQL does this on purpose, because the shared memory may have been damaged. My test returned in less than 0.1 second. A busy server needs to redo the changes since the last checkpoint, and it can take minutes.
+
+### The settings
+
+```ini
 # /etc/sysctl.d/30-postgresql.conf
-kernel.sched_migration_cost_ns = 5000000
-kernel.sched_autogroup_enabled = 0
+vm.swappiness = 1
+vm.overcommit_memory = 2
+vm.overcommit_ratio = 80
+# 64 MB and 512 MB
 vm.dirty_background_bytes = 67108864
-vm.dirty_bytes = 1073741824
-vm.zone_reclaim_mode = 0
-vm.swappiness = 1
+vm.dirty_bytes = 536870912
+# for shared_buffers = 4GB, see below
+vm.nr_hugepages = 2200
 ```
+
+Apply with `sysctl --system`.
+
+| Setting | Why |
+|---|---|
+| `swappiness` | the default 60 can take the database's memory to disk |
+| `overcommit_memory = 2` | Linux refuses the request, and only **that query** fails, instead of killing a process |
+| `dirty_*_bytes` | the default is a percentage: with 256 GB, 10% is a wave of 25 GB going to the disk |
+
+`overcommit_memory = 2` is only for a machine **dedicated** to the database. With other programs, they may fail to start. In a container, the memory limit is what is valid: leave room above `shared_buffers`.
+
+### Huge pages
+
+With a lot of memory, Linux spends time finding each piece of 4 kB. With pages of 2 MB, the list becomes much smaller. PostgreSQL itself says how many to reserve, with the server stopped:
 
 ```bash
-# activate immediately, no reboot required
-sudo sysctl --system
-# or, without a sysctl.d directory, after editing /etc/sysctl.conf directly:
-sudo sysctl -p
+postgres -D /data -C shared_memory_size_in_huge_pages
 ```
 
-### CPU scheduler: `sched_migration_cost_ns` and `sched_autogroup_enabled`
+| `shared_buffers` | Pages of 2 MB |
+|---|---|
+| 128 MB | 72 |
+| 4 GB | 2123 |
+| 16 GB | 8408 |
 
-- `kernel.sched_migration_cost_ns` (default 0.5 ms) is how long the scheduler
-  treats a migrated process's cache as still "hot," making it less eligible for
-  another migration. As the number of PostgreSQL backend processes grows, the
-  scheduler's per-decision overhead can consume a large share of total CPU
-  just assigning processors to tasks. Raising it to 5 ms gives each backend
-  enough time to finish a query before it's considered for migration again.
-- `kernel.sched_autogroup_enabled` groups tasks by their originating terminal
-  session to improve *interactive* responsiveness — useful on a desktop,
-  actively harmful on a server where PostgreSQL and everything else launched
-  from the same init session get lumped into one scheduling group and
-  effectively rate-limited against each other. Setting it to `0` removes that
-  grouping.
+Put the number, with a small margin, in `vm.nr_hugepages`. With `huge_pages = on`, PostgreSQL refuses to start if they are missing; with `try`, the default, it continues without them and tells nobody.
 
-### `vm.zone_reclaim_mode`
+This is usually worth it from about 8 GB of `shared_buffers`.
 
-On NUMA (multi-socket) hosts, a nonzero `zone_reclaim_mode` makes the kernel
-prefer reclaiming memory from the *local* NUMA node over using memory from a
-remote node — including memory being used to cache PostgreSQL's data files.
-That aggressive local reclaim reduces the effective size of the OS page cache.
-Setting it to `0` lets the kernel use all available RAM for caching regardless
-of which socket it's attached to.
+### Transparent huge pages are something else
 
-### `vm.dirty_background_bytes` and `vm.dirty_bytes`
+Linux also tries to join pages by itself, and this can cause pauses. The PostgreSQL documentation advises against it. See the current value, and change it to `madvise` or `never`:
 
 ```bash
-vm.dirty_background_bytes = 67108864     # 64 MB — background flush starts here
-vm.dirty_bytes = 1073741824              # 1 GB — hard write-blocking threshold
+cat /sys/kernel/mm/transparent_hugepage/enabled
+# to persist: transparent_hugepage=madvise on the kernel line of the boot
 ```
 
-`dirty_background_bytes` is how much modified (dirty) memory can accumulate
-before the kernel starts writing it to disk *in the background*, without
-blocking anything. `dirty_bytes` is the much larger threshold at which the
-kernel stops trusting the background writer and blocks **all** write activity
-until the entire dirty set is flushed — an event that, from PostgreSQL's
-point of view, looks identical to the disk subsystem simply vanishing for as
-long as the flush takes.
+### What to ignore in old guides
 
-A low `dirty_background_bytes` trades a small amount of steady-state write
-overhead (constant small flushes instead of large batched ones) for making
-that emergency-flush threshold far less likely to ever be reached.
-
-### `vm.swappiness`
-
-```bash
-vm.swappiness = 1
-```
-
-`swappiness` controls how eagerly the kernel moves idle process memory to swap
-under memory pressure. PostgreSQL backends holding query state don't benefit
-from being swapped out, and paying the cost to page them back in when a query
-resumes is exactly the kind of stall a highly available server can't afford.
-`1` all but disables swapping while leaving a last-resort valve — `0` is
-avoided because some kernel versions respond to it by invoking the OOM killer
-sooner rather than swapping at all, which is a worse outcome than swapping
-occasionally.
-
-### Disabling Transparent Huge Pages
-
-```bash
-echo never > /sys/kernel/mm/transparent_hugepage/enabled
-echo never > /sys/kernel/mm/transparent_hugepage/defrag
-echo no    > /sys/kernel/mm/transparent_hugepage/khugepaged/defrag
-# if the khugepaged line above errors, use the numeric form instead:
-echo 0     > /sys/kernel/mm/transparent_hugepage/khugepaged/defrag
-```
-
-Transparent Huge Pages let the kernel silently back a process's memory with
-large (typically 2 MB) pages instead of the standard 4 KB pages, without the
-application asking for it — unlike PostgreSQL's own explicit `huge_pages`
-setting in `postgresql.conf`, which requests huge pages deliberately and
-predictably. THP's problem is *khugepaged*, the background kernel thread that
-periodically scans memory and defragments it into huge-page-sized contiguous
-blocks. On a busy server with `shared_buffers` occupying a large, actively
-used memory region, that defragmentation pass can stall the processes
-touching that memory for tens of seconds — indistinguishable, from the
-outside, from PostgreSQL simply hanging.
-
-### Persisting the THP setting across reboots
-
-THP is a `/sys` runtime setting, not a `sysctl` value, so it resets on every
-reboot unless it's re-applied at boot time. The mechanism is distribution- and
-bootloader-specific:
-
-```bash
-# RHEL / CentOS and derivatives — bakes the kernel command-line argument
-# into every installed kernel entry
-sudo grubby --update-kernel=ALL --args='transparent_hugepage=never'
-```
-
-```bash
-# Debian / Ubuntu — edit /etc/default/grub
-GRUB_CMDLINE_LINUX="transparent_hugepage=never"
-```
-```bash
-sudo update-grub
-```
-
-A distribution-agnostic alternative that avoids touching the bootloader at
-all is a small `systemd` oneshot unit that runs early in boot and writes
-directly to the three `/sys` paths above (or, on RHEL-family systems,
-`tuned-adm profile` combined with a custom `tuned` profile that sets
-`transparent_hugepage=never`) — worth preferring in containerized or
-image-based deployments where editing GRUB config isn't practical.
+- **`kernel.sched_migration_cost_ns`:** it no longer exists in `sysctl` in recent kernels. In my 7.0 it does not appear.
+- **`vm.zone_reclaim_mode = 0`:** it has been the default for more than ten years.
+- **`kernel.shmmax` and `shmall`:** they have not been necessary since PostgreSQL 9.3.
 
 ## Trade-offs
 
-- **A low `dirty_background_bytes` slightly reduces steady-state write
-  throughput in exchange for avoiding a multi-second write-blocking stall.**
-  Frequent small background flushes cost more total I/O overhead than fewer,
-  larger batched ones — a deliberate trade of average performance for a
-  bounded worst case.
-  ```bash
-  # inspect current dirty memory accounting live
-  grep -E '^Dirty|^Writeback' /proc/meminfo
-  ```
-- **`swappiness=1` instead of `0` accepts a small amount of swap risk to avoid
-  a worse one.** Some kernels respond to `0` by preferring the OOM killer over
-  swapping under pressure — killing a backend outright is a worse failure mode
-  than the brief latency of paging it back in.
-  ```bash
-  sysctl vm.swappiness
-  ```
-- **Disabling THP system-wide gives up a memory-management optimization for
-  every other process on the host, not just PostgreSQL**, in exchange for
-  removing PostgreSQL's exposure to `khugepaged` stalls — a reasonable trade
-  on a dedicated database host, less obviously so on a host PostgreSQL shares
-  with other large-memory workloads that might actually benefit from THP.
-  ```bash
-  cat /sys/kernel/mm/transparent_hugepage/enabled
-  # [never] madvise always   <- bracketed value is the active mode
-  ```
-- **`kernel.sched_autogroup_enabled=0` trades desktop-style interactive
-  fairness for daemon throughput** — the setting exists specifically to make
-  foreground/interactive tasks feel snappier by isolating them from
-  background load, a goal that's actively counterproductive on a server
-  where PostgreSQL *is* the workload, not a background task competing with
-  something more important.
-- **`vm.zone_reclaim_mode=0` is a no-op on single-node hardware.** It only
-  matters on multi-socket NUMA hosts; setting it has no effect, positive or
-  negative, on a single-NUMA-node server, so it's worth confirming NUMA
-  topology before assuming the setting is doing anything.
-  ```bash
-  numactl --hardware | head -1
-  # e.g. "available: 2 nodes (0-1)" confirms this setting is actually relevant
-  ```
+- **Measure before and after.** Correcting a query is almost always worth more than any setting here.
+- **In a managed service, you do not have access to this,** and do not need it.
+- **Keep the file in the repository,** with the reason for each line. In two years, nobody will remember.
 
 ## Documentation Links
 
