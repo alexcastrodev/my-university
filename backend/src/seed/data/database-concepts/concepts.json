@@ -1622,7 +1622,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Finding every occurrence of a weekday in a year and the first/last occurrence in a month, and navigating the incompatible weekday-numbering conventions across PostgreSQL, MySQL, and SQL Server.",
+    "summary": "How to find Fridays, the last Friday of the month and the day that sells the most, without errors in the number of the day.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -1676,7 +1676,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Reason about dates as intervals rather than points: measure the gap to the next row with LEAD, fill holes in a date sequence with a generated calendar, and detect colliding date ranges with a self-join condition or PostgreSQL's native range types.",
+    "summary": "The correct condition to find bookings in conflict, how the database itself can refuse them, and how to list the free times.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -1735,7 +1735,7 @@
         "feature": "jvm-concepts"
       }
     ],
-    "summary": "Clean stray characters out of a string, split mixed alphanumeric data into its numeric and character parts, and prove a text value is castable — the book's TRANSLATE/REPLACE trick versus today's regex and type-driven validators.",
+    "summary": "How to clean texts and find the bad rows of a file before converting, so that the import does not stop halfway.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -1805,7 +1805,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "Collapsing rows into a comma-separated string with STRING_AGG/GROUP_CONCAT, splitting a delimited string back into rows for an IN-list or join, and pulling out the nth token — with the per-vendor differences that still matter.",
+    "summary": "How to join rows in a list and undo a list with commas, and why searching in it returns wrong rows.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -1865,7 +1865,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "Counting how many times a character or substring occurs in a value, and finding rows that do not match an expected pattern — the portable LENGTH/REPLACE and TRANSLATE techniques, and the native regex functions each vendor has added since.",
+    "summary": "Regular expressions in SQL to validate, extract and count, the error of forgetting the beginning and the end, and the index that speeds it up.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -1919,7 +1919,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Reshape grouped rows into columns with the portable CASE-inside-aggregate technique, and see where SQL Server's PIVOT operator and PostgreSQL's crosstab() actually help.",
+    "summary": "How to transform months into columns in SQL, why crosstab can put a value in the wrong month, and when to leave it to the screen.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -1969,7 +1969,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Collapse several same-typed columns into one value column plus a label column — the inverse of pivoting — using UNION ALL, a single-scan LATERAL + VALUES list, or SQL Server's native UNPIVOT operator.",
+    "summary": "How to transform the columns of a spreadsheet into rows, what to do with empty cells, and how to take the average between columns.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -2018,7 +2018,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Express a self-referencing parent-child hierarchy with a fixed chain of self-joins — one join per level — and recognize where the chain stops scaling and a recursive CTE takes over.",
+    "summary": "Employees and managers in the same table: how to read one or two levels without losing the person at the top.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -2063,7 +2063,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Walk a self-referencing table to arbitrary depth with a recursive CTE — full tree views, all descendants of a given node, and leaf/branch/root classification — plus the vendor recursion-depth limits that decide when it breaks.",
+    "summary": "How to read a tree of any depth with WITH RECURSIVE, and how to protect yourself from a query that never ends.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -2112,7 +2112,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Float and double can't represent most decimal fractions exactly because they're base-2, so 0.1 + 0.2 !== 0.3 and money totals silently drift — the fix is NUMERIC/DECIMAL, integer minor units, or BigDecimal, not rounding harder at every step.",
+    "summary": "Why float loses cents, which type to use for money, and how rounding and splitting also make cents disappear.",
     "publishedAt": "2026-08-13",
     "references": [
       {
