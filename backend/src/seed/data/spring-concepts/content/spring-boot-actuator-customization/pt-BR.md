@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Customizando o Spring Boot Actuator: Info, Health, Metrics e Segurança"
 summary: Estenda o Actuator além dos endpoints nativos: contribua dados da aplicação para /info com InfoContributor, escreva um HealthIndicator que reflita uma dependência real, publique métricas de negócio pelo MeterRegistry do Micrometer, crie endpoints customizados com @Endpoint e proteja toda essa superfície com Spring Security e EndpointRequest.
 ---
@@ -424,9 +424,9 @@ para um MBean JMX — o que explica por que suas operações são anotadas com
 ```java
 package tacos.ingredients;
 
-import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.springframework.boot.actuate.endpoint.annotation.DeleteOperation;
 import org.springframework.boot.actuate.endpoint.annotation.Endpoint;
 import org.springframework.boot.actuate.endpoint.annotation.ReadOperation;
@@ -437,7 +437,7 @@ import org.springframework.stereotype.Component;
 @Endpoint(id = "notes")
 public class NotesEndpoint {
 
-    private final List<Note> notes = new ArrayList<>();
+    private final List<Note> notes = new CopyOnWriteArrayList<>();   // várias requisições ao mesmo tempo
 
     @ReadOperation
     public List<Note> notes() {
@@ -452,7 +452,7 @@ public class NotesEndpoint {
 
     @DeleteOperation
     public List<Note> deleteNote(int index) {
-        if (index < notes.size()) {
+        if (index >= 0 && index < notes.size()) {   // -1 dava um 500
             notes.remove(index);
         }
         return notes;
@@ -525,6 +525,7 @@ runtime, em vez disso:
 import org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
 
@@ -534,6 +535,7 @@ import static org.springframework.security.config.Customizer.withDefaults;
 public class ActuatorSecurityConfiguration {
 
     @Bean
+    @Order(1)
     SecurityFilterChain actuatorSecurity(HttpSecurity http) throws Exception {
         http.securityMatcher(EndpointRequest.toAnyEndpoint());
         http.authorizeHttpRequests(requests -> requests
@@ -544,9 +546,26 @@ public class ActuatorSecurityConfiguration {
 }
 ```
 
-`securityMatcher(EndpointRequest.toAnyEndpoint())` escopa toda essa filter
-chain ao Actuator, deixando as chains próprias da aplicação intocadas. O
-matcher se compõe de três formas:
+`securityMatcher(EndpointRequest.toAnyEndpoint())` faz esta cadeia valer só para o Actuator.
+
+**Esta cadeia sozinha deixa o resto da aplicação aberto.** Quando você declara qualquer `SecurityFilterChain`, o Spring Boot retira a dele, que pedia login em tudo. Só com a classe acima, uma página de negócio que respondia 401 passou a responder 200 sem login. Declare sempre uma segunda cadeia para os outros caminhos:
+
+```java
+@Bean
+SecurityFilterChain appSecurity(HttpSecurity http) throws Exception {
+    http.authorizeHttpRequests(requests -> requests
+            .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+            .anyRequest().authenticated());
+    http.formLogin(withDefaults());
+    return http.build();
+}
+```
+
+A linha com `DispatcherType.ERROR` mantém as respostas certas: sem ela, a própria página de erro pedia login, e o Actuator respondia 302 no lugar de 401 e 403.
+
+Coloque `@Order(1)` na cadeia do Actuator, para que ela seja conferida primeiro. E note que a proteção CSRF está ligada: `POST /actuator/loggers/...` com usuário e senha certos respondeu 403. Se só ferramentas com senha chamam esses endpoints, e nunca um navegador, desligue-a na cadeia do Actuator com `http.csrf(csrf -> csrf.disable())`.
+
+O matcher pode ser usado de três formas:
 
 ```java
 // everything except the two endpoints probes need unauthenticated

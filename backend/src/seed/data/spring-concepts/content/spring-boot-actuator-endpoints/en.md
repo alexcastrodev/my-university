@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -99,9 +99,9 @@ management:
     address: 127.0.0.1
 ```
 
-The application keeps serving business traffic on `server.port`; Actuator
-answers only on `127.0.0.1:8081`. This is the cheapest, most effective way to
-keep `/env` and `/heapdump` off the internet.
+The application keeps answering on `server.port`, and Actuator only on `127.0.0.1:8081`. This keeps `/env` and `/heapdump` off the internet.
+
+**In Kubernetes, do not use `address: 127.0.0.1`.** The kubelet calls the probes by the IP of the pod, and from the network this port did not answer. Leave out `address` and block the port with a NetworkPolicy. A probe on another port also does not notice when the main port stops answering. With `management.endpoint.health.probes.add-additional-paths: true`, the probes also answer on the main port, at `/livez` and `/readyz`.
 
 ### Exposure: enabled vs. exposed
 
@@ -212,7 +212,7 @@ management:
   endpoint:
     health:
       probes:
-        enabled: true    # automatic when running on Kubernetes
+        enabled: true    # already the default in Spring Boot 4
       group:
         readiness:
           include: readinessState,db
@@ -325,11 +325,9 @@ $ curl localhost:8081/actuator/env/server.port
 }
 ```
 
-Sources are listed in precedence order, the winner is hoisted into the
-top-level `property` field, and `origin` gives file, line, and column. Values
-whose keys look sensitive (`password`, `secret`, `key`, `token`, ...) come
-back as `******`; sanitization is configurable via
-`management.endpoint.env.show-values` and `SanitizingFunction` beans.
+The sources are in order of priority, the winner appears in `property`, and `origin` gives the file and the line.
+
+**By default, every value comes back as `******`**, and not only passwords. In my test, even `color: blue` was hidden. This has been so since Spring Boot 3. To see values like the ones above, set `management.endpoint.env.show-values: when-authorized`. Be careful with `always`: it showed the real value of a password to anyone.
 
 `/mappings` is the routing table — every request predicate and the handler
 method behind it, including Actuator's own endpoints:
@@ -388,7 +386,9 @@ and waited counts, and a stack trace — which is how you catch a deadlock or a
 pool exhausted by threads parked on the same monitor. Request it with
 `Accept: text/plain` for the familiar `jstack` format. `/heapdump` downloads a
 binary HPROF file for offline analysis in a tool like Eclipse MAT; it is not
-JSON, it is not cheap, and it is not exposed by default for good reason.
+JSON and it contains everything that was in memory, passwords included. On Spring
+Boot 4.2, `include: '*'` is not enough: it answered 404 until I also set
+`management.endpoint.heapdump.access: unrestricted`.
 
 ### Metrics: `/metrics` and `/prometheus`
 
@@ -566,16 +566,7 @@ graph LR
         percentiles-histogram:
           http.server.requests: true   # many more series per URI/status pair
   ```
-- **Read-write endpoints are an operational escape hatch and an attack
-  surface at the same time.** `POST /actuator/loggers/{name}` is the standard
-  way to get debug logs out of a live instance without a redeploy, and
-  `POST /actuator/env` can inject a property — but the same mechanism lets
-  anyone who reaches the endpoint flood your log pipeline or mutate
-  configuration. Properties set through `/env` also apply only to the one
-  instance that received the request and vanish on restart, which makes them
-  a debugging aid that is easy to mistake for a fix. Setting
-  `management.endpoints.access.max-permitted: read-only` in production caps
-  the whole category in one line.
+- **Some endpoints change the application.** `POST /actuator/loggers/{name}` turns on debug logs without a new deploy, but whoever reaches it can also flood the logs. `management.endpoints.access.max-permitted: read-only` blocks all changes at once. Changing a property with `POST /actuator/env` is not part of Spring Boot, which answered 405: it is an extra of Spring Cloud.
 - **Actuator's JSON is machine-oriented, so it usually needs something on
   top.** Reading a `/beans` or `/threaddump` response by eye is unpleasant,
   and `/metrics` has no history at all — one meter, one point in time. In
