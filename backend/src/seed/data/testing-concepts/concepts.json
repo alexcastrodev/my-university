@@ -278,7 +278,7 @@
     "session": "JUnit 5",
     "category": "Java",
     "title": "JUnit 5 Fundamentals",
-    "summary": "The JUnit 5 test lifecycle, assertions vs. assumptions, nested/tagged tests, and parameterized/dynamic tests — from JUnit in Action, Third Edition, Ch. 2.",
+    "summary": "The JUnit annotations used every day, how to test several values and limits, and three ways in which a test does not run and nobody warns you.",
     "publishedAt": "2026-08-06",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/testing-concepts/junit-5-fundamentals",
     "references": [
@@ -305,7 +305,7 @@
     "session": "JUnit 5",
     "category": "Java",
     "title": "JUnit 5 Architecture",
-    "summary": "How Platform, Jupiter, and Vintage fit together to run new and legacy tests side by side, plus a short JUnit 4-to-5 migration reference — from JUnit in Action, Third Edition, Ch. 3.1/3.3 (and a short Ch. 4 note).",
+    "summary": "How JUnit finds and runs tests of different types, how to migrate from JUnit 4 without losing any, and what changes in JUnit 6.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -336,7 +336,7 @@
     "session": "JUnit 5",
     "category": "Java",
     "title": "JUnit 5 Extension Model",
-    "summary": "The five extension points (conditional execution, lifecycle callbacks, parameter resolution, exception handling, instance postprocessing) behind @ExtendWith — the same mechanism MockitoExtension and SpringExtension use — from JUnit in Action, Third Edition, Ch. 14.",
+    "summary": "How to use the ready-made JUnit extensions, write one that shares a server between classes, and know the order in which several of them run.",
     "publishedAt": "2026-08-06",
     "references": [
       {

@@ -1,103 +1,113 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Where JUnit 4 had two separate extension mechanisms — runners (`@RunWith`, one per class) and rules (`@Rule` fields) — JUnit 5 unifies both into a single concept: the `Extension` API. `Extension` is a marker interface with no methods of its own; a class implements one of its sub-interfaces (`ExecutionCondition`, `BeforeEachCallback`, `ParameterResolver`, …) to hook into a specific `extension point` in the test lifecycle, and `@ExtendWith` registers it on a test class or method — the same mechanism `MockitoExtension` and `SpringExtension` already use.
+An extension adds behavior to JUnit tests: it creates an object, starts a server or decides if a test runs. `@SpringBootTest`, Mockito and Testcontainers work in this way. This lesson shows what is already ready, how to write a useful extension with few lines, and in which order several of them run.
 
 ## Use Cases
 
-- Disabling a test conditionally based on environment/configuration (e.g., don't run load-sensitive tests during a "peak" business period) via `ExecutionCondition`.
-- Injecting a resource into a test method's parameters (a database connection, a generated ID) without the test constructing it itself, via `ParameterResolver`.
-- Running shared setup/teardown logic across many unrelated test classes by implementing `BeforeEachCallback`/`AfterEachCallback` once, instead of duplicating `@BeforeEach` methods.
-- Translating a specific exception type into a different test outcome (e.g., treating a known flaky-infrastructure exception as "aborted" rather than "failed") via an exception-handling extension point.
-- Understanding what `@ExtendWith(MockitoExtension.class)` or `@ExtendWith(SpringExtension.class)` actually plugs into, rather than treating them as opaque annotations.
+- Start a slow server once and use it in many classes.
+- Run a test only when there is an API key.
+- Understand what `@ExtendWith(MockitoExtension.class)` does.
 
 ## Deep Dive
 
-### The five extension points
+I ran everything with JUnit 6.1.
 
-A JUnit 5 extension attaches to one of five moments in a test's lifecycle:
-
-- **Conditional test execution** — controls whether a test runs at all (`ExecutionCondition`).
-- **Life-cycle callback** — reacts to lifecycle events (`BeforeEachCallback`, `AfterEachCallback`, `BeforeAllCallback`, `AfterAllCallback`).
-- **Parameter resolution** — supplies a value for a test method parameter at runtime (`ParameterResolver`).
-- **Exception handling** — defines what happens when a test throws a particular exception type (`TestExecutionExceptionHandler`).
-- **Test instance postprocessing** — runs right after a test instance is constructed, before any lifecycle callbacks (`TestInstancePostProcessor`).
-
-Any of these interfaces can be implemented standalone or combined in one class; JUnit calls the registered extension automatically once its extension point is reached.
-
-### Writing a conditional-execution extension
-
-Implementing `ExecutionCondition` lets a test class opt in/out of running based on something external to the test itself — here, a `context.properties` file that says whether the system is in a `regular`, `low`, or `peak` load period:
+### First see if it already exists
 
 ```java
-public class ExecutionContextExtension implements ExecutionCondition {
-    @Override
-    public ConditionEvaluationResult evaluateExecutionCondition(ExtensionContext context) {
-        Properties properties = new Properties();
-        try {
-            properties.load(ExecutionContextExtension.class
-                    .getClassLoader()
-                    .getResourceAsStream("context.properties"));
-            String executionContext = properties.getProperty("context");
-            if (!"regular".equalsIgnoreCase(executionContext) && !"low".equalsIgnoreCase(executionContext)) {
-                return ConditionEvaluationResult.disabled("Test disabled outside regular and low contexts");
-            }
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
-        return ConditionEvaluationResult.enabled("Test enabled");
-    }
+@Test
+@EnabledIfEnvironmentVariable(named = "API_KEY", matches = ".+")
+void callsTheRealApi() { }
+
+@Test
+@EnabledOnOs(OS.LINUX)
+void usesLinuxSockets() { }
+
+@Test
+void savesTheReport(@TempDir Path directory) { }
+```
+
+`@TempDir` creates a folder and deletes it at the end. There are also conditions for the Java version, the system property and a method of yours, with `@EnabledIf`.
+
+### An extension that shares a server
+
+```java
+class FakeServerExtension implements ParameterResolver {
+  private static final Namespace NAMESPACE = Namespace.create(FakeServerExtension.class);
+
+  @Override
+  public boolean supportsParameter(ParameterContext parameter, ExtensionContext context) {
+    return parameter.getParameter().getType() == FakeServer.class;
+  }
+
+  @Override
+  public Object resolveParameter(ParameterContext parameter, ExtensionContext context) {
+    return context.getRoot().getStore(NAMESPACE)
+        .computeIfAbsent(FakeServer.class, key -> new FakeServer(), FakeServer.class);
+  }
 }
 ```
 
-Registering it on a test class is the same `@ExtendWith` used for Mockito or Spring:
-
 ```java
-@ExtendWith(ExecutionContextExtension.class)
-public class PassengerTest {
-    @Test
-    void testPassenger() {
-        Passenger passenger = new Passenger("123-456-789", "John Smith");
-        assertEquals("Passenger John Smith with identifier: 123-456-789", passenger.toString());
-    }
+@ExtendWith(FakeServerExtension.class)
+class PaymentTest {
+  @Test
+  void pays(FakeServer server) {
+    assertTrue(server.isRunning());
+  }
 }
 ```
 
-When `context.properties` contains `context=peak`, every test in this class is reported as disabled with the given reason instead of running — no test code changes, only the extension's evaluation.
+- `ParameterResolver` delivers a value to the parameter of a test.
+- The **store** keeps objects between tests. In `getRoot()`, the object is valid for the entire execution.
+- If the object implements `AutoCloseable`, JUnit closes it at the end. You do not need `@AfterAll`.
 
-### Deactivating conditions when needed
+I used it in two classes, with three tests. The server opened **once** and closed **once**, at the end of everything.
 
-Setting the `junit.jupiter.conditions.deactivate` configuration parameter to a pattern (e.g., `*` for all conditions) bypasses `ExecutionCondition` extensions entirely, forcing every test to run regardless of what any registered condition would decide — useful for a one-off "run everything" diagnostic pass.
+In JUnit 5, the method is called `getOrComputeIfAbsent`.
 
-### Extensions are composable, unlike JUnit 4 runners
+### The moments in which an extension can act
 
-Because `@ExtendWith` is repeatable, one class can combine multiple independent extension implementations, each responsible for a different concern (conditional execution, mocking, Spring context) without one having to subclass or wrap another:
+| Interface | When |
+|---|---|
+| `ExecutionCondition` | decides if the test runs |
+| `BeforeAllCallback`, `AfterAllCallback` | once per class |
+| `BeforeEachCallback`, `AfterEachCallback` | in each test |
+| `ParameterResolver` | delivers a parameter |
+| `TestExecutionExceptionHandler` | when the test throws an error |
+| `TestWatcher` | receives the final result |
+
+### The order is the one you write
+
+I declared two extensions and recorded the calls:
+
+| Declaration | Order |
+|---|---|
+| `@ExtendWith({First.class, Second.class})` | First before, Second before, **test**, Second after, First after |
+
+Whoever enters first leaves last, as in blocks of `try`. The `@BeforeEach` of the class runs after all the `before` of the extensions. For this reason, a mock already exists when your `@BeforeEach` starts.
+
+### With configuration: `@RegisterExtension`
+
+When the extension needs a value, create it in a field:
 
 ```java
-@ExtendWith(ExecutionContextExtension.class)
-@ExtendWith(MockitoExtension.class)
-class PassengerServiceTest {
-    @Mock
-    private PassengerRepository repository;
-    // both extensions apply independently
-}
+@RegisterExtension
+static final FakeServerExtension server = new FakeServerExtension(8089);
 ```
+
+WireMock uses this form.
 
 ## Trade-offs
 
-- **`Extension` is a marker interface — the real contract lives in its sub-interfaces** — implementing `Extension` alone does nothing; the behavior comes from which specific interface (`ExecutionCondition`, `ParameterResolver`, …) a class actually implements, so picking the wrong one silently registers an extension that never triggers.
-- **Conditional extensions can be globally overridden** — `junit.jupiter.conditions.deactivate=*` disables every `ExecutionCondition` in a run, which is useful for diagnostics but means a test suite's "this shouldn't run in this environment" guarantee isn't absolute if that configuration parameter is set:
-
-```
-junit.jupiter.conditions.deactivate=*
-# every @ExtendWith(ExecutionCondition) now runs its test regardless of the condition
-```
-
-- **Multiple extensions on one class don't have an enforced ordering by default** — combining several `@ExtendWith` annotations composes cleanly for independent concerns, but if two extensions both need to run in a specific order (e.g., one sets up state the other depends on), that ordering has to be declared explicitly (`@Order` on registered extensions) rather than assumed from annotation order.
-- **A custom extension is more code upfront than an inline `@BeforeEach`** — writing an `Extension` class pays off when the same logic is reused across many test classes, but for a one-off setup need in a single class, a plain `@BeforeEach` method remains simpler.
+- **For one class only, `@BeforeEach` is simpler.** Write an extension when the third class needs the same thing.
+- **A shared object can carry data from one test to another.** Clean its state in a `BeforeEachCallback`.
+- **Too many extensions hide what the test does.** Whoever reads the test must understand where each value comes from.
+- **A condition can hide a test forever.** In my test, `-Djunit.jupiter.conditions.deactivate=*` made all of them run, including the ones with `@Disabled`. Use it from time to time to see what is turned off.
 
 ## Documentation Links
 

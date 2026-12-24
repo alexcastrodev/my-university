@@ -1,177 +1,140 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-JUnit 5 is a `test lifecycle framework`: it creates a fresh test instance per method, runs setup and teardown around it in a fixed order, and evaluates `assertions` and `assumptions` about the outcome. `@ParameterizedTest`, `@RepeatedTest`, and `@Nested` extend that basic model to cover many inputs, repeated runs, and grouped sub-scenarios without duplicating test code.
+JUnit is the library that runs tests in Java. This lesson shows the few annotations that you use every day and three ways in which a test **does not run and nobody warns you**.
+
+The code is the same in JUnit 5 and in JUnit 6, which is the current version and requires Java 17.
 
 ## Use Cases
 
-- Grouping setup/teardown around every test method with `@BeforeEach`/`@AfterEach`, and once per class with `@BeforeAll`/`@AfterAll`.
-- Failing fast on a wrong value with `assertEquals`/`assertTrue`, or grouping several related checks with `assertAll` so every one of them is evaluated and reported even if one fails.
-- Skipping a test at runtime — rather than failing it — when a precondition isn't met, via `assumeTrue`/`assumeFalse`.
-- Running the same test logic against many inputs with `@ParameterizedTest` and a source like `@ValueSource` or `@CsvSource`, instead of copy-pasting near-identical `@Test` methods.
-- Re-running the same test a fixed number of times with `@RepeatedTest`, to surface flakiness in code that involves randomness or timing.
-- Organizing related tests into a nested class hierarchy with `@Nested`, so setup can be scoped to a sub-scenario.
-- Giving a human-readable name to a test class or method with `@DisplayName`, shown by IDEs and build reports instead of the raw method name.
+- Test a rule with several values, including the limits.
+- Verify that an invalid value is refused.
+- Discover why a test that you wrote does not appear in the result.
 
 ## Deep Dive
 
-### The test lifecycle
+I ran everything with JUnit 6.1 and Maven.
 
-Every test class follows the same fixed order: `@BeforeAll` once, then for each `@Test` method a fresh instance's `@BeforeEach` → the test → `@AfterEach`, then `@AfterAll` once at the end.
+### The daily base
 
 ```java
-class SUTTest {
-    private static ResourceForAllTests resourceForAllTests;
-    private SUT systemUnderTest;
+class CartTest {
+  Cart cart;
 
-    @BeforeAll
-    static void setUpClass() {
-        resourceForAllTests = new ResourceForAllTests("shared resource");
-    }
+  @BeforeEach
+  void createCart() {
+    cart = new Cart();
+  }
 
-    @BeforeEach
-    void setUp() {
-        systemUnderTest = new SUT("fresh per test");
-    }
+  @Test
+  void startsEmpty() {
+    assertEquals(0, cart.total());
+  }
 
-    @Test
-    void testRegularWork() {
-        assertTrue(systemUnderTest.canReceiveRegularWork());
-    }
+  @Test
+  void addsPrices() {
+    cart.add("pen", 200);
+    cart.add("cup", 1500);
+    assertEquals(1700, cart.total());
+  }
 
-    @AfterEach
-    void tearDown() {
-        systemUnderTest.close();
-    }
-
-    @AfterAll
-    static void tearDownClass() {
-        resourceForAllTests.close();
-    }
+  @Test
+  void refusesNegativePrice() {
+    var error = assertThrows(IllegalArgumentException.class, () -> cart.add("pen", -1));
+    assertEquals("negative price: pen", error.getMessage());
+  }
 }
 ```
 
-`@BeforeAll`/`@AfterAll` methods must be `static` unless the class is annotated `@TestInstance(Lifecycle.PER_CLASS)`, because by default JUnit creates a **new test instance per test method** — there's no instance yet when `@BeforeAll` would run against it.
+- `@Test` marks a test. The class and the method do not need to be `public`.
+- `@BeforeEach` runs before **each** test.
+- `assertThrows` verifies the error and returns it, so that you can check the message.
 
-### Assertions vs. assumptions
+### Each test receives a new object
 
-`Assertions` methods fail the test immediately when the check doesn't hold; `assertAll` groups several assertions so every one of them runs and is reported, even if earlier ones already failed:
+JUnit creates another instance of the class for each method. I put a counter in a field, and it was worth 1 in the two tests. For this reason, one test does not disturb the other, as long as you do not use `static` fields.
+
+`@BeforeAll` runs only once, and must be `static`, because there is no instance yet. If you forget, the damage is large. In my test, **no test of the project ran**:
+
+```text
+@BeforeAll method 'void CartTest.createDatabase()' must be static
+Tests run: 0
+```
+
+### Several values: `@ParameterizedTest`
 
 ```java
-@Test
-void accountInvariants() {
-    Account account = new Account("1", 100);
-    assertAll("account",
-        () -> assertEquals("1", account.getId()),
-        () -> assertTrue(account.getBalance() > 0),
-        () -> assertThrows(IllegalArgumentException.class,
-                () -> account.withdraw(-1))
-    );
+@ParameterizedTest(name = "{0} cents: shipping {1}")
+@CsvSource({
+    "4999, 1000",
+    "5000, 0",
+})
+void shippingIsFreeFromFiftyOnwards(int total, int shipping) {
+  assertEquals(shipping, Shipping.priceFor(total));
 }
 ```
 
-`Assumptions` look similar but mean something different: when an assumption fails, the test is **aborted** (reported as skipped), not failed — useful for preconditions the test doesn't own, like "only run this when a config value is present":
+Test the two sides of each limit. When one fails, the message shows which line it was. With an empty list of values, the test **fails**, which is good.
+
+To repeat an entire class with several values, there is `@ParameterizedClass`.
+
+### Group with `@Nested`
 
 ```java
-@Test
-void onlyRunsWithApiKeyConfigured() {
-    assumeTrue(System.getenv("API_KEY") != null);
-    // ... test that needs the API key
+@Nested
+class WithOneProduct {
+  @BeforeEach
+  void addPen() {
+    cart.add("pen", 200);
+  }
+
+  @Test
+  void removesTheProduct() {
+    cart.remove("pen");
+    assertEquals(0, cart.total());
+  }
 }
 ```
 
-### Nested and tagged tests
+The `@BeforeEach` of the outer class runs first, and then the inner one.
 
-`@Nested` groups tests around a sub-scenario, letting an inner class have its own `@BeforeEach` that composes with the outer one's:
+### Several checks: `assertAll`
 
-```java
-class AccountTest {
-    Account account;
+A normal `assertEquals` stops at the first error. `assertAll` shows all of them:
 
-    @BeforeEach
-    void createAccount() {
-        account = new Account("1", 100);
-    }
-
-    @Nested
-    class WhenBalanceIsPositive {
-        @Test
-        void canWithdraw() {
-            account.withdraw(50);
-            assertEquals(50, account.getBalance());
-        }
-    }
-}
+```text
+cart (2 failures)
+  expected: <1> but was: <2>
+  expected: <a> but was: <b>
 ```
 
-`@Tag("slow")` on a class or method lets a build select or exclude subsets of tests (e.g., `mvn test -Dgroups=slow`) without changing test code, and `@Disabled("reason")` turns a test off while recording why, instead of commenting it out.
+### Tests that do not run, in silence
 
-### Parameterized and repeated tests
+I created each case, and Maven finished without any warning:
 
-`@ParameterizedTest` runs one test method once per source value, avoiding near-duplicate `@Test` methods:
+| Case | Solution |
+|---|---|
+| the class is called `CartTests2` or `CartSpec` | the name must start with `Test`, or end with `Test`, `Tests` or `TestCase` |
+| an inner `static` class without `@Nested` | add `@Nested` and remove `static` |
+| `import org.junit.Test`, from JUnit 4, with Surefire 3.5 or older | use `org.junit.jupiter.api.Test` |
 
-```java
-@ParameterizedTest
-@ValueSource(strings = {"", "  ", "\t"})
-void blankStringsAreInvalid(String input) {
-    assertTrue(input.isBlank());
-}
+A `private` method, or one that returns a value, also does not run, but in this case JUnit 6 writes a warning.
 
-@ParameterizedTest
-@CsvSource({"1,1,2", "2,3,5", "-1,1,0"})
-void addsTwoNumbers(int a, int b, int expected) {
-    assertEquals(expected, a + b);
-}
-```
+**The simplest protection:** make each new test fail once before you trust it.
 
-`@RepeatedTest(n)` instead re-runs the same test `n` times with no varying input, injecting a `RepetitionInfo` if the method needs to know which repetition it's on:
+### Skip a test
 
-```java
-@RepeatedTest(5)
-void repeatedWithInfo(RepetitionInfo info) {
-    System.out.println("Run " + info.getCurrentRepetition() + " of " + info.getTotalRepetitions());
-}
-```
-
-### Dynamic tests
-
-`@TestFactory` generates test cases at runtime instead of declaring each one at compile time — useful when the set of cases comes from data rather than from the source code itself:
-
-```java
-@TestFactory
-Stream<DynamicTest> dynamicTestsForSquares() {
-    return IntStream.rangeClosed(1, 3)
-        .mapToObj(n -> DynamicTest.dynamicTest(
-            "square of " + n,
-            () -> assertEquals(n * n, square(n))));
-}
-```
+`@Disabled("reason")` turns it off. `assumeTrue(condition)` stops the test and marks it as skipped, without failure. Be careful: a skipped test appears in green. If the condition is always false in the CI, the test never runs.
 
 ## Trade-offs
 
-- **`@BeforeAll` requires `static` (or `PER_CLASS` lifecycle)** — because a new test instance is created per test method by default, an instance field isn't visible yet when the (default, per-class) setup method would need to run:
-
-```java
-class Broken {
-    Resource r; // instance field
-
-    @BeforeAll
-    void setUp() { r = new Resource(); } // error: @BeforeAll method must be static
-}
-```
-
-- **Assumptions skip, assertions fail** — mixing them up changes what a red build vs. a skipped test actually means, and CI dashboards treat the two very differently:
-
-```java
-assumeTrue(false); // test reported as ABORTED/skipped, not failed
-assertTrue(false); // test reported as FAILED
-```
-
-- **Parameterized tests trade readability for coverage** — one method covering ten inputs is less code than ten near-identical `@Test` methods, but a failure message now has to include which input failed, and debugging means finding the right row in the source, not the right method name.
-- **Dynamic tests aren't statically discoverable** — because `@TestFactory` generates `DynamicTest`s at runtime, IDEs can't list them ahead of a run the way they list `@Test` methods, which makes "run just this one case" workflows clunkier.
+- **`@RepeatedTest(100)` does not correct an unstable test.** It helps to reproduce it (see `flaky-tests-causes-and-fixes`).
+- **`@TestFactory` creates tests while running, but `@BeforeEach` runs only once for all of them.** I confirmed it with 2 dynamic tests and 1 call. Prefer `@ParameterizedTest`.
+- **`assertThrows` accepts subclasses.** `assertThrows(RuntimeException.class, ...)` passes with almost any error. Use the specific class.
+- **For lists and objects, AssertJ gives better messages.** It works together with JUnit.
 
 ## Lab
 
