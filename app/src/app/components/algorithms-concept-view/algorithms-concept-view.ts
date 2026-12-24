@@ -36,6 +36,6 @@ export class AlgorithmsConceptView implements OnChanges {
       return;
     }
 
-    this.sections.set(mapConceptSections(concept.sections, DOCUMENTATION_LINKS_TITLE, this.sanitizer));
+    this.sections.set(mapConceptSections(concept.sections, DOCUMENTATION_LINKS_TITLE, this.sanitizer, 'algorithms-concepts'));
   }
 }

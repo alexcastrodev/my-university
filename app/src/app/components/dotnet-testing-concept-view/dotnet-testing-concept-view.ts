@@ -62,12 +62,12 @@ export class DotNetTestingConceptView extends DeepDiveConceptView implements OnC
 
     const parsed = concept.sections
       .filter((section) => section.title !== DOCUMENTATION_LINKS_TITLE)
-      .map((section) => ({ title: section.title, ...parseMarkdown(this.sanitizer, section.content) }));
+      .map((section) => ({ title: section.title, ...parseMarkdown(this.sanitizer, section.content, 'dotnet-testing-concepts') }));
 
     this.sections.set(parsed.map(({ title, html }) => ({ title, html })));
     this.deepDives.set(parsed.flatMap((section) => section.deepDives));
     this.activeDeepDiveId.set(null);
-    this.labHtml.set(concept.lab ? parseMarkdown(this.sanitizer, concept.lab).html : null);
+    this.labHtml.set(concept.lab ? parseMarkdown(this.sanitizer, concept.lab, 'dotnet-testing-concepts').html : null);
     this.relatedItems.set(concept.related.map((ref) => toConceptLinkItem(ref, 'dotnet-testing-concepts')));
   }
 }

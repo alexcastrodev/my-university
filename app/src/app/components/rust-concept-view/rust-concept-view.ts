@@ -62,12 +62,12 @@ export class RustConceptView extends DeepDiveConceptView implements OnChanges {
 
     const parsed = concept.sections
       .filter((section) => section.title !== DOCUMENTATION_LINKS_TITLE)
-      .map((section) => ({ title: section.title, ...parseMarkdown(this.sanitizer, section.content) }));
+      .map((section) => ({ title: section.title, ...parseMarkdown(this.sanitizer, section.content, 'rust-concepts') }));
 
     this.sections.set(parsed.map(({ title, html }) => ({ title, html })));
     this.deepDives.set(parsed.flatMap((section) => section.deepDives));
     this.activeDeepDiveId.set(null);
-    this.labHtml.set(concept.lab ? parseMarkdown(this.sanitizer, concept.lab).html : null);
+    this.labHtml.set(concept.lab ? parseMarkdown(this.sanitizer, concept.lab, 'rust-concepts').html : null);
     this.relatedItems.set(concept.related.map((ref) => toConceptLinkItem(ref, 'rust-concepts')));
   }
 }

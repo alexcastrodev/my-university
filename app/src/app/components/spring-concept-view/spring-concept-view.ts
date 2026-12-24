@@ -58,8 +58,8 @@ export class SpringConceptView implements OnChanges {
       return;
     }
 
-    this.sections.set(mapConceptSections(concept.sections, DOCUMENTATION_LINKS_TITLE, this.sanitizer));
-    this.labHtml.set(concept.lab ? parseMarkdown(this.sanitizer, concept.lab).html : null);
+    this.sections.set(mapConceptSections(concept.sections, DOCUMENTATION_LINKS_TITLE, this.sanitizer, 'spring-concepts'));
+    this.labHtml.set(concept.lab ? parseMarkdown(this.sanitizer, concept.lab, 'spring-concepts').html : null);
     this.relatedItems.set(concept.related.map((ref) => toConceptLinkItem(ref, 'spring-concepts')));
   }
 }

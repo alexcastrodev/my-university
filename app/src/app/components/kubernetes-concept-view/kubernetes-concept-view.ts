@@ -57,8 +57,8 @@ export class KubernetesConceptView implements OnChanges {
       return;
     }
 
-    this.sections.set(mapConceptSections(concept.sections, DOCUMENTATION_LINKS_TITLE, this.sanitizer));
-    this.labHtml.set(concept.lab ? parseMarkdown(this.sanitizer, concept.lab).html : null);
+    this.sections.set(mapConceptSections(concept.sections, DOCUMENTATION_LINKS_TITLE, this.sanitizer, 'kubernetes-concepts'));
+    this.labHtml.set(concept.lab ? parseMarkdown(this.sanitizer, concept.lab, 'kubernetes-concepts').html : null);
     this.relatedItems.set(concept.related.map((ref) => toConceptLinkItem(ref, 'kubernetes-concepts')));
   }
 }

@@ -148,6 +148,17 @@ for (const track of Object.keys(TAXONOMY)) {
   }
 }
 
+// `[Sagas](saga-pattern)` in a lesson points at another lesson of the same track (the app adds the
+// track's path), so the slug must exist there. Code blocks are not links.
+for (const track of readdirSync(DATA).filter((d) => existsSync(join(DATA, d, 'content')))) {
+  for (const path of walk(join(DATA, track, 'content')).filter((p) => p.endsWith('.md'))) {
+    const prose = readFileSync(path, 'utf8').replace(/^\s*```[\s\S]*?^\s*```/gm, '').replace(/`(?:(?!\n\n)[^`])+`/g, '');
+    for (const [, slug] of prose.matchAll(/\]\(([a-z0-9-]+)\)/g)) {
+      if (!existsSync(join(DATA, track, 'content', slug))) fail(relative(ROOT, path), `links to unknown lesson "${slug}"`);
+    }
+  }
+}
+
 // Study order, for every concepts track: concepts.json is the reading order the app shows (the
 // services no longer sort). A topic's concepts sit together, and a prerequisite from the same
 // topic comes first. Prerequisites in other topics are not checked: topic order lives in the app.

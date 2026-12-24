@@ -1,4 +1,5 @@
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { ConceptFeature, FEATURE_ROUTES } from './concept-links';
 import { marked, Renderer, Tokens } from 'marked';
 import katex from 'katex';
 import hljs from 'highlight.js/lib/core';
@@ -30,6 +31,8 @@ hljs.registerLanguage('dockerfile', dockerfile);
 
 const SHORT_CELL_CHARS = 32;
 
+let lessonFolder = '';
+
 const codeBlockRenderer = {
   code({ text, lang }: { text: string; lang?: string }) {
     if (lang === 'mermaid') {
@@ -43,6 +46,12 @@ const codeBlockRenderer = {
     const language = lang && hljs.getLanguage(lang) ? lang : 'plaintext';
     const highlighted = hljs.highlight(text, { language }).value;
     return `<pre><div class="code-lang">${language}</div><code class="hljs language-${language}">${highlighted}</code></pre>`;
+  },
+  // `[Sagas](saga-pattern)` names a lesson of the same track. The browser would resolve it against
+  // `<base href>`, the site root, so the track's path goes in front (no leading slash: it keeps the locale).
+  link(this: Renderer, token: Tokens.Link) {
+    const href = lessonFolder && /^[a-z0-9-]+$/.test(token.href) ? lessonFolder + token.href : token.href;
+    return Renderer.prototype.link.call(this, { ...token, href });
   },
   // Wide tables scroll inside their own frame instead of pushing the page sideways on mobile.
   table(this: Renderer, token: Tokens.Table) {
@@ -163,9 +172,11 @@ marked.use({ extensions: [deepDiveDefinitionExtension, deepDiveTriggerExtension]
 export function parseMarkdown(
   sanitizer: DomSanitizer,
   raw: string,
+  feature?: ConceptFeature,
 ): { html: SafeHtml; deepDives: { id: string; phrase: string; html: SafeHtml }[] } {
   deepDiveDefinitions = new Map();
   deepDiveTriggers = [];
+  lessonFolder = feature ? `${FEATURE_ROUTES[feature].slice(1)}/` : '';
   const rawHtml = marked.parse(raw) as string;
   const deepDives = deepDiveTriggers
     .filter(({ id }) => deepDiveDefinitions.has(id))
