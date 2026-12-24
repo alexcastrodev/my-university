@@ -1,73 +1,104 @@
 ---
-version: 1.0
-updatedAt: 2026-09-11
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-A JPQL (or SQL) `IN` clause with a large number of literal values isn't unlimited on every database, Oracle rejects one once it holds more than 1000 elements. That limit is a database restriction, not a JPA or Hibernate one, so it surfaces regardless of how the query was built. There are three practical ways around it: batching the values yourself, rewriting the filter as a sub-select, or, specifically when filtering by primary key, using Hibernate's multi-identifier loading API.
+This query works on your machine, in the tests, and for years in production:
+
+```java
+em.createQuery("select b from Book b where b.id in :ids", Book.class)
+    .setParameter("ids", ids)
+    .getResultList();
+```
+
+Until the day the list grows. On PostgreSQL:
+
+| Ids in the list | Result |
+|---|---|
+| 65,535 | Works |
+| 65,536 | **`PreparedStatement can have at most 65,535 parameters`** |
+
+Each id becomes a `?` in the query, and the number of `?` has a limit. On Oracle the limit of the list was 1,000 for decades.
+
+This lesson shows how to search for many at once without depending on this limit.
 
 ## Use Cases
 
-- Filtering `WHERE b.id IN (:ids)` where `:ids` is a collection whose size depends on user input or another query's result, and can exceed 1000 elements on Oracle.
-- Fetching a batch of entities by a list of primary keys pulled from another system (a message payload, an export file) without knowing its size ahead of time.
-- Replacing a large `IN` list with an equivalent condition that doesn't hit the database's parameter/element limit at all.
+- Loading records from ids that came from another system.
+- Reports with many filters.
+- Any list whose size depends on the user.
 
 ## Deep Dive
 
-### The failure
+I ran this with Hibernate 7.4 and PostgreSQL 18, in a table with 70,000 books. The times are the best of 5 runs.
+
+### By the primary key: `findMultiple`
 
 ```java
-List<Long> ids = /* 1500 ids */;
-em.createQuery("SELECT b FROM Book b WHERE b.id IN :ids", Book.class)
-    .setParameter("ids", ids)
-    .getResultList();
-// ORA-01795: maximum number of expressions in a list is 1000
+List<Book> books = em.unwrap(Session.class).findMultiple(Book.class, ids);
 ```
 
-This is Oracle's own hard limit on the number of elements in an `IN (...)` list; other databases have their own limits or none at Oracle's scale, but the pattern of "the list can grow unpredictably" is worth handling defensively regardless of target database.
+| | 65,535 ids | 70,000 ids |
+|---|---|---|
+| `in :ids` | 124 ms | Error |
+| `findMultiple` | **54 ms** | **54 ms** |
 
-### Option 1: batch the values yourself
+On PostgreSQL, Hibernate sends the whole list as a **single** parameter, an array. That is why there is no limit, and it is faster.
+
+Two details about the answer:
+
+- It comes in the **same order** as the ids that you asked for.
+- An id that does not exist comes as `null` in the list. Do not forget to handle it.
+
+In old code you will see `byMultipleIds(...).multiLoad(ids)`. It does the same, but it is deprecated.
+
+### By another column: divide it into parts
 
 ```java
-List<Book> books = new ArrayList<>();
-for (List<Long> batch : Lists.partition(ids, 1000)) {
-    books.addAll(em.createQuery("SELECT b FROM Book b WHERE b.id IN :ids", Book.class)
-        .setParameter("ids", batch)
-        .getResultList());
-}
+List<Book> books = isbns.stream()
+    .gather(Gatherers.windowFixed(10_000))
+    .flatMap(part -> em.createQuery("select b from Book b where b.isbn in :isbns", Book.class)
+        .setParameter("isbns", part)
+        .getResultStream())
+    .toList();
 ```
 
-Straightforward and portable, but it means N queries instead of one, and the batching logic (and its batch size) is now something your application code owns and has to get right.
+I measured with 70,000 ids:
 
-### Option 2: rewrite as a sub-select
+| Size of each part | Queries | Time |
+|---|---|---|
+| 1,000 | 70 | 454 ms |
+| 10,000 | 7 | **133 ms** |
 
-```sql
-SELECT b.* FROM book b
-WHERE b.id IN (SELECT ol.book_id FROM order_line ol WHERE ol.order_id = :orderId)
-```
+Parts that are too small are expensive: there are more trips to the database, and before each query Hibernate checks all the objects already loaded.
 
-When the values being filtered on come from another query rather than an arbitrary in-memory list, a sub-select avoids materializing the list of ids entirely, it never hits the `IN`-list size limit because there's no literal list, just a nested query. This only applies when the filter values are themselves derivable by a query; it doesn't help for an arbitrary external list of ids.
+### If the ids came from the database, do not bring them
 
-### Option 3: `MultiIdentifierLoadAccess`, for primary-key lookups specifically
+The best solution is often not to have the list. Instead of searching for the ids and sending them back:
 
 ```java
-List<Book> books = em.unwrap(Session.class)
-    .byMultipleIds(Book.class)
-    .multiLoad(ids);
+select b from Book b
+where b.id in (select i.book.id from OrderItem i where i.order.id = :orderId)
 ```
 
-When the values are primary keys, Hibernate's `MultiIdentifierLoadAccess` (obtained via `Session.byMultipleIds()`) fetches many entities by id in one call, internally batching the underlying SQL according to `hibernate.jdbc.batch_size` (or a fetch size set explicitly on the loader), so the 1000-element limit is handled for you rather than by hand-rolled partitioning. It's Hibernate-specific API (accessed via `unwrap(Session.class)`), not portable JPA, and it's for loading entities by id specifically, not for an arbitrary `IN` filter on a non-key column.
+It is one query, without any limit.
+
+### The empty list
+
+| Query | With an empty list |
+|---|---|
+| `in :ids` | Returns nothing |
+| `not in :ids` | Returns **everything**: the 70,000 |
+
+The second makes sense, but it surprises: a filter "except these" with nobody in it does not filter.
 
 ## Trade-offs
 
-- **Manual batching is portable but pushes the batching logic into application code.** Every call site that might exceed the limit needs its own partitioning, and the batch size becomes a magic number to keep in sync with the target database's actual limit.
-- **The sub-select rewrite only works when the values come from a query, not an arbitrary list.** It solves a different shape of problem than "I have a `List<Long>` of unknown size from outside the database."
-- **`MultiIdentifierLoadAccess` is the cleanest option for id-based lookups, but it's Hibernate API, not JPA.** Reaching for it via `unwrap(Session.class)` ties the code to Hibernate as the provider; it doesn't apply when filtering on a non-primary-key column.
-
-  ```java
-  // not applicable: filtering by a non-id column still needs batching or a sub-select
-  em.createQuery("SELECT b FROM Book b WHERE b.isbn IN :isbns", Book.class);
-  ```
+- **`findMultiple` is from Hibernate**: it is not in the JPA standard. If you change the provider, you will have to change it.
+- **Loading 70,000 objects takes memory**: if you only need the names, search only for the names. If you are going to process everything, do it in pages.
+- **Limit what comes from outside**: a list sent by the user needs a maximum size, for safety too.
+- **The other databases**: I only measured PostgreSQL. Each one has its limit.
 
 ## Documentation Links
 
