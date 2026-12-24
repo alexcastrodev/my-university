@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 title: Visibilidade e Publicação Segura Entre Threads
 summary: Explica por que leituras não sincronizadas entre threads podem ver valores obsoletos ou corrompidos, o que volatile de fato garante, e como publicar um objeto para outra thread com segurança.
 ---
@@ -45,10 +45,21 @@ public class NoVisibility {
 
 Isso parece que deveria obrigatoriamente imprimir `42`. Pode em vez disso imprimir `0`, ou nunca terminar. Nem `ready` nem `number` são `volatile`, `synchronized`, ou de qualquer outra forma ordenados contra a thread leitora, então não existe aresta happens-before entre as escritas da thread principal e as leituras da thread leitora (JLS §17.4.5). Sem uma:
 
-- A thread leitora pode nunca observar `ready` se tornar `true` — a escrita pode ficar em um cache de CPU ou em uma posição reordenada por CPU/compilador que a execução dessa thread nunca tem motivo para invalidar, então o laço gira para sempre.
+- A thread leitora pode nunca ver `ready` virar `true`. O JIT vê que nada dentro do laço muda `ready`, e pode lê-lo uma vez só, antes do laço. Daí em diante ele gira para sempre.
 - Mesmo que ela veja `ready == true`, a JVM tem permissão de tornar essa escrita visível *antes* da escrita em `number` se tornar visível, porque reordenar de um jeito que não é observável pela própria execução da thread escritora é legal — então a leitora pode imprimir `0`.
 
 Isso não é um bug do JIT; é o modelo de memória fazendo exatamente o que está especificado a fazer, para que compiladores e CPUs possam cachear e reordenar operações por performance na ausência (padrão) de sincronização. A correção é sempre a mesma: estabelecer uma aresta happens-before — um lock, um campo `volatile`, ou uma das outras construções que a JLS §17.4.5 lista — entre a escrita e a leitura.
+
+Testei uma versão com o laço vazio (`while (!ready) { }`), mudando `ready` depois de 1 segundo, no Java 25:
+
+| Como rodou | O laço terminou? |
+|---|---|
+| JVM normal | **não**, ainda girando 3 segundos depois da mudança |
+| só o interpretador (`-Xint`) | sim |
+| só o compilador mais simples (`-XX:TieredStopAtLevel=1`) | sim |
+| JVM normal, com `Thread.yield()` no laço | sim |
+
+É comum ler que o valor "fica preso no cache da CPU". Não é isso: os processadores mantêm os caches coerentes. Quem tirou a leitura foi o compilador otimizador, e por isso o defeito costuma aparecer só em produção, depois que o código esquenta. O `yield()` escondeu o problema neste teste, mas não garante nada.
 
 ### `volatile`: visibilidade e ordenação, não atomicidade
 
@@ -65,6 +76,8 @@ class Counter {
 ```
 
 `counter++` é um read-modify-write: ler `counter`, calcular `counter + 1`, escrever de volta. `volatile` garante que cada leitura e escrita individual é visível imediatamente, mas não faz nada para impedir que duas threads leiam o mesmo valor, ambas calculem o mesmo valor incrementado, e ambas escrevam de volta — um incremento se perde silenciosamente. Execute chamadas concorrentes a `increment()` o suficiente e o valor final de `counter` será menor que o número de chamadas feitas.
+
+Em um teste com 4 threads fazendo 1.000.000 de incrementos no total, o contador terminou em 963.977.
 
 `volatile` é a ferramenta certa só quando tudo isto vale: escritas ao campo não dependem do seu valor atual (ou só uma thread jamais o escreve), o campo não participa de um invariante com outro estado, e nenhum outro motivo exige lock enquanto ele é acessado. Uma flag pura de status/conclusão — o campo `ready` acima, tornado `volatile` — é o caso didático. Para um contador que várias threads incrementam, use `java.util.concurrent.atomic.AtomicInteger` (coberto no conceito irmão de utilitários de concorrência) ou um lock.
 

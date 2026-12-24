@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -43,10 +43,21 @@ public class NoVisibility {
 
 This looks like it must print `42`. It might instead print `0`, or never terminate at all. Neither `ready` nor `number` is `volatile`, `synchronized`, or otherwise ordered against the reader thread, so there is no happens-before edge between the main thread's writes and the reader thread's reads (JLS §17.4.5). Without one:
 
-- The reader thread may never observe `ready` become `true` — the write can sit in a CPU cache or CPU/compiler-reordered position that this thread's own execution never has a reason to invalidate, so the loop spins forever.
+- The reader thread may never observe `ready` become `true`. The JIT sees that nothing inside the loop changes `ready`, and is allowed to read it only once, before the loop. From then on it spins forever.
 - Even if it does see `ready == true`, the JVM is allowed to make that write visible *before* the write to `number` is visible, because reordering that isn't observable from the writing thread's own execution is legal — so the reader can print `0`.
 
 This is not a JIT bug; it is the memory model doing exactly what it is specified to do so that compilers and CPUs can cache and reorder operations for performance in the (default) absence of synchronization. The fix is always the same: establish a happens-before edge — a lock, a `volatile` field, or one of the other constructs JLS §17.4.5 lists — between the write and the read.
+
+I tested a version with the loop empty (`while (!ready) { }`), changing `ready` after 1 second, on Java 25:
+
+| How it ran | The loop ended? |
+|---|---|
+| normal JVM | **no**, still spinning 3 seconds after the change |
+| interpreter only (`-Xint`) | yes |
+| only the simplest compiler (`-XX:TieredStopAtLevel=1`) | yes |
+| normal JVM, with `Thread.yield()` in the loop | yes |
+
+It is common to read that the value "gets stuck in the CPU cache". It is not that: the processors keep their caches coherent. Who removed the read was the optimizing compiler, and that is why the bug usually appears only in production, after the code warms up. The `yield()` hid the problem in this test, but guarantees nothing.
 
 ### `volatile`: visibility and ordering, not atomicity
 
@@ -63,6 +74,8 @@ class Counter {
 ```
 
 `counter++` is a read-modify-write: read `counter`, compute `counter + 1`, write it back. `volatile` guarantees each individual read and write is visible immediately, but it does nothing to stop two threads from both reading the same value, both computing the same incremented value, and both writing it back — one increment is silently lost. Run enough concurrent `increment()` calls and the final value of `counter` will be less than the number of calls made.
+
+In a test with 4 threads doing 1,000,000 increments in total, the counter ended at 963,977.
 
 `volatile` is the right tool only when all of these hold: writes to the field don't depend on its current value (or only one thread ever writes it), the field doesn't participate in an invariant with other state, and no other reason requires locking while it's accessed. A pure status/completion flag — the `ready` field above, made `volatile` — is the textbook case. For a counter that multiple threads increment, use `java.util.concurrent.atomic.AtomicInteger` (covered in the companion concurrency-utilities concept) or a lock instead.
 

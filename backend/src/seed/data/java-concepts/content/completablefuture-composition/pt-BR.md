@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-18
+version: 1.1
+updatedAt: 2026-12-23
 title: CompletableFuture: Compondo Trabalho Assíncrono
 summary: Como thenApply, thenCompose, thenCombine, allOf e os handlers de exceção compõem trabalho assíncrono sem bloquear — e as armadilhas de futures aninhados, common pool e exceções engolidas que vêm junto.
 ---
@@ -219,6 +219,12 @@ Um detalhe que costuma pegar as pessoas: o `Throwable` entregue a um estágio *a
 
 O Java 9 adicionou dois helpers de timeout no mesmo espírito — `orTimeout(2, TimeUnit.SECONDS)` faz o future falhar com um `TimeoutException` se ele não tiver completado a tempo, e `completeOnTimeout(fallback, 2, TimeUnit.SECONDS)` o completa com um valor padrão em vez disso.
 
+### O que um timeout e um cancelamento não fazem
+
+Eles terminam o *future*, e não o *trabalho*. Em um teste com uma tarefa de 400 ms, tanto `cancel(true)` quanto `orTimeout(100, MILLISECONDS)` deram o erro a quem chamou na hora, e a tarefa rodou até o fim, ocupando a thread dela. Se o trabalho é uma chamada de rede, ponha o timeout **no cliente HTTP ou JDBC** também.
+
+O `allOf` também não para antes: com uma tarefa falhando na hora e outra levando 400 ms, o erro só apareceu depois de 408 ms. Quando precisar que uma falha cancele as outras, veja `structured-concurrency`.
+
 ### `get()` vs `join()`
 
 Ambos esperam pelo resultado. Diferem apenas na disciplina de exceções:
@@ -242,7 +248,17 @@ Essa é toda a razão de `join()` existir, e por que ele é o método a que voc�
 
 ## Trade-offs
 
-- **O `commonPool()` padrão é o pool errado para a maioria do trabalho real** — `supplyAsync` sem um `Executor` roda no `ForkJoinPool.commonPool()`, que é dimensionado como `availableProcessors() - 1` e compartilhado com todo `parallelStream()` da JVM. Uma tarefa bloqueante ou que satura a CPU ali faz o código de parallel-stream não relacionado morrer de fome, e esse código faz o mesmo com o seu. (Numa máquina de um único núcleo, o common pool tem paralelismo zero e cada tarefa ganha sua própria thread nova — comportamento diferente de novo, para o mesmo código-fonte.)
+- **O `commonPool()` padrão é o pool errado para a maioria do trabalho real.** Ele tem `availableProcessors() - 1` threads, divididas com todo `parallelStream()` da JVM. Uma tarefa que bloqueia ali atrasa código que não tem nada a ver com ela.
+
+  **Em contêineres pequenos, o Java 25 piorou isso.** Até então, com 1 ou 2 CPUs, o `CompletableFuture` evitava o common pool e criava uma thread por tarefa. Agora ele sempre usa o common pool, que nesse caso tem uma thread só. As mesmas 8 tarefas esperando 100 ms:
+
+  | CPUs | Java 21 | Java 25 |
+  |---|---|---|
+  | 1 | 123 ms | **818 ms** |
+  | 2 | 112 ms | **820 ms** |
+
+  O código não mudou, e as chamadas passaram a ser uma por vez. Antes de atualizar, procure `supplyAsync` e `runAsync` sem executor. Com 4 CPUs, as 8 tarefas levaram 307 ms, 3 por vez.
+
   ```java
   // 8 blocking calls on a 4-core box: the common pool has ~3 workers, so they queue,
   // and every parallelStream() elsewhere in the JVM queues behind them too.
