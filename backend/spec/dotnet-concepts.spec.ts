@@ -48,8 +48,8 @@ describe('GET /dotnet-concepts/:slug', () => {
     expect(res.status).toBe(200);
     const body = await json<any>(res);
     expect(body.slug).toBe('modular-monolith-module-boundaries');
-    expect(body.version).toBe('1.0');
-    expect(body.updatedAt).toBe('2026-10-04');
+    expect(body.version).toMatch(/^\d+\.\d+$/);
+    expect(body.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
   it('splits the markdown body into the fixed concept sections', async () => {

@@ -7,6 +7,7 @@ import { parseMarkdown } from '../../shared/markdown';
 import { getReferenceIcon, mapConceptSections } from '../../shared/concept-sections';
 import { ConceptLinkItem, toConceptLinkItem } from '../../shared/concept-links';
 import { RenderMermaidDirective } from '../../directives/render-mermaid.directive';
+import { RenderConceptVizDirective } from '../../directives/render-concept-viz.directive';
 import { ConceptLabTab } from '../concept-lab-tab/concept-lab-tab';
 import { ConceptActions } from '../concept-actions/concept-actions';
 import { BreadcrumbItem, Breadcrumbs } from '../breadcrumbs/breadcrumbs';
@@ -16,7 +17,7 @@ const DOCUMENTATION_LINKS_TITLE = 'Documentation Links';
 @Component({
   selector: 'app-kubernetes-concept-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RenderMermaidDirective, ConceptActions, ConceptLabTab, RouterLink, Breadcrumbs],
+  imports: [RenderMermaidDirective, RenderConceptVizDirective, ConceptActions, ConceptLabTab, RouterLink, Breadcrumbs],
   templateUrl: './kubernetes-concept-view.html',
   styleUrl: './kubernetes-concept-view.css',
 })

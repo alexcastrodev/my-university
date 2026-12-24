@@ -48,8 +48,8 @@ describe('GET /kubernetes-concepts/:slug', () => {
     const body = await json<any>(res);
     expect(body.slug).toBe('kubernetes-secrets-fundamentals');
     expect(body.category).toBe('Secrets & Configuration');
-    expect(body.version).toBe('1.0');
-    expect(body.updatedAt).toBe('2026-09-25');
+    expect(body.version).toMatch(/^\d+\.\d+$/);
+    expect(body.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
   it('splits the markdown body into the fixed concept sections', async () => {

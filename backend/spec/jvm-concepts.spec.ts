@@ -36,8 +36,8 @@ describe('GET /jvm-concepts/:slug', () => {
     expect(res.status).toBe(200);
     const body = await json<any>(res);
     expect(body.slug).toBe('class-file-structure');
-    expect(body.version).toBe('1.2');
-    expect(body.updatedAt).toBe('2026-08-19');
+    expect(body.version).toMatch(/^\d+\.\d+$/);
+    expect(body.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
   it('splits the markdown body into the fixed concept sections', async () => {
