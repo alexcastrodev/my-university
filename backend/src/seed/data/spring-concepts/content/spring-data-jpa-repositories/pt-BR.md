@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-03
+version: 1.1
+updatedAt: 2026-12-24
 title: Persistindo Dados com Repositórios Spring Data JPA
 summary: Como anotar classes de domínio como entidades JPA e estender CrudRepository entrega uma camada de persistência funcionando sem nenhum código de implementação, e como o Spring Data interpreta nomes de métodos derivados (findByDeliveryZip, readOrdersByDeliveryZipAndPlacedAtBetween) como consultas reais, com @Query como válvula de escape.
 ---
@@ -103,8 +103,8 @@ public class Taco {
 }
 ```
 
-`@GeneratedValue(strategy = GenerationType.AUTO)` deixa o banco atribuir o
-ID; `@PrePersist` roda um callback logo antes da entidade ser salva, que é
+`@GeneratedValue(strategy = GenerationType.AUTO)` deixa o Hibernate escolher como
+criar o ID (no H2 e no PostgreSQL ele usa uma sequence); `@PrePersist` roda um callback logo antes da entidade ser salva, que é
 como `createdAt` é definido sem que quem chama precise se lembrar de fazer
 isso. `Order` segue o mesmo padrão mas adiciona `@Table(name = "Taco_Order")`
 — sem isso, o JPA usaria por padrão uma tabela literalmente chamada `Order`,
@@ -154,7 +154,7 @@ public interface OrderRepository extends CrudRepository<Order, Long> {
 O nome de um método de repositório é interpretado como um **verbo**, um
 **sujeito** opcional, a palavra **By** e um **predicado**. Em
 `readOrdersByDeliveryZipAndPlacedAtBetween`, o verbo é `read` (`find`,
-`read` e `get` são todos sinônimos de "buscar"; `count` retorna um `int` em
+`read` e `get` são todos sinônimos de "buscar"; `count` retorna um `long` em
 vez disso), o sujeito `Orders` é ignorado (o tipo da entidade vem de
 `CrudRepository<Order, Long>`, não do nome do método), e o predicado
 `DeliveryZipAndPlacedAtBetween` casa `deliveryZip` por igualdade e
@@ -179,7 +179,7 @@ explícita:
 ```java
 public interface OrderRepository extends CrudRepository<Order, Long> {
 
-    @Query("Order o where o.deliveryCity='Seattle'")
+    @Query("select o from Order o where o.deliveryCity = 'Seattle'")
     List<Order> readOrdersDeliveredInSeattle();
 }
 ```
@@ -192,12 +192,10 @@ o nome do método vire algo ilegível.
 
 ## Trade-offs
 
-- **`CrudRepository` elimina a implementação do DAO por completo, mas o
-  preço é o silêncio em tempo de compilação** — uma interface de repositório
-  sem nenhuma classe implementando abre mão da chance do compilador detectar
-  uma incompatibilidade; problemas numa query derivada aparecem como uma
-  falha na inicialização (o Spring Data não consegue fazer o parsing do
-  nome do método) em vez de um erro de compilação.
+- **Os erros aparecem na inicialização, e não na compilação.** Um nome errado em um método ou uma JPQL inválida impede a aplicação de iniciar. Um teste que sobe o contexto, como `@DataJpaTest`, pega isso antes do deploy.
+- **Evite `@Data` em entidades com ID gerado.** Ele cria o `hashCode()` com todos os campos. Coloquei um objeto em um `HashSet`, mudei o ID, como acontece no `save()`, e `contains()` respondeu `false`. Ele também lê as listas no `toString()`, o que dispara consultas. Use `@Getter` e `@Setter`.
+- **`save()` com um ID escolhido por você roda dois comandos.** Para salvar um `Ingredient` com o ID `FLTO`, houve um `select` antes do `insert`, porque o Spring Data não sabe se a linha existe. Para muitas linhas, implemente `Persistable` e diga que ela é nova.
+- **As listas só são lidas quando usadas.** Fora de uma transação, ler `taco.getIngredients()` lançou `LazyInitializationException`. Em uma aplicação web o Spring Boot esconde isso, porque mantém a sessão aberta até o fim da requisição (`spring.jpa.open-in-view`, ligado por padrão). O preço são consultas em lugares que ninguém vê.
 - **A derivação de query a partir do nome do método é rápida para
   predicados simples, mas não escala para os complexos** —
   `readOrdersByDeliveryZipAndPlacedAtBetween` já está no limite da

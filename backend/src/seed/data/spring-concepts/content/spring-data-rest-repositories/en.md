@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -146,20 +146,21 @@ themselves):
 public class RecentTacosController {
 
     private final TacoRepository tacoRepo;
+    private final RepositoryEntityLinks links;
 
-    public RecentTacosController(TacoRepository tacoRepo) {
+    public RecentTacosController(TacoRepository tacoRepo, RepositoryEntityLinks links) {
         this.tacoRepo = tacoRepo;
+        this.links = links;
     }
 
-    @GetMapping(path = "/tacos/recent", produces = "application/hal+json")
+    @GetMapping("/tacos/recent")
     public ResponseEntity<CollectionModel<EntityModel<Taco>>> recentTacos() {
         PageRequest page = PageRequest.of(0, 12, Sort.by("createdAt").descending());
         List<Taco> tacos = tacoRepo.findAll(page).getContent();
 
         CollectionModel<EntityModel<Taco>> recentModels = CollectionModel.wrap(tacos);
         recentModels.add(
-            linkTo(methodOn(RecentTacosController.class).recentTacos())
-                .withRel("recents"));
+            links.linkFor(Taco.class).slash("recent").withRel("recents"));
         return ResponseEntity.ok(recentModels);
     }
 }
@@ -168,6 +169,11 @@ public class RecentTacosController {
 With `spring.data.rest.base-path=/api`, `recentTacos()` handles
 `GET /api/tacos/recent` — but it still won't show up as a link on
 `GET /api/tacos` on its own.
+
+Two details that broke older versions of this example, and that I confirmed on Spring Boot 4.2:
+
+- **Do not add `produces = "application/hal+json"`.** With it, a client that sent `Accept: */*` or `application/json` got a 500: the address fell into the generated `/tacos/{id}`, which tried to turn "recent" into a number.
+- **Do not build the link with `linkTo(methodOn(...))`.** It does not know the base path, and gave `/tacos/recent`, an address that does not exist. `RepositoryEntityLinks` gave `/api/tacos/recent`.
 
 ### Adding custom hyperlinks with a `RepresentationModelProcessor`
 
@@ -233,6 +239,8 @@ sequenceDiagram
       void deleteById(Long id);
   }
   ```
+- **Choose what is exposed, instead of what is hidden.** By default, every repository whose interface is `public` becomes an API. With `spring.data.rest.detection-strategy: annotated`, only the ones with `@RepositoryRestResource` do.
+- **Invalid data gives 500, and not 400.** With `@NotBlank` on the name, a `POST` with an empty name answered 500, because the error only appeared when saving. To answer 400, register the validator for the `beforeCreate` and `beforeSave` events in a `RepositoryRestConfigurer`.
 - **Automatic pluralization is convenient until it isn't.** `Taco` becomes
   `/tacoes` with no code written at all — harmless once discovered via the
   API's home resource, but a URL nobody would guess. `@RepositoryRestResource`

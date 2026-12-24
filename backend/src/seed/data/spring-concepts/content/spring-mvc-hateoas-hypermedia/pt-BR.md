@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 title: Habilitando Hipermídia: Spring HATEOAS e o Formato _links/_embedded
 summary: Como o Spring HATEOAS anexa hiperlinks autodescritivos às respostas REST para que os clientes naveguem pela API por nome de relação em vez de URLs fixas, usando RepresentationModel/EntityModel/CollectionModel, os builders de link linkTo(methodOn(...)) e classes RepresentationModelAssembler que produzem o formato JSON HAL com _links/_embedded.
 ---
@@ -103,7 +103,7 @@ public CollectionModel<EntityModel<Taco>> recentTacos() {
     CollectionModel<EntityModel<Taco>> recentResources =
             CollectionModel.wrap(tacos);
 
-    recentResources.add(new Link("http://localhost:8080/design/recent", "recents"));
+    recentResources.add(Link.of("http://localhost:8080/design/recent", "recents"));
     return recentResources;
 }
 ```
@@ -134,6 +134,8 @@ realmente invocado — o builder lê as annotations de mapeamento do método par
 determinar o caminho, combina isso com o caminho base do controller, e
 resolve o hostname a partir do request atual. Nenhuma parte da URL é digitada
 à mão.
+
+**Atrás de um proxy, ligue os cabeçalhos encaminhados.** Os links usam o endereço que a requisição trouxe, que é o interno quando há um balanceador ou nginx na frente. Com `X-Forwarded-Host: shop.com`, os links ainda saíram com `localhost`. Com `server.forward-headers-strategy: framework`, saíram como `https://shop.com/...`. Só ligue isso se um proxy seu reescreve esses cabeçalhos, porque senão é o cliente que escolhe o endereço.
 
 ### Tipos de recurso customizados e assemblers
 

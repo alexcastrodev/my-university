@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 title: Spring Data REST: Repositórios como APIs de Hipermídia
 summary: Como adicionar o spring-boot-starter-data-rest expõe todo repositório Spring Data como uma API REST de hipermídia sem nenhum código de controller, como @RepositoryRestResource e @RestResource ajustam paths e exposição, e como o ResourceProcessor do livro virou o RepresentationModelProcessor de hoje para adicionar links customizados.
 ---
@@ -153,20 +153,21 @@ eles mesmos):
 public class RecentTacosController {
 
     private final TacoRepository tacoRepo;
+    private final RepositoryEntityLinks links;
 
-    public RecentTacosController(TacoRepository tacoRepo) {
+    public RecentTacosController(TacoRepository tacoRepo, RepositoryEntityLinks links) {
         this.tacoRepo = tacoRepo;
+        this.links = links;
     }
 
-    @GetMapping(path = "/tacos/recent", produces = "application/hal+json")
+    @GetMapping("/tacos/recent")
     public ResponseEntity<CollectionModel<EntityModel<Taco>>> recentTacos() {
         PageRequest page = PageRequest.of(0, 12, Sort.by("createdAt").descending());
         List<Taco> tacos = tacoRepo.findAll(page).getContent();
 
         CollectionModel<EntityModel<Taco>> recentModels = CollectionModel.wrap(tacos);
         recentModels.add(
-            linkTo(methodOn(RecentTacosController.class).recentTacos())
-                .withRel("recents"));
+            links.linkFor(Taco.class).slash("recent").withRel("recents"));
         return ResponseEntity.ok(recentModels);
     }
 }
@@ -175,6 +176,11 @@ public class RecentTacosController {
 Com `spring.data.rest.base-path=/api`, `recentTacos()` trata
 `GET /api/tacos/recent` — mas ainda não aparece sozinho como link em
 `GET /api/tacos`.
+
+Dois detalhes que quebravam versões mais antigas deste exemplo, e que confirmei no Spring Boot 4.2:
+
+- **Não coloque `produces = "application/hal+json"`.** Com ele, um cliente que enviava `Accept: */*` ou `application/json` recebia um 500: o endereço caía no `/tacos/{id}` gerado, que tentava transformar "recent" em número.
+- **Não monte o link com `linkTo(methodOn(...))`.** Ele não conhece o path base, e deu `/tacos/recent`, um endereço que não existe. `RepositoryEntityLinks` deu `/api/tacos/recent`.
 
 ### Adicionando hyperlinks customizados com um `RepresentationModelProcessor`
 
@@ -241,6 +247,8 @@ sequenceDiagram
       void deleteById(Long id);
   }
   ```
+- **Escolha o que é exposto, em vez do que é escondido.** Por padrão, todo repositório cuja interface é `public` vira uma API. Com `spring.data.rest.detection-strategy: annotated`, só viram os que têm `@RepositoryRestResource`.
+- **Dados inválidos dão 500, e não 400.** Com `@NotBlank` no nome, um `POST` com nome vazio respondeu 500, porque o erro só apareceu ao salvar. Para responder 400, registre o validador nos eventos `beforeCreate` e `beforeSave` em um `RepositoryRestConfigurer`.
 - **A pluralização automática é conveniente até deixar de ser.** `Taco` vira
   `/tacoes` sem nenhum código escrito — inofensivo assim que descoberto via
   o recurso raiz da API, mas uma URL que ninguém adivinharia. O

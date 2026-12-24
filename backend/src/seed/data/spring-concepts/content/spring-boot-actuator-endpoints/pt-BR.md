@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Spring Boot Actuator: Endpoints Nativos"
 summary: O Actuator adiciona endpoints de prontidão para produção a uma aplicação Spring Boot (/health, /info, /metrics, /env, /beans, /mappings e outros) via HTTP e JMX, além de como expô-los e consumi-los com segurança.
 ---
@@ -105,9 +105,9 @@ management:
     address: 127.0.0.1
 ```
 
-A aplicação continua servindo tráfego de negócio em `server.port`; o Actuator
-só responde em `127.0.0.1:8081`. Esse é o jeito mais barato e efetivo de
-manter `/env` e `/heapdump` fora da internet.
+A aplicação continua respondendo em `server.port`, e o Actuator só em `127.0.0.1:8081`. Isso mantém `/env` e `/heapdump` fora da internet.
+
+**No Kubernetes, não use `address: 127.0.0.1`.** O kubelet chama as probes pelo IP do pod, e pela rede essa porta não respondeu. Tire o `address` e bloqueie a porta com uma NetworkPolicy. Uma probe em outra porta também não percebe quando a porta principal para de responder. Com `management.endpoint.health.probes.add-additional-paths: true`, as probes também respondem na porta principal, em `/livez` e `/readyz`.
 
 ### Exposição: habilitado vs. exposto
 
@@ -218,7 +218,7 @@ management:
   endpoint:
     health:
       probes:
-        enabled: true    # automatic when running on Kubernetes
+        enabled: true    # já é o padrão no Spring Boot 4
       group:
         readiness:
           include: readinessState,db
@@ -332,11 +332,9 @@ $ curl localhost:8081/actuator/env/server.port
 }
 ```
 
-As fontes são listadas em ordem de precedência, o vencedor é elevado ao
-campo `property` de nível superior, e `origin` dá arquivo, linha, e coluna.
-Valores cujas chaves parecem sensíveis (`password`, `secret`, `key`,
-`token`, ...) voltam como `******`; a sanitização é configurável via
-`management.endpoint.env.show-values` e beans `SanitizingFunction`.
+As fontes estão em ordem de prioridade, a vencedora aparece em `property`, e `origin` dá o arquivo e a linha.
+
+**Por padrão, todo valor volta como `******`**, e não só as senhas. No meu teste, até `cor: azul` foi escondido. É assim desde o Spring Boot 3. Para ver valores como os de cima, use `management.endpoint.env.show-values: when-authorized`. Cuidado com `always`: ele mostrou o valor real de uma senha para qualquer um.
 
 `/mappings` é a tabela de roteamento — todo predicado de requisição e o
 método handler por trás dele, incluindo os próprios endpoints do Actuator:
@@ -395,8 +393,9 @@ contagens de bloqueio e espera, e um stack trace — que é como você pega um
 deadlock ou um pool esgotado por threads presas no mesmo monitor.
 Requisite com `Accept: text/plain` para o formato familiar do `jstack`.
 `/heapdump` baixa um arquivo binário HPROF para análise offline numa
-ferramenta como o Eclipse MAT; não é JSON, não é barato, e não é exposto por
-padrão por um bom motivo.
+ferramenta como o Eclipse MAT; não é JSON e contém tudo que estava na memória,
+inclusive senhas. No Spring Boot 4.2, `include: '*'` não basta: ele respondeu 404 até
+eu definir também `management.endpoint.heapdump.access: unrestricted`.
 
 ### Métricas: `/metrics` e `/prometheus`
 
@@ -582,16 +581,7 @@ graph LR
         percentiles-histogram:
           http.server.requests: true   # many more series per URI/status pair
   ```
-- **Endpoints de leitura-escrita são uma válvula de escape operacional e
-  uma superfície de ataque ao mesmo tempo.** `POST /actuator/loggers/{name}`
-  é a forma padrão de tirar logs de debug de uma instância viva sem
-  redeploy, e `POST /actuator/env` pode injetar uma propriedade — mas o
-  mesmo mecanismo permite que qualquer um que alcance o endpoint inunde
-  seu pipeline de logs ou altere configuração. Propriedades definidas via
-  `/env` também se aplicam só à instância que recebeu a requisição e somem
-  no restart, o que as torna um recurso de debug fácil de confundir com uma
-  correção. Definir `management.endpoints.access.max-permitted: read-only`
-  em produção limita toda a categoria numa única linha.
+- **Alguns endpoints mudam a aplicação.** `POST /actuator/loggers/{name}` liga logs de debug sem um novo deploy, mas quem o alcança também pode inundar os logs. `management.endpoints.access.max-permitted: read-only` bloqueia todas as mudanças de uma vez. Mudar uma propriedade com `POST /actuator/env` não faz parte do Spring Boot, que respondeu 405: é um extra do Spring Cloud.
 - **O JSON do Actuator é orientado a máquina, então geralmente precisa de
   algo por cima.** Ler uma resposta de `/beans` ou `/threaddump` a olho nu
   é desagradável, e `/metrics` não tem histórico algum — um meter, um

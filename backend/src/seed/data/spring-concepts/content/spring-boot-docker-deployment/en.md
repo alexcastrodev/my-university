@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -142,12 +142,32 @@ COPY --from=builder /builder/extracted/application/ ./
 ENTRYPOINT ["java", "-jar", "application.jar"]
 ```
 
-Now a code-only change invalidates only the last `COPY`. The dependency layer —
-the large one — keeps its digest, so the registry push and the node's pull move
-kilobytes instead of tens of megabytes. The `application.jar` started here is
-*not* the uber JAR: it is a thin JAR of application code with classpath
-references to the extracted dependency directories, which is also why this
-layout starts faster and plays well with CDS/AOT caching.
+Now a change in the code replaces only the last layer. With a small test application, the dependencies had 54.6 MB and the code 28.7 KB. The `application.jar` here is a small JAR that points to the libraries in the `lib` folder.
+
+### Faster startup with the AOT cache, and without root
+
+On Java 25, the image can carry an AOT cache: a training run during the build records the classes already loaded. Replace the end of the `Dockerfile` with this, and use a Java 25 image such as `eclipse-temurin:25-jre` in both stages:
+
+```dockerfile
+RUN java -XX:AOTCacheOutput=app.aot -Dspring.context.exit=onRefresh -jar application.jar
+RUN useradd --system app
+USER app
+ENTRYPOINT ["java", "-XX:AOTCache=app.aot", "-jar", "application.jar"]
+```
+
+I started the same application three times in each format:
+
+| Format | Startup |
+|---|---|
+| fat JAR | 1.9 to 2.1 s |
+| extracted layers | 1.7 to 1.9 s |
+| extracted layers and AOT cache | 0.6 to 0.7 s |
+
+The cache added 108 MB to the image, and it only works with the same JVM that created it. The training run starts the Spring context, so an application that connects to a database at startup needs a profile without it for the build.
+
+Without the `USER` line, the program runs as root inside the container. On Alpine, the command is `adduser -S app`.
+
+**Choose the heap size.** In a container limited to 512 MB, the JVM used only 128 MB of heap, which is 25%. Adjust it with `-XX:MaxRAMPercentage=70`, and leave the rest for threads and other memory outside the heap.
 
 ```mermaid
 flowchart LR

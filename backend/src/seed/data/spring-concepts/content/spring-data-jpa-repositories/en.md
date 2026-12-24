@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-03
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -99,8 +99,8 @@ public class Taco {
 }
 ```
 
-`@GeneratedValue(strategy = GenerationType.AUTO)` lets the database assign
-the ID; `@PrePersist` runs a callback right before the entity is saved,
+`@GeneratedValue(strategy = GenerationType.AUTO)` lets Hibernate choose how to
+create the ID (on H2 and PostgreSQL it uses a sequence); `@PrePersist` runs a callback right before the entity is saved,
 which is how `createdAt` gets set without the caller having to remember to
 do it. `Order` follows the same pattern but adds `@Table(name = "Taco_Order")`
 — without it, JPA would default to a table literally named `Order`, which
@@ -150,7 +150,7 @@ public interface OrderRepository extends CrudRepository<Order, Long> {
 A repository method name is parsed as a **verb**, an optional **subject**,
 the word **By**, and a **predicate**. In
 `readOrdersByDeliveryZipAndPlacedAtBetween`, the verb is `read` (`find`,
-`read`, and `get` are all synonyms for "fetch"; `count` returns an `int`
+`read`, and `get` are all synonyms for "fetch"; `count` returns a `long`
 instead), the subject `Orders` is ignored (the entity type comes from
 `CrudRepository<Order, Long>`, not from the method name), and the predicate
 `DeliveryZipAndPlacedAtBetween` matches `deliveryZip` by equality and
@@ -175,7 +175,7 @@ in a method name, `@Query` takes an explicit JPQL string instead:
 ```java
 public interface OrderRepository extends CrudRepository<Order, Long> {
 
-    @Query("Order o where o.deliveryCity='Seattle'")
+    @Query("select o from Order o where o.deliveryCity = 'Seattle'")
     List<Order> readOrdersDeliveredInSeattle();
 }
 ```
@@ -188,11 +188,10 @@ unreadable.
 
 ## Trade-offs
 
-- **`CrudRepository` eliminates the DAO implementation entirely, but the
-  price is compile-time silence** — a repository interface with zero
-  implementing classes gives up the chance for the compiler to catch a
-  mismatch; problems in a derived query surface as a startup failure
-  (Spring Data can't parse the method name) rather than a compile error.
+- **Errors appear at startup, and not at compile time.** A wrong name in a method or an invalid JPQL prevents the application from starting. A test that starts the context, such as `@DataJpaTest`, catches this before the deploy.
+- **Avoid `@Data` on entities with a generated ID.** It creates `hashCode()` with all the fields. I put an object in a `HashSet`, changed the ID, as happens in `save()`, and `contains()` answered `false`. It also reads the lists in `toString()`, which triggers queries. Use `@Getter` and `@Setter`.
+- **`save()` with an ID chosen by you runs two commands.** To save an `Ingredient` with the ID `FLTO`, there was a `select` before the `insert`, because Spring Data does not know whether the row exists. For many rows, implement `Persistable` and say that it is new.
+- **Lists are only read when used.** Outside a transaction, reading `taco.getIngredients()` threw `LazyInitializationException`. In a web application Spring Boot hides this, because it keeps the session open until the end of the request (`spring.jpa.open-in-view`, on by default). The price is queries in places that nobody sees.
 - **Query derivation from method names is fast for simple predicates but
   doesn't scale to complex ones** — `readOrdersByDeliveryZipAndPlacedAtBetween`
   is already at the edge of readability; anything with more conditions is

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -98,7 +98,7 @@ public CollectionModel<EntityModel<Taco>> recentTacos() {
     CollectionModel<EntityModel<Taco>> recentResources =
             CollectionModel.wrap(tacos);
 
-    recentResources.add(new Link("http://localhost:8080/design/recent", "recents"));
+    recentResources.add(Link.of("http://localhost:8080/design/recent", "recents"));
     return recentResources;
 }
 ```
@@ -129,6 +129,8 @@ than actually invoked — the builder reads the method's mapping annotations to
 determine the path, combines it with the controller's base path, and resolves
 the hostname from the current request. No portion of the URL is typed by
 hand.
+
+**Behind a proxy, turn on the forwarded headers.** The links use the address that the request brought, which is the internal one when there is a load balancer or nginx in front. With `X-Forwarded-Host: shop.com`, the links still came out with `localhost`. With `server.forward-headers-strategy: framework`, they came out as `https://shop.com/...`. Only turn it on if a proxy of yours rewrites these headers, because otherwise the client chooses the address.
 
 ### Custom resource types and assemblers
 

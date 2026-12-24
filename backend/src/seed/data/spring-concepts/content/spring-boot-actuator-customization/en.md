@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -414,9 +414,9 @@ which is why their operations are annotated `@ReadOperation`,
 ```java
 package tacos.ingredients;
 
-import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.springframework.boot.actuate.endpoint.annotation.DeleteOperation;
 import org.springframework.boot.actuate.endpoint.annotation.Endpoint;
 import org.springframework.boot.actuate.endpoint.annotation.ReadOperation;
@@ -427,7 +427,7 @@ import org.springframework.stereotype.Component;
 @Endpoint(id = "notes")
 public class NotesEndpoint {
 
-    private final List<Note> notes = new ArrayList<>();
+    private final List<Note> notes = new CopyOnWriteArrayList<>();   // several requests at once
 
     @ReadOperation
     public List<Note> notes() {
@@ -442,7 +442,7 @@ public class NotesEndpoint {
 
     @DeleteOperation
     public List<Note> deleteNote(int index) {
-        if (index < notes.size()) {
+        if (index >= 0 && index < notes.size()) {   // -1 gave a 500
             notes.remove(index);
         }
         return notes;
@@ -512,6 +512,7 @@ unprotected — a security control that fails *open* on a configuration change.
 import org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
 
@@ -521,6 +522,7 @@ import static org.springframework.security.config.Customizer.withDefaults;
 public class ActuatorSecurityConfiguration {
 
     @Bean
+    @Order(1)
     SecurityFilterChain actuatorSecurity(HttpSecurity http) throws Exception {
         http.securityMatcher(EndpointRequest.toAnyEndpoint());
         http.authorizeHttpRequests(requests -> requests
@@ -531,9 +533,26 @@ public class ActuatorSecurityConfiguration {
 }
 ```
 
-`securityMatcher(EndpointRequest.toAnyEndpoint())` scopes this entire filter
-chain to Actuator, leaving the application's own chains untouched. The matcher
-composes three ways:
+`securityMatcher(EndpointRequest.toAnyEndpoint())` makes this chain valid only for Actuator.
+
+**This chain alone leaves the rest of the application open.** When you declare any `SecurityFilterChain`, Spring Boot removes its default one, which asked for a login everywhere. With only the class above, a business page that used to answer 401 started to answer 200 without a login. Always declare a second chain for the other paths:
+
+```java
+@Bean
+SecurityFilterChain appSecurity(HttpSecurity http) throws Exception {
+    http.authorizeHttpRequests(requests -> requests
+            .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+            .anyRequest().authenticated());
+    http.formLogin(withDefaults());
+    return http.build();
+}
+```
+
+The line with `DispatcherType.ERROR` keeps the right answers: without it, the error page itself asked for a login, and Actuator answered 302 in place of 401 and 403.
+
+Put `@Order(1)` on the Actuator chain, so that it is checked first. And note that CSRF protection is on: `POST /actuator/loggers/...` with the right user and password answered 403. If only tools with a password call these endpoints, and never a browser, turn it off in the Actuator chain with `http.csrf(csrf -> csrf.disable())`.
+
+The matcher can be used in three ways:
 
 ```java
 // everything except the two endpoints probes need unauthenticated

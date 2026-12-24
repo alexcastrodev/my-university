@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Containerizando Spring Boot: Dockerfiles, JARs em Camadas e Buildpacks"
 summary: Empacotando uma aplicação Spring Boot como imagem OCI: o Dockerfile escrito à mão do livro, os JARs em camadas que fazem o cache de build do Docker funcionar de verdade, e o spring-boot:build-image como alternativa sem Dockerfile baseada em Cloud Native Buildpacks.
 ---
@@ -147,13 +147,32 @@ COPY --from=builder /builder/extracted/application/ ./
 ENTRYPOINT ["java", "-jar", "application.jar"]
 ```
 
-Agora uma mudança só de código invalida apenas o último `COPY`. A camada de
-dependências — a grande — mantém seu digest, então o push no registry e o pull
-do node movem kilobytes em vez de dezenas de megabytes. O `application.jar`
-iniciado aqui *não* é o uber JAR: é um JAR fino de código de aplicação com
-referências de classpath para os diretórios de dependências extraídos, o que
-também é por que esse layout inicia mais rápido e funciona bem com cache de
-CDS/AOT.
+Agora uma mudança no código troca só a última camada. Com uma aplicação pequena de teste, as dependências tinham 54,6 MB e o código 28,7 KB. O `application.jar` aqui é um JAR pequeno que aponta para as bibliotecas na pasta `lib`.
+
+### Início mais rápido com o AOT cache, e sem root
+
+No Java 25, a imagem pode levar um AOT cache: uma execução de treino durante o build grava as classes já carregadas. Troque o final do `Dockerfile` por isto, e use uma imagem de Java 25, como `eclipse-temurin:25-jre`, nos dois estágios:
+
+```dockerfile
+RUN java -XX:AOTCacheOutput=app.aot -Dspring.context.exit=onRefresh -jar application.jar
+RUN useradd --system app
+USER app
+ENTRYPOINT ["java", "-XX:AOTCache=app.aot", "-jar", "application.jar"]
+```
+
+Iniciei a mesma aplicação três vezes em cada formato:
+
+| Formato | Início |
+|---|---|
+| fat JAR | 1,9 a 2,1 s |
+| camadas extraídas | 1,7 a 1,9 s |
+| camadas extraídas e AOT cache | 0,6 a 0,7 s |
+
+O cache acrescentou 108 MB à imagem, e só funciona com a mesma JVM que o criou. A execução de treino inicia o contexto do Spring, então uma aplicação que conecta no banco ao iniciar precisa de um profile sem ele para o build.
+
+Sem a linha `USER`, o programa roda como root dentro do contêiner. No Alpine, o comando é `adduser -S app`.
+
+**Escolha o tamanho do heap.** Em um contêiner limitado a 512 MB, a JVM usou só 128 MB de heap, que são 25%. Ajuste com `-XX:MaxRAMPercentage=70`, e deixe o resto para threads e outras memórias fora do heap.
 
 ```mermaid
 flowchart LR
