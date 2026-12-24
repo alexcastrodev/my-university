@@ -4520,7 +4520,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "The on-disk machinery underneath Cassandra's write path: how a memtable accumulates writes in memory and flushes to an immutable SSTable, why SSTables must then be merged through compaction (SizeTiered/Leveled/TimeWindow, each a different workload trade-off), how Bloom filters let a read skip an SSTable without touching disk, and how tombstones and gc_grace_seconds interact with compaction to age out deletes — plus a book-vs-today note on Cassandra 5.0's opt-in Unified Compaction Strategy.",
+    "summary": "The files of Cassandra, why the disk grows when deleting, and how to choose the compaction.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -4682,7 +4682,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How to turn data volume, replication factor, and topology into an actual deployment plan: choosing SimpleStrategy vs NetworkTopologyStrategy for rack- and DC-aware replica placement, deriving node count from the book's storage formula and 1 TB/node guideline, and the hardware and network decisions (CPU/RAM, SSD vs HDD, JBOD vs RAID, avoiding load balancers) that back each node.",
+    "summary": "How many servers a Cassandra needs: the calculation by disk, by traffic and by failure.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -4736,7 +4736,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Explains Storage-Attached Indexing (SAI), Cassandra 5.0's storage-engine-integrated secondary index: what it fixes about the older built-in secondary index (2i) and materialized views (cardinality cliffs, tombstone failures, per-column storage cost, denormalization consistency risk), how per-SSTable index attachment works mechanically, CQL syntax, and its newer text-analysis and vector-search (ANN) angles, plus where its limits still push you back toward query-first table design.",
+    "summary": "The new index of Cassandra 5: when it helps, what it does not accept and how much it costs.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -4795,7 +4795,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Cassandra's original built-in secondary index (2i) and materialized views, the two mechanisms for querying on a non-partition-key column before Storage-Attached Indexing existed: 2i's cluster-wide fan-out and hard cardinality/tombstone limits, SASI's partial per-SSTable fix, and materialized views' automatic-denormalization trade against write-path cost and the book's own admitted immaturity — the exact gap the sibling SAI concept closes.",
+    "summary": "Four ways to answer a second search in Cassandra, and why views come turned off.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -4844,7 +4844,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Explains Cassandra 5.0's native vector search: the VECTOR<type, dimension> CQL type that stores an embedding as a normal fixed-length column value, and the ORDER BY ... ANN OF ... query that finds its approximate nearest neighbors. Shows that vector search is not a separate subsystem but Storage-Attached Indexing (SAI) applied to vectors — same CREATE INDEX ... USING 'sai' syntax, same per-SSTable attachment and query-planner behavior as SAI's text and numeric indexes, but backed by a JVector graph (a close cousin of HNSW, inspired by DiskANN) instead of a trie or k-d tree.",
+    "summary": "Search by meaning in Cassandra 5, and why to measure how many correct results it finds.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -5701,7 +5701,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "Cassandra's opt-in, pluggable security model: PasswordAuthenticator and the default cassandra/cassandra superuser for authentication, CassandraAuthorizer and role-based GRANT/REVOKE for authorization, and TLS via server_encryption_options and client_encryption_options for node-to-node and client-to-node encryption in transit — plus why SSTable-level encryption at rest still isn't in open-source Cassandra even at 5.0.",
+    "summary": "How to close a Cassandra that comes open, and what the permission to write also allows.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -7204,7 +7204,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How to actually look inside a running Cassandra node: the JMX/MBean layer (StorageServiceMBean, CompactionManagerMBean, GossiperMBean) that exposes internal state, the nodetool commands built on it (status, info, tpstats, compactionstats, tablestats), and the virtual tables feature (system_views, system_virtual_schema) that lets you query that same state with plain CQL — plus Dropwizard metrics, log configuration, and full query logging.",
+    "summary": "Which numbers of Cassandra to follow, with nodetool and with a common SELECT.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -7258,7 +7258,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Covers the operator-run maintenance that keeps a Cassandra cluster healthy: anti-entropy repair via nodetool repair (full vs incremental, sequential vs parallel, primary-range and subrange repair, Merkle trees and overstreaming), the node lifecycle (adding nodes and data centers, diagnosing and replacing failed nodes, decommission/removenode/assassinate in order of preference), and backup/restore via snapshots and incremental backups (hard-linked SSTables, sstableloader, schema exclusion caveat).",
+    "summary": "Weekly repair, exchange of nodes and backup in Cassandra, with the commands in the correct order.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -7307,7 +7307,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "The tuning levers that sit on top of Cassandra's LSM-tree storage engine: key/row/chunk/counter caches and when each one actually helps, compaction throughput throttling and concurrency for when SSTable backlogs build up, and JVM heap/GC settings, with a book-vs-today check confirming Cassandra 5.0 now ships G1GC as the default (not the book's CMS) since CMS was removed entirely in JDK 14.",
+    "summary": "The order in which to investigate a slow Cassandra, and the few configurations worth changing.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -8210,7 +8210,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Building a real Cassandra client with the Java driver: a single long-lived CqlSession built with the fluent builder, why PreparedStatement beats SimpleStatement for more than convenience (one-time preparation, token-aware routing, injection protection), the QueryBuilder and annotation-driven object mapper as higher-level alternatives, and async execution with CompletionStage — plus what changed since the book's 4.0-era coverage now that the driver is Apache-governed under org.apache.cassandra on the 4.19.x line.",
+    "summary": "Cassandra in Java: prepared commands, parallel writes with a limit, and defaults that surprise.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -8269,7 +8269,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Migrating to Cassandra is a re-modeling exercise, not a table-for-table port: the book's direct-translation patterns (entities to tables, join tables to mapped tables or collapsed UDTs, loose types to UDTs) still have to pass through the query-first methodology, plus the strangler pattern for adapting the application and dual-write/CDC for zero-downtime cutover. Integrating outward, Kafka Connect's DataStax sink connector streams events into Cassandra (with CDC-out remaining the harder, still-partially-solved direction), and the spark-cassandra-connector runs data-local analytics over Cassandra tables without a separate ETL pipeline — plus what changed since 2022 now that the Spark connector has moved to Apache governance and Debezium has largely closed the CDC-out gap the book left open.",
+    "summary": "How to move from a relational database to Cassandra without stopping, and the use of Kafka and Spark.",
     "publishedAt": "2026-08-20",
     "references": [
       {
