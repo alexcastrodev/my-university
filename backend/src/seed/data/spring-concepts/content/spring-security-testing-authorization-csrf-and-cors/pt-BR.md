@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Testando Authorization, CSRF e CORS com spring-security-test"
 summary: Como verificar a configuração do Spring Security em testes. Method security (@PreAuthorize/@PostAuthorize/@PreFilter/@PostFilter) é testada sem MockMvc, injetando o bean protegido, chamando-o sob @WithMockUser e esperando AuthenticationException sem principal e AccessDeniedException com a authority errada. CSRF é testado com SecurityMockMvcRequestPostProcessors.csrf() e suas variantes asHeader() e useInvalidToken(), sendo o teste mais valioso o POST sem token esperando 403. CORS é testado montando à mão o preflight do navegador como uma requisição OPTIONS com Origin e Access-Control-Request-Method e verificando os headers Access-Control-Allow-Origin/Allow-Methods da resposta, tudo dependendo de a security filter chain estar de fato ligada ao MockMvc via @AutoConfigureMockMvc ou SecurityMockMvcConfigurers.springSecurity(). Do livro para hoje, o código de teste mudou pouco: @EnableGlobalMethodSecurity virou @EnableMethodSecurity, os interceptors agora lançam AuthorizationDeniedException (que estende AccessDeniedException desde a 6.3, então as asserções existentes continuam passando), csrf() não mudou apesar do mascaramento XOR/BREACH padrão da 6.0, o preflight feito à mão continua sendo a única abordagem para CORS, e a origem coringa esperada pelo livro não vale mais com allowedOriginPatterns, que ecoa a origem que casou.
 ---
@@ -177,6 +177,7 @@ class CsrfTests {
   }
 
   @Test
+  @WithMockUser
   void helloPostWithCsrfTokenIsOk() throws Exception {
     mvc.perform(post("/hello").with(csrf()))
         .andExpect(status().isOk());
@@ -216,6 +217,17 @@ renderiza o input escondido ou se o seu cookie repository de fato alcança
 o frontend. Essa ponta da história precisa de um `GET` que assere que o
 token renderizado está presente, ou de um teste de browser de verdade.
 
+O teste com o token precisa de `@WithMockUser`: o CSRF é conferido primeiro e o login depois, então sem usuário a resposta é 401.
+
+**O servidor real pode responder 401 onde o teste diz 403.** O `MockMvc` não passa pela página de erro. Fiz o mesmo `POST`, com o usuário certo e sem token:
+
+| Como | Status |
+|---|---|
+| `MockMvc` | 403 |
+| servidor real (`RANDOM_PORT`) | 401 |
+
+No servidor real, o 403 vai para `/error`, que também pede login. Para ter o mesmo código nos dois, libere `DispatcherType.ERROR`, como mostrado em `spring-security-csrf-protection`.
+
 ### Testando CORS: reproduzindo o preflight à mão
 
 A seção 20.7 (p. 511-512) faz uma observação que generaliza bem: CORS não
@@ -250,11 +262,7 @@ class CorsTests {
 }
 ```
 
-Os dois nomes de header são exigidos para que o request seja tratado como
-um preflight — `Origin` sozinho o torna um `OPTIONS` simples e nenhum
-processamento CORS acontece, o que produz uma falha confusa de "o header
-simplesmente não está lá" que parece uma configuração CORS quebrada em vez
-de um teste quebrado.
+Envie os dois headers. Só com `Origin`, a requisição não é um preflight: é um `OPTIONS` normal, e a regra de CORS a recusou com 403, porque `OPTIONS` não estava na lista de métodos permitidos.
 
 A asserção `status().isOk()` merece seu lugar por uma razão específica
 discutida em `spring-security-cors-configuration`: requests de preflight
@@ -290,8 +298,7 @@ CORS não asseram nada — um `POST` sem token retorna `200` porque nenhum
 teste passando só no caso do CSRF, que é precisamente o caso em que um
 verde falso é perigoso.
 
-Com Spring Boot, `@AutoConfigureMockMvc` conecta os filters para você. Sem
-Boot, aplique o configurer explicitamente:
+Com o Spring Boot 4, `@AutoConfigureMockMvc` coloca os filtros, mas só se `spring-boot-starter-security-test` estiver no projeto. Sem Spring Boot, coloque você mesmo:
 
 ```java
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -316,16 +323,18 @@ visível para o request. Duas formas de acidentalmente perder isso:
   "meus testes de controller todos falham com 401" que silenciosamente
   converte toda asserção de segurança da classe num no-op.
 
-Method security é diferente e não depende de nada disso, já que é AOP em
-vez de filters — mas tem sua própria versão da mesma armadilha.
-`@EnableMethodSecurity` vive numa classe `@Configuration`, e slice tests
-como `@WebMvcTest` não carregam classes `@Configuration` arbitrárias. Numa
-slice, importe-a explicitamente, ou use `@SpringBootTest` como o livro
-faz:
+**`@WebMvcTest` não carrega as suas regras de segurança.** Ele ignora as suas classes `@Configuration` e usa a segurança padrão do Spring Boot. Chamei dois endpoints com um usuário que só tinha a authority `read`:
+
+| Endpoint | Sem `@Import` | Com `@Import` |
+|---|---|---|
+| `/admin`, com `hasRole("ADMIN")` | **200** | 403 |
+| método com `@PreAuthorize("hasAuthority('write')")` | **200** | 403 |
+
+Importe as classes, ou use `@SpringBootTest`:
 
 ```java
 @WebMvcTest(NameController.class)
-@Import(MethodSecurityConfig.class)   // otherwise @PreAuthorize is simply not enforced
+@Import({ SecurityConfig.class, MethodSecurityConfig.class })
 class NameControllerTests { }
 ```
 
