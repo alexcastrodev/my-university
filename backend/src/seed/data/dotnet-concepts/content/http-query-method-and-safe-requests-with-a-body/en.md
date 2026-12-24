@@ -1,247 +1,115 @@
 ---
-version: 1.0
-updatedAt: 2026-11-12
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Some searches do not fit in a URL: a filter with dozens of fields, a list of ids,
-a structured query in JSON. The usual escape is `POST /products/search`, which
-works, but tells every client, proxy and cache that the request may change state,
-so none of them can retry it blindly or cache the answer. The HTTP `QUERY` method
-(RFC 10008) was written for exactly this case: a request with a body that is
-**safe and idempotent**. The goal is to understand what the standard says, how to
-map and call `QUERY` in ASP.NET Core 11 and `HttpClient`, what the framework does
-for you (and what it does not: caching, CORS), and how far you can rely on it
-today, with the checks I ran separated from what only the documentation claims.
+You have a search with a filter of thirty fields. Which verb to use?
+
+| | Accepts a body? | Can be repeated without fear? |
+|---|---|---|
+| `GET` | No | Yes |
+| `POST` | Yes | No |
+| **`QUERY`** | **Yes** | **Yes** |
+
+`QUERY` is a new method of HTTP, published in 2026 ([RFC 10008](https://www.rfc-editor.org/rfc/rfc10008)). It says: "I have a body, but I only want to read".
+
+The difference appears when a server redirects. I sent both to the same address:
+
+```text
+302 with POST    arrived as GET, without the filter
+302 with QUERY   arrived as QUERY, with the filter
+```
+
+This lesson shows how to use it in .NET, and where it does not work yet.
 
 ## Use Cases
 
-- A search endpoint whose filter is a JSON document, too big or too structured for
-  a query string, that you want to keep retryable.
-- Service-to-service reads where you control the client, the server and the proxies
-  in between, so a new method is cheap to adopt.
-- Reviewing an API that already exposes `POST /search` and deciding whether
-  `QUERY` is worth adding next to it.
-- Explaining why a browser, a CDN or a code generator rejects or ignores an
-  operation that uses a method it does not know.
+- A search with a large filter, in JSON.
+- Readings between services that are yours.
+- Understanding what this method is when you find it.
 
 ## Deep Dive
 
-### What the standard says
+I ran the examples on .NET 10.0.16 and 11.0.1.
 
-RFC 10008, "The HTTP QUERY Method", is a Standards Track document (Proposed
-Standard, published in June 2026, after years as the draft
-`safe-method-w-body`). Its core points:
+### In the server
 
-- `QUERY` is **safe** (it does not change server state) and **idempotent**, and
-  the query is the request content, like `POST`, not the URI.
-- The server must fail a request with a missing or inconsistent `Content-Type`
-  (`400`, or `415` for a type it does not support) and must not sniff the content.
-  Valid content that cannot be processed is `422`. An unacceptable `Accept` is `406`.
-- Responses are **cacheable**, and the cache key must include the request content.
-- A `2xx` may carry `Content-Location` (where a `GET` fetches these results) or
-  `Location` (an equivalent resource that a `GET` can repeat the query on).
-- The `Accept-Query` response header lists the media types a resource accepts for
-  `QUERY`, which is how a client discovers support.
-- CORS: `QUERY` is not a CORS-safelisted method, so a browser always sends a
-  preflight.
-
-### Why GET with a body is not the answer
-
-HTTP semantics (RFC 9110) give no meaning to content in a `GET` request, and some
-implementations reject it or drop it. The Fetch standard used by browsers throws
-a `TypeError` if you pass a body to a `GET` (from the specification, not something
-I ran). Proxies and caches key a `GET` on the
-URL alone, so two `GET`s with different bodies could be served the same cached
-answer. `QUERY` fixes both sides: the body is part of the meaning of the method
-and part of the cache key.
-
-| Option | Body | Safe/idempotent | Cache key | Works everywhere today |
-|---|---|---|---|---|
-| `GET /products?category=Books` | no | yes | URL | yes |
-| `GET` with a body | undefined | yes | URL only | no |
-| `POST /products/search` | yes | no | not cached by default | yes |
-| `QUERY /products` | yes | yes | URL plus body | no (see the last section) |
-
-### Mapping QUERY in a minimal API
-
-There is no `MapQuery` in .NET 11. I listed the `Map*` extensions on the endpoint
-builder in the 11.0.100 SDK: `MapGet`, `MapPost`, `MapPut`, `MapDelete`,
-`MapPatch`, `MapMethods`, `Map`, `MapGroup` and `MapFallback`. `MapMethods` takes
-the method names, and `HttpMethods.Query` (a string constant with the value
-`QUERY`) and `HttpMethods.IsQuery(...)` exist in `Microsoft.AspNetCore.Http`.
+There is no `MapQuery`. Use `MapMethods`:
 
 ```csharp
-app.MapMethods("/products", [HttpMethods.Query],
-    ([FromBody] ProductFilter filter, Catalog catalog, HttpResponse response) =>
-    {
-        response.Headers["Accept-Query"] = "application/json";
-        return catalog.Search(filter);
-    });
+app.MapMethods("/products", ["QUERY"], ([FromBody] ProductFilter filter, Catalog catalog) =>
+    catalog.Search(filter));
 ```
 
-Parameter binding treats the body of a `QUERY` like the body of a `POST`, and the
-RFC's error cases come out right without code: a non-JSON `Content-Type` gave
-`415`, a missing body gave `400`, and malformed JSON gave `400`. A `GET` on a
-route that only maps `QUERY` answered `405` with `Allow: QUERY`, so a client can
-learn the method from the error. You can map `GET` and `QUERY` on the same path:
-they are separate endpoints.
+It works on .NET 10 too. The errors come out right alone:
 
-### Calling it with HttpClient
+| Request | Answer |
+|---|---|
+| Body that is not JSON | 415 |
+| `GET` on the same address | 405, with `Allow: QUERY` |
 
-`HttpMethod.Query` exists in .NET 11. Before it you had to write
-`new HttpMethod("QUERY")`, which still works on older runtimes.
+### In the client
 
 ```csharp
-using var request = new HttpRequestMessage(HttpMethod.Query, "/products")
+var request = new HttpRequestMessage(new HttpMethod("QUERY"), "/products")
 {
-    Content = JsonContent.Create(filter),
+    Content = JsonContent.Create(filter)
 };
-using var response = await http.SendAsync(request);
+var answer = await http.SendAsync(request);
 ```
 
-There are no `HttpClient.QueryAsync` or `QueryAsJsonAsync` helpers, so you go
-through `SendAsync`, as for any method without a shortcut.
+On .NET 11, you can write `HttpMethod.Query`.
 
-Redirects are where the new semantics show. I called a server that redirected with
-each code and compared `POST` and `QUERY` on the default `HttpClient`:
+### It is a promise
 
-```text
-POST  301 -> GET   (body dropped)      QUERY 301 -> QUERY  (body resent)
-POST  302 -> GET   (body dropped)      QUERY 302 -> QUERY  (body resent)
-POST  303 -> GET                       QUERY 303 -> GET
-POST  307 -> POST  (body resent)       QUERY 307 -> QUERY  (body resent)
-POST  308 -> POST  (body resent)       QUERY 308 -> QUERY  (body resent)
-```
+Nobody checks whether your route only reads. But whoever receives a `QUERY` believes in it, and can repeat it: the resilience library of .NET, configured to not repeat dangerous methods, repeated the `QUERY` and not the `POST`. **Never record anything in this route.**
 
-That matches the RFC: the old rule that turns `POST` into `GET` after `301` and
-`302` does not apply to `QUERY`, and `303` is how a server says "fetch the result
-with a `GET` at `Location`".
+### Cache
 
-### Safe and idempotent: what that buys you
+It should be possible to keep the answer, but .NET does not do it alone. With `.CacheOutput()`, two equal requests ran my route **twice**.
 
-Nothing in ASP.NET Core checks that a `QUERY` handler really is read-only. The
-guarantee is a promise your code makes, and clients act on it. A concrete case is
-retry. With `Microsoft.Extensions.Http.Resilience` (10.11.0, running on
-`net11.0`) and `DisableForUnsafeHttpMethods()` on the retry options, a server that
-always answered `503` was called this many times (one try plus two retries):
-
-```text
-GET    attempts=3
-PUT    attempts=1
-POST   attempts=1
-QUERY  attempts=3
-```
-
-`QUERY` was retried like `GET`, which is the point of the method, and the reason
-a `QUERY` handler must never write. Compare with the idempotency keys you add to
-`POST` in the REST semantics concept: `QUERY` does not need them.
-
-### Caching
-
-The RFC makes `QUERY` responses cacheable with the body in the key. ASP.NET Core
-output caching does not do that by default. With `.CacheOutput()` on a `QUERY`
-endpoint, three identical requests ran the handler three times (a counter in the
-handler went 1, 2, 3): the default policy only stores `GET` and `HEAD`.
-
-A custom `IOutputCachePolicy` can opt in, and it must put the body in the key. I
-hashed the body, rewound the stream so binding still works, and varied by the hash:
+If you need it, write a policy that includes the body in the key:
 
 ```csharp
 public async ValueTask CacheRequestAsync(OutputCacheContext context, CancellationToken ct)
 {
     var request = context.HttpContext.Request;
-    if (!HttpMethods.IsQuery(request.Method)) return;
+    if (request.Method != "QUERY") return;
 
     request.EnableBuffering();
     var hash = Convert.ToHexString(await SHA256.HashDataAsync(request.Body, ct));
-    request.Body.Position = 0;
+    request.Body.Position = 0;                              // so that the route can read it
 
-    context.CacheVaryByRules.VaryByValues["body"] = hash;
-    context.EnableOutputCaching = true;
-    context.AllowCacheLookup = true;
-    context.AllowCacheStorage = true;
+    context.CacheVaryByRules.VaryByValues["body"] = hash;   // a different filter, a different answer
+    context.EnableOutputCaching = context.AllowCacheLookup = context.AllowCacheStorage = true;
 }
 ```
 
-With it, the same body was served from cache (`Age` header present, handler ran
-once) and a different body ran the handler again. Without the hash in the key, two
-different filters would share one entry, which is the bug the RFC warns about.
-Buffering and hashing every body has a cost, so cap the request size. Browser and
-CDN caches follow their own rules; I did not test any of them.
+Without the hash of the body, two different filters would receive the same answer.
 
-### CORS
+### From the browser
 
-Because `QUERY` is not safelisted, every cross-origin call from a browser starts
-with an `OPTIONS` preflight, even when the body is small. The policy has to list
-the method and the `Content-Type` header:
+It always asks for permission first (*preflight*). Put the method in the CORS:
 
 ```csharp
-builder.Services.AddCors(o => o.AddPolicy("spa", p => p
-    .WithOrigins("https://app.test")
-    .WithMethods("GET", "QUERY")
-    .WithHeaders("Content-Type")));
+policy.WithOrigins("https://shop.com")
+      .WithMethods("GET", "QUERY")
+      .WithHeaders("Content-Type");
 ```
 
-With `Access-Control-Request-Method: QUERY` and the right origin, the response was
-`204` with `Access-Control-Allow-Methods` containing `QUERY`. A policy that only
-allowed `GET` answered the same preflight with `Allow-Methods: GET`, which a
-browser reads as a refusal. (I checked the headers with `curl` and in tests, not
-in a real browser.)
+### Why wait a little
 
-### OpenAPI 3.2 against 3.1
+Between the client and you there may be a proxy, a firewall or a CDN that does not know `QUERY`, and refuses it. I did not test these cases. So:
 
-OpenAPI 3.1 has no slot for `QUERY` in a path item: it knows `get`, `put`, `post`,
-`delete`, `options`, `head`, `patch` and `trace`. OpenAPI 3.2 added a `query` key.
-.NET 11 writes `3.2.0` by default, and an endpoint mapped with `QUERY` appears as
-`"query"` there, while pinning `OpenApi3_1` moves it under
-`x-oai-additionalOperations`. The OpenAPI concept shows both documents, so I do not
-repeat them here. The practical rule is the one from that concept: the generator
-moved to 3.2, your consumers may not have.
-
-### Where support is still weak
-
-What I ran, on the 11.0.100 SDK: the mapping, the status codes, the `Allow` header,
-output caching, the CORS preflight, `HttpClient` redirects and the retry handler,
-all in the lab with `WebApplicationFactory` and `HttpClient` against Kestrel.
-
-What I did not run, and which therefore rests on the documentation or on someone
-else's result: reverse proxies (nginx, HAProxy, Envoy), CDNs and API gateways,
-web application firewalls, browsers calling `QUERY` through `fetch`, and
-logging or tracing tools that assume a short list of verbs. A proxy that only
-forwards known methods, a WAF that blocks unknown ones, or a CDN that does not
-cache the method will break the story. Check each hop you own.
-
-One tool result I can cite is from the audit of the .NET 11 release candidate
-(not rerun for the GA): the Kiota client generator, version 1.38.0, failed on an
-OpenAPI 3.2 document that contained a `QUERY` operation (`Requested value 'QUERY'
-was not found`), and generated normally from the same API in 3.1 and 3.0. I did
-not test Scalar or other generators with 3.2.
+- **Between services that are yours**: you can use it, after testing the path.
+- **In a public API**: continue with `POST /products/search`, and offer `QUERY` as an extra.
 
 ## Trade-offs
 
-- **Standard, but young.** RFC 10008 is recent, and the ecosystem (proxies,
-  gateways, generators, test tools) is catching up. On a public API behind a CDN,
-  `POST /search` still works everywhere. A middle path is to offer both and let
-  clients that can use `QUERY` do so.
-  ```text
-  QUERY /products      same filter body, cacheable and retryable
-  POST  /products/search   same filter body, works through any proxy
-  ```
-- **A short filter belongs in the URL.** If the filter fits in a query string,
-  `GET` is still better: it is bookmarkable, loggable and cached by everything.
-  `QUERY` pays off when the filter is large or structured.
-- **No built-in caching.** You get a cacheable method but, in ASP.NET Core, a
-  hand-written policy. A key that forgets the body returns wrong answers, and
-  hashing bodies costs memory and CPU.
-- **Always preflighted.** Every cross-origin browser call to `QUERY` costs an extra
-  round trip, unless you cache the preflight with `SetPreflightMaxAge`.
-- **Safety is a promise.** Nothing stops a handler from writing. A retry layer that
-  trusts `QUERY` will repeat that write.
-- **The body shows up in different places than the URL.** The RFC notes that URIs
-  are more likely to be logged by intermediaries than content. That is good for
-  secrets in a filter, and bad for debugging: your access logs will not show the
-  filter unless you log it yourself.
+- **If the filter fits in the URL, `GET` is better**: it can be saved in the favorites, and all the caches understand it.
+- **The filter does not appear in the access log**, because it is in the body. It is good for privacy, and bad for investigating.
+- **OpenAPI only knows `QUERY` since version 3.2**: tools that generate clients may not understand it.
 
 ## Lab
 

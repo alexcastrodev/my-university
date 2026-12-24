@@ -2274,7 +2274,7 @@
     "category": "ASP.NET Core",
     "title": "Response Compression: Brotli, Gzip and Zstandard",
     "topic": "Hosting & Pipeline",
-    "summary": "The ASP.NET Core response compression middleware, the zstd, br and gzip providers, Vary: Accept-Encoding on every response in .NET 11, HTTPS and BREACH, when to leave compression to the proxy, and size and time measured on a 371 KB payload.",
+    "summary": "Two lines reduced a JSON from 361 KB to 35 KB. And one wrong setting made the same answer take 376 ms. How to compress the answers of an API, and when to leave it to somebody else.",
     "publishedAt": "2026-11-12",
     "requires": [
       "middleware-pipeline-and-program-cs"
@@ -2346,7 +2346,7 @@
     "category": "ASP.NET Core",
     "title": "Parameter Binding and Endpoint Filters",
     "topic": "Minimal APIs",
-    "summary": "The order in which a parameter's source is chosen, binding failure codes, AsParameters, custom TryParse and BindAsync, forms with antiforgery, and AddEndpointFilter.",
+    "summary": "I forgot to register a service, and the route worked, with an empty object. How to receive your own types in the parameters, group many into one, and run a rule before the route.",
     "publishedAt": "2026-10-15",
     "requires": [
       "minimal-apis-routing-and-route-groups"
@@ -2413,7 +2413,7 @@
     "category": "ASP.NET Core",
     "title": "ProblemDetails and Global Exception Handling",
     "topic": "Minimal APIs",
-    "summary": "The RFC 9457 problem+json document, why AddProblemDetails alone leaves a 404 empty, IExceptionHandler chains, CustomizeProblemDetails, and keeping exception details out of responses.",
+    "summary": "The error had the password of the database, and the client did not see it. How to give all the errors of an API the same format, in three lines, without a try/catch in each route.",
     "publishedAt": "2026-10-15",
     "requires": [
       "parameter-binding-and-endpoint-filters"
@@ -2490,7 +2490,7 @@
     "category": "ASP.NET Core",
     "title": "Route Constraints, Short-Circuit Routes and Handler Results",
     "topic": "Minimal APIs",
-    "summary": "Route constraints that decide whether a route matches (404 versus 400), regex escaping pitfalls, custom constraints, ShortCircuit and MapShortCircuit, and what each kind of handler return value turns into.",
+    "summary": "The same wrong address gives 404 in one route and 400 in the other. How to restrict what a route accepts, answer without passing through the rest, and what each return becomes.",
     "publishedAt": "2026-10-15",
     "requires": [
       "parameter-binding-and-endpoint-filters"
@@ -2551,7 +2551,7 @@
     "category": "ASP.NET Core",
     "title": "JSON Patch and Partial Updates",
     "topic": "Minimal APIs",
-    "summary": "PUT versus PATCH, RFC 6902 operations applied to C# objects with the new System.Text.Json package in .NET 10, why a failure halfway does not roll anything back, a safe PATCH endpoint with a DTO and validation, the threats the framework leaves to you, and merge patch as the alternative.",
+    "summary": "A client changed the own user to administrator, with a request that the API accepted. How to change only one field with PATCH, and the three precautions that nobody takes for you.",
     "publishedAt": "2026-10-16",
     "requires": [
       "problem-details-and-global-exception-handling"
@@ -2704,7 +2704,7 @@
     "category": "ASP.NET Core",
     "title": "HTTP QUERY: Safe Requests With a Body",
     "topic": "Minimal APIs",
-    "summary": "The QUERY method (RFC 10008) as a safe and idempotent search with a body: MapMethods and HttpMethod.Query in .NET 11, redirects and retries on HttpClient, why output caching skips it and how to key it by body, the CORS preflight, OpenAPI 3.2 against 3.1, and what was tested against what only the docs claim.",
+    "summary": "A search with a large filter does not fit in the URL, and with POST nobody knows that it can be repeated. What the new QUERY method of HTTP is, how to use it in .NET, and why to wait a little.",
     "publishedAt": "2026-11-12",
     "requires": [
       "rest-semantics-status-codes-and-idempotency"

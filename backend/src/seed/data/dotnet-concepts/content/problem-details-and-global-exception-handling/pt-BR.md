@@ -1,202 +1,119 @@
 ---
-version: 1.0
-updatedAt: 2026-10-15
+version: 1.1
+updatedAt: 2026-12-24
 title: "ProblemDetails e Tratamento Global de Exceções"
-summary: O documento problem+json da RFC 9457, AddProblemDetails com UseStatusCodePages e UseExceptionHandler, IExceptionHandler, CustomizeProblemDetails e como não vazar detalhes.
+summary: "O erro tinha a senha do banco, e o cliente não a viu. Como dar a todos os erros de uma API o mesmo formato, em três linhas, sem um try/catch em cada rota."
 ---
 ## Objective
 
-Toda API falha, e a pergunta é se o cliente consegue interpretar a falha. O
-ASP.NET Core entrega as peças para um formato de erro legível por máquina, o
-documento `application/problem+json` da RFC 9457, mas elas ficam em três
-lugares e cada uma é opcional: um serviço que monta o documento
-(`AddProblemDetails`), middlewares que decidem quando pedi-lo
-(`UseExceptionHandler`, `UseStatusCodePages`) e um gancho que mapeia os seus
-tipos de exceção para respostas (`IExceptionHandler`). O conceito de REST
-apresentou as duas primeiras linhas. Este trata de ligar tudo para que um `404`,
-uma falha de validação e uma exceção não tratada tenham a mesma cara, e das
-maneiras pelas quais a configuração faz menos do que você espera sem avisar.
+Por padrão, os erros de uma API vêm **vazios**: só o número, e mais nada. Acrescentei uma linha de cada vez:
+
+| Linhas | Rota que não existe | Rota que lança uma exceção |
+|---|---|---|
+| Nenhuma | 404, vazio | 500, vazio |
+| `AddProblemDetails` | 404, vazio | 500, vazio |
+| + `UseStatusCodePages` | 404 **com JSON** | 500, vazio |
+| + `UseExceptionHandler` | 404 com JSON | 500 **com JSON** |
+
+Você precisa das três. Com só a primeira, nada muda, e não há aviso.
+
+Esta lição mostra como montar isso, e como transformar as suas próprias exceções na resposta certa.
 
 ## Use Cases
 
-- Dar ao front end um único parser para todo erro que a API produz.
-- Mapear exceções de domínio (`GameNotFoundException`) para `404` ou `409` numa
-  classe só, em vez de um `try/catch` em cada handler.
-- Acrescentar um campo de correlação ou o path da requisição em todo corpo de
-  erro.
-- Garantir que uma connection string dentro da mensagem de uma exceção nunca
-  chegue ao cliente.
-- Transformar o timeout de uma dependência em `503` com o header `Retry-After`.
+- Deixar o front-end tratar todos os erros do mesmo jeito.
+- Transformar "jogo não encontrado" em 404, em um lugar só.
+- Não vazar informações internas.
 
 ## Deep Dive
 
-### O documento e quem o escreve
+Rodei tudo no .NET 10.0.16 e no 11.0.1.
 
-A RFC 9457 (que torna a RFC 7807 obsoleta) define `type`, `title`, `status`,
-`detail` e `instance`, e permite membros de extensão. `ProblemDetails` é esse
-tipo no ASP.NET Core, e `IProblemDetailsService` é o serviço que o serializa.
-`AddProblemDetails()` registra o serviço padrão e nada mais. Rodei o mesmo app
-(SDK 10.0.100, Kestrel, `curl`) com configurações diferentes, e o corpo de
-`GET /nope` (rota inexistente) mudou assim:
-
-```text
-só AddProblemDetails()              404, corpo vazio
-+ UseStatusCodePages()              404, application/problem+json
-                                    {"type":".../rfc9110#section-15.5.5","title":"Not Found","status":404,"traceId":"00-..."}
-```
-
-Ou seja, registrar o serviço não basta: para respostas que não são exceções,
-nada pede que ele escreva até o `UseStatusCodePages()` entrar no pipeline. O
-mesmo app confirmou a outra metade. Um endpoint que devolve `Results.NotFound()`
-ou `Results.BadRequest()` produz corpo vazio até as status code pages estarem no
-pipeline, enquanto `Results.Problem(...)` e `Results.ValidationProblem(...)` são
-escritos diretamente e já trazem o `traceId` quando o serviço está registrado.
-Repare que no .NET 10 o `type` aponta para seções da RFC 9110, uma por status
-code.
-
-Exceções são o segundo caminho. Só com status code pages, `GET /boom` (um
-handler que lança exceção) ainda devolveu um `500` sem corpo, porque esse
-middleware só olha respostas e a exceção passa direto por ele. Adicionar
-`UseExceptionHandler()` sem argumentos, válido quando problem details está
-registrado, produziu:
+### As três linhas
 
 ```csharp
 builder.Services.AddProblemDetails();
+
 var app = builder.Build();
-app.UseExceptionHandler();   // exceção -> 500 problem+json, sem stack, sem mensagem
-app.UseStatusCodePages();    // 4xx/5xx vazio -> problem+json
+app.UseExceptionHandler();      // exceções
+app.UseStatusCodePages();       // 404, 400 e outros sem corpo
 ```
 
-```text
-GET /boom -> 500 application/problem+json
-{"type":".../rfc9110#section-15.6.1","title":"An error occurred while processing your request.","status":500,"traceId":"..."}
+```json
+{
+  "type": "https://tools.ietf.org/html/rfc9110#section-15.5.5",
+  "title": "Not Found",
+  "status": 404,
+  "traceId": "00-9be57bb681b3b0f4..."
+}
 ```
 
-Sem esse fallback, `UseExceptionHandler()` sem path e sem `AddProblemDetails`
-lança exceção na inicialização, segundo a documentação.
+Esse formato é um padrão, a **RFC 9457**, e muitas bibliotecas já sabem lê-lo. O `traceId` ajuda você a achar a mesma requisição no log.
 
-### A negociação de conteúdo pode pular você em silêncio
+### A senha não vazou
 
-O writer padrão só responde quando o header `Accept` permite JSON. Na minha
-execução, `Accept: application/problem+json` e `*/*` receberam o documento,
-enquanto `Accept: text/html` e `application/xml` em `/boom` receberam um `500`
-com corpo vazio, e um `404` com `text/html` recebeu texto puro
-(`Status Code: 404; Not Found`) das status code pages. Um navegador abrindo a URL
-da API é o caso comum, então teste os erros com os headers que seus clientes
-reais enviam e adicione um fallback se quiser um único corpo para todos.
-
-### `IExceptionHandler`: um lugar para as exceções conhecidas
-
-Registre handlers com `AddExceptionHandler<T>()`. Eles são singletons, rodam na
-ordem de registro, e cada um devolve `true` para dizer "tratei, pare" ou `false`
-para passar a exceção adiante. Só são chamados se `UseExceptionHandler` estiver
-no pipeline. O handler deve escrever a resposta inteira; pedir ao
-`IProblemDetailsService` que faça isso mantém o formato consistente:
+A minha rota falhou assim:
 
 ```csharp
-class DomainExceptionHandler(IProblemDetailsService pds) : IExceptionHandler
+throw new InvalidOperationException("Server=db;Password=hunter2");
+```
+
+O cliente recebeu só `"status": 500` e um título genérico. A mensagem ficou no log.
+
+Ela vazaria se **você** pusesse `exception.Message` na resposta. Só faça isso com exceções que você escreveu para o cliente ler.
+
+### As suas exceções
+
+```csharp
+public class GameNotFoundException(int id) : Exception($"Game {id} not found");
+
+public class DomainErrors(IProblemDetailsService problems) : IExceptionHandler
 {
-    public async ValueTask<bool> TryHandleAsync(HttpContext ctx, Exception ex, CancellationToken ct)
+    public async ValueTask<bool> TryHandleAsync(
+        HttpContext context, Exception exception, CancellationToken ct)
     {
-        (int status, string title) = ex switch
+        if (exception is not GameNotFoundException) return false;   // não é minha, passe adiante
+
+        context.Response.StatusCode = 404;
+        return await problems.TryWriteAsync(new ProblemDetailsContext
         {
-            ArgumentException      => (400, "Invalid request"),
-            GameNotFoundException  => (404, "Game not found"),
-            _                      => (0, "")
-        };
-        if (status == 0) return false;               // não é meu, próximo handler
-        ctx.Response.StatusCode = status;
-        return await pds.TryWriteAsync(new ProblemDetailsContext
-        {
-            HttpContext = ctx, Exception = ex,
-            ProblemDetails = { Status = status, Title = title, Detail = ex.Message }
+            HttpContext = context,
+            ProblemDetails = { Status = 404, Title = "Game not found", Detail = exception.Message }
         });
     }
 }
-builder.Services.AddExceptionHandler<DomainExceptionHandler>();
+
+builder.Services.AddExceptionHandler<DomainErrors>();
 ```
 
-Resultados observados, com um segundo handler para `TimeoutException`
-registrado depois dele:
+| A rota lança | Antes | Depois |
+|---|---|---|
+| `GameNotFoundException` | 500 | **404**, "Game 42 not found" |
+| Qualquer outra | 500 | 500, genérico |
 
-```text
-GET /arg     -> 400 {"title":"Invalid request","detail":"name is required",...}
-GET /nf      -> 404 {"title":"Game not found","detail":"Game 42 not found",...}
-GET /timeout -> 503 Retry-After: 5  {"title":"Service temporarily unavailable",...}
-GET /boom    -> 500 {"title":"An error occurred while processing your request.",...}   (ninguém assumiu)
-```
+Você pode registrar várias. Elas são chamadas em ordem, até uma devolver `true`.
 
-Um handler que devolve `true` sem escrever nada deixa a resposta vazia: na minha
-execução, `GET /silent` voltou `500` sem corpo. Uma resposta que já começou
-também não pode ser substituída: um handler que escreveu `partial...`, deu
-flush e depois lançou exceção terminou em `200` com esse texto, e o log disse
-`The response has already started, the error handler will not be executed`.
+### Duas surpresas
 
-### `CustomizeProblemDetails` e `instance`
+**1. A exceção tratada some do log.** Desde o .NET 10, o que a sua classe resolveu não é registrado como erro. Para um "não encontrado", ótimo. Para um banco que não respondeu, escreva no log você mesmo.
 
-`AddProblemDetails(o => o.CustomizeProblemDetails = ctx => ...)` roda para todo
-documento que o serviço escreve, seja qual for a origem: exceção, status code
-page, `Results.Problem`, até o 400 do `AddValidation`. Isso o torna o lugar para
-campos que pertencem a todos os erros:
+**2. Um navegador recebe um corpo vazio.** Pedi com `Accept: text/html`, e o 500 veio sem nada. O JSON só vai para quem aceita JSON.
+
+### A mesma informação em todos
 
 ```csharp
-builder.Services.AddProblemDetails(o => o.CustomizeProblemDetails = ctx =>
+builder.Services.AddProblemDetails(o => o.CustomizeProblemDetails = c =>
 {
-    ctx.ProblemDetails.Instance ??= ctx.HttpContext.Request.Path;
-    ctx.ProblemDetails.Extensions["service"] = "games-api";
+    c.ProblemDetails.Instance = c.HttpContext.Request.Path;
+    c.ProblemDetails.Extensions["service"] = "games-api";
 });
 ```
 
-Depois disso, o `400` de um DTO inválido, o `404` de `/nf` e o `500` de `/boom`
-traziam `"instance":"/..."` e `"service":"games-api"`. O contexto também expõe
-`ctx.Exception` quando existe uma.
-
-### Não vazar detalhes
-
-São dois vazamentos distintos. O primeiro é o corpo: `ex.Message` pode conter
-uma connection string, um pedaço de SQL ou um caminho de arquivo. Na execução,
-`/boom` lançou `secret: Server=db;Password=hunter2` e o cliente viu só o título
-genérico, porque o exception handler padrão não escreve `detail`. O vazamento
-aparece quando *você* copia `ex.Message` para `Detail`, como o handler de
-`ArgumentException` acima faz de propósito: aquela mensagem foi escrita para
-quem chama. O handler de timeout omitiu `Detail` exatamente por isso. Devolva
-mensagens apenas de tipos de exceção que são seus e que foram escritos para
-clientes.
-
-O segundo é a Developer Exception Page, que mostra stack traces, headers e
-cookies e precisa ficar restrita a `Development`. O `WebApplication` a habilita
-sozinho nesse ambiente, então o que protege a produção é o `UseExceptionHandler`.
-
-Uma mudança menos visível do .NET 10: o middleware do exception handler não
-escreve mais diagnósticos (a linha `fail:` no log) para exceções que um
-`IExceptionHandler` tratou. Meu log mostrou só o `/boom` não tratado; `/arg`,
-`/nf` e `/timeout` ficaram em silêncio. Configurar
-`SuppressDiagnosticsCallback = _ => false` em `ExceptionHandlerOptions` trouxe
-todos de volta. O silêncio é certo para exceções de domínio esperadas e errado
-para um timeout sobre o qual você quer alerta, então faça o log dentro do
-handler quando importar.
-
 ## Trade-offs
 
-- **Um handler global esconde o fluxo de controle.** Exceção virando `404`
-  significa que um `throw` distante decide o status code. Lançar exceção para
-  resultados esperados é mais lento que devolver um resultado, então mantenha
-  `Results.NotFound()` para o caminho comum e o handler para o resto.
-  ```csharp
-  return game is null ? TypedResults.NotFound() : TypedResults.Ok(game);   // sem exceção
-  ```
-- **Um formato para todo erro exige todos os caminhos ligados.** Status code
-  pages, exception handler e validação têm cada um a sua chave; esqueça uma e
-  aquele erro vem vazio ou com outro formato. Adicione um teste que provoque um
-  `404`, um `400` e um throw e verifique `application/problem+json`.
-- **`Detail` é um contrato.** Colocar `ex.Message` nele amarra os clientes ao
-  texto das suas exceções e arrisca vazamento. Um `type` estável mais um
-  `title` curto é no que o cliente deve se basear.
-- **A ordem dos handlers importa.** O primeiro que devolve `true` vence, então
-  um handler amplo registrado cedo esconde os específicos.
-- **A negociação de conteúdo é uma armadilha.** Uma requisição com
-  `Accept: text/html` não recebe o documento JSON. Se navegadores acessam a API,
-  decida o que eles devem ver.
+- **Não use uma exceção para o que é normal.** Um jogo que não existe, em uma busca, é `Results.NotFound()`: mais rápido, e mais fácil de acompanhar.
+- **O cliente não deve comparar o `title`**: ele mudou do .NET 10 para o 11, de "An error occurred..." para "Internal Server Error". Use o `status`, ou um `type` seu.
+- **Teste os três casos**: um 404, um 400 e uma exceção. É fácil perder um deles.
 
 ## Lab
 

@@ -1,138 +1,78 @@
 ---
-version: 1.0
-updatedAt: 2026-10-16
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-`PUT` replaces a whole resource; a partial update needs `PATCH` and a format
-that says what changes. JSON Patch (RFC 6902) is that format: an ordered list
-of operations (`add`, `remove`, `replace`, `move`, `copy`, `test`) addressed
-by JSON Pointer paths. ASP.NET Core 10 ships a new implementation built on
-System.Text.Json in the `Microsoft.AspNetCore.JsonPatch.SystemTextJson`
-package. The goal here is to apply patches safely: know what each operation
-does to a C# object, what happens when an operation fails halfway, and which
-fields a client must never reach. Every output below comes from the .NET 10 SDK
-(10.0.100) with package version 10.0.0.
+A `PUT` sends the entire object. To change only the e-mail, there is `PATCH`, with a list of **operations**:
+
+```json
+[ { "op": "replace", "path": "/email", "value": "ana@new.io" } ]
+```
+
+This format is called **JSON Patch**. I connected it directly to the user class, and sent another path:
+
+```text
+PATCH  [ {"op":"replace","path":"/isAdmin","value":true} ]
+200    {"id":1,"name":"Ana","email":"ana@x.io","isAdmin":true}
+```
+
+The client chooses the field, and chose one that should not be theirs. This lesson shows how to use `PATCH` without opening this door.
 
 ## Use Cases
 
-- A mobile client changing one field of a large profile without sending, or
-  even knowing, the rest of it.
-- Appending to a list (`/tags/-`) or inserting at a position without replacing
-  the whole array.
-- Optimistic checks inside the request: "replace the status only if it is still
-  `pending`" with a `test` operation.
-- Migrating an older API from the Newtonsoft-based `JsonPatchDocument` to the
-  System.Text.Json one.
+- Changing one field of a large object.
+- Adding an item to a list, without sending the entire list.
+- Changing only if the value is still the expected one.
 
 ## Deep Dive
 
-### PUT, PATCH and the two patch formats
+I ran everything on .NET 10.0.16 and 11.0.1, with the package `Microsoft.AspNetCore.JsonPatch.SystemTextJson`.
 
-`PUT` is idempotent and carries the full representation, so an omitted field
-means "set to default" (see the REST semantics concept). `PATCH` carries a
-description of changes and is not idempotent in general: `add` to `/tags/-`
-twice appends twice. Two media types are common:
+### The operations
 
-- **JSON Patch**, `application/json-patch+json`: explicit operations, supports
-  arrays, moves and preconditions.
-- **JSON Merge Patch** (RFC 7396), `application/merge-patch+json`: a partial
-  document where `null` means "delete". Simpler for clients, but it cannot
-  address array items, and ASP.NET Core has no built-in support for it.
+| `op` | What it does |
+|---|---|
+| `replace` | Changes the value |
+| `add` | Adds. In a list, `/tags/-` is the end |
+| `remove` | Takes it out. In a property, it goes back to the default value |
+| `copy`, `move` | From one path to another |
+| `test` | Only continues if the value is that one |
 
-### Applying a patch to an object
+The client sends it with `Content-Type: application/json-patch+json`. With the common `application/json`, I received 415.
 
-```csharp
-#:package Microsoft.AspNetCore.JsonPatch.SystemTextJson@10.0.0
-#:property PublishAot=false
-using System.Text.Json;
-using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
+### It stops halfway
 
-var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-var p = new Profile { Name = "Ana", Email = "ana@x.io", Age = 30, Tags = ["a"] };
-var ok = JsonSerializer.Deserialize<JsonPatchDocument<Profile>>("""
-[
-  { "op": "replace", "path": "/name", "value": "Ana Lima" },
-  { "op": "remove",  "path": "/age" },
-  { "op": "add",     "path": "/tags/-", "value": "b" },
-  { "op": "add",     "path": "/tags/0", "value": "first" },
-  { "op": "copy",    "from": "/name", "path": "/email" }
-]
-""", web)!;
-ok.ApplyTo(p);
-Console.WriteLine(JsonSerializer.Serialize(p, web));
-// {"name":"Ana Lima","email":"Ana Lima","age":0,"tags":["first","a","b"]}
+I sent two operations. The second is a `test` that fails:
 
-class Profile
-{
-    public string? Name { get; set; }
-    public string? Email { get; set; }
-    public int Age { get; set; }
-    public List<string> Tags { get; set; } = [];
-}
+```json
+[ { "op": "replace", "path": "/email", "value": "new@x.io" },
+  { "op": "test",    "path": "/name",  "value": "Bob" } ]
 ```
 
-Three details from that output. `remove` on a property cannot delete it from a
-C# class, so `Age` went back to its default, `0`. `-` means "end of the array"
-and an index inserts before that position. And the paths are lower case only
-because the document was deserialized with the web defaults
-(`PropertyNameCaseInsensitive`); with default `JsonSerializerOptions`, the same
-`/name` failed with "The target location specified by path segment 'name' was
-not found." The typed builder avoids the guessing:
-`new JsonPatchDocument<Profile>().Replace(x => x.Name, "Bia")` produced the
-path `/Name`.
+The answer was 400, but the e-mail **had already changed**. `ApplyTo` changes the object while it reads the list, and does not undo.
 
-`PublishAot=false` is there because file-based apps default to Native AOT,
-and the first run failed with "Reflection-based serialization has been
-disabled". `ApplyTo` and the patch converter rely on reflection over your
-model, so plan for that if the API is meant to be trimmed or AOT-compiled.
-
-### Failure is not atomic
-
-The patch below changes the email, then tests the name, then changes the age.
-The test fails. What happens depends on how `ApplyTo` is called:
+### The three precautions
 
 ```csharp
-// [ replace /email, test /name == "Bob" (fails), replace /age 99 ]
-var errors = new List<string>();
-bad.ApplyTo(p, e => errors.Add($"{e.Operation.op} {e.Operation.path}: {e.ErrorMessage}"));
-// test /name: The current value 'Ana Lima' at path 'name' is not equal to the test value 'Bob'.
-// {"name":"Ana Lima","email":"new@x.io","age":99,...}
-```
-
-With an error callback, the failing operation is reported and **the remaining
-operations still run**: the age became 99 after the test failed. Without a
-callback, `ApplyTo` threw `JsonPatchException` at the test, and the email
-change made before it stayed on the object. The docs say it plainly: the
-target is modified in place, and discarding changes is the caller's job. The
-PATCH method itself (RFC 5789) requires the server to apply the whole set of
-changes atomically, and RFC 6902 says a failed operation means the patch as a
-whole did not succeed, so the server has to provide atomicity itself, usually
-by patching a copy.
-
-### A safe PATCH endpoint
-
-The parameter type matters for security as much as the error handling. Patch a
-DTO that contains only the fields clients may change, validate it, and copy it
-onto the entity only when everything succeeded:
-
-```csharp
-app.MapPatch("/users/{id:int}", (int id, JsonPatchDocument<UserPatch> patch) =>
+app.MapPatch("/users/{id}", (int id, JsonPatchDocument<UserPatch> patch) =>
 {
+    if (patch.Operations.Count > 20) return Results.BadRequest("Too many operations.");
     if (!users.TryGetValue(id, out var user)) return Results.NotFound();
-    if (patch.Operations.Count > 20 || patch.Operations.Any(o => o.OperationType == OperationType.Copy))
-        return Results.BadRequest("too many operations or copy not allowed");
 
-    var dto = new UserPatch { Name = user.Name, Email = user.Email };   // work on a copy
+    var copy = new UserPatch { Name = user.Name, Email = user.Email };      // 1. work on a copy
+
     var errors = new Dictionary<string, string[]>();
-    patch.ApplyTo(dto, e => errors[e.Operation.path ?? "patch"] = [e.ErrorMessage]);
+    patch.ApplyTo(copy, e => errors[e.Operation.path ?? "patch"] = [e.ErrorMessage]);
     if (errors.Count > 0) return Results.ValidationProblem(errors);
 
-    var results = new List<ValidationResult>();
-    if (!Validator.TryValidateObject(dto, new ValidationContext(dto), results, true))
-        return Results.ValidationProblem(results.ToDictionary(r => r.MemberNames.First(), r => new[] { r.ErrorMessage! }));
+    var problems = new List<ValidationResult>();                            // 2. validate the result
+    if (!Validator.TryValidateObject(copy, new ValidationContext(copy), problems, true))
+        return Results.ValidationProblem(problems.ToDictionary(
+            p => p.MemberNames.First(), p => new[] { p.ErrorMessage! }));
 
-    user.Name = dto.Name!; user.Email = dto.Email!;                       // commit only on success
+    user.Name = copy.Name!;                                                 // 3. only now change the real one
+    user.Email = copy.Email!;
     return Results.Ok(user);
 });
 
@@ -143,83 +83,35 @@ public class UserPatch
 }
 ```
 
-`User` also has `IsAdmin`, which `UserPatch` does not. Requests against the
-running app:
+With this, I repeated the attacks:
 
-```text
-json-patch+json  replace /name "Ana Lima"                 -> 200 {"id":1,"name":"Ana Lima",...}
-application/json replace /email                           -> 415
-json-patch+json  replace /isAdmin true                    -> 400 "path segment 'isAdmin' was not found"
-json-patch+json  replace /name "Bia", /email "not-an-email" -> 400 Email is not a valid e-mail address
-json-patch+json  replace /name "Bia", test /email "zzz"   -> 400 test value 'zzz'
-json-patch+json  copy /name -> /email                     -> 400 copy not allowed
-json-patch+json  {"name":"merge style"}                   -> 400 (body is not an array)
-final state: {"id":1,"name":"Ana Lima","email":"ana@x.io","isAdmin":false}
+| I sent | Answer | Did the user change? |
+|---|---|---|
+| `/isAdmin` | 400, the field does not exist | No |
+| Good name and invalid e-mail | 400 | No |
+| Good name | 200 | Yes |
+
+The secret is in the type: `JsonPatchDocument<UserPatch>`, and not `<User>`. What is not in `UserPatch` cannot be changed.
+
+The limit of operations is because somebody can send thousands of `copy` of something large, and finish with the memory.
+
+### Do you really need this?
+
+Many times, no. A specific route is simpler, and says what it does:
+
+```csharp
+app.MapPut("/users/{id}/email", (int id, ChangeEmail data) => ...);
 ```
 
-The 415 is worth knowing: binding a `JsonPatchDocument<T>` makes the endpoint
-accept only `application/json-patch+json`, and routing rejected plain
-`application/json` before the handler ran. The two failed patches that started
-with `replace /name "Bia"` left no trace, because they changed the copy. Had
-the parameter been `JsonPatchDocument<User>`, the `isAdmin` request would have
-succeeded.
+JSON Patch is worth it when the client changes many different fields, or lists.
 
-### The threats the framework does not handle
-
-The docs state that JSON Patch has inherent risks and that the implementation
-does not try to mitigate them. The ones they list:
-
-- **Memory amplification**: repeated `copy` of a large subtree. Limit operation
-  count and kinds before calling `ApplyTo`, as the endpoint does.
-- **Business logic subversion**: operations on IDs, flags or computed fields.
-  Patch a DTO with only safe properties, or validate invariants after applying.
-- **Missing authorization**: PATCH endpoints need the same authentication and
-  authorization as any write.
-
-They also note algorithmic cost: inserting at index 0 of a large list shifts
-every element, on every operation.
-
-### Merge patch and the null problem
-
-Binding a merge patch body to a DTO with nullable properties loses information,
-because "field absent" and "field set to null" both become `null`:
-
-```text
-{}               dto.Email=null  sent=False kind=Undefined
-{"email":null}   dto.Email=null  sent=True kind=Null
-```
-
-Only reading the raw `JsonElement` (`TryGetProperty`) tells the two apart. If
-you choose merge patch, parse the body as a `JsonDocument` or `JsonNode`, or
-model each field as "maybe present"; do not rely on nullable DTO properties.
-
-### Migrating from the Newtonsoft package
-
-The new types live in `Microsoft.AspNetCore.JsonPatch.SystemTextJson`. Per the
-"What's new" page, it is faster and allocates less, but it is not a drop-in
-replacement: it does not support dynamic types such as `ExpandoObject`. It also
-follows System.Text.Json conventions (case sensitivity, number handling), so
-paths that worked with Newtonsoft's case-insensitive defaults can start
-failing. Test existing clients against the new package before switching.
+There is another format, **JSON Merge Patch**, where the client sends only what changed: `{"email": "new@x.io"}`. It is more natural, but ASP.NET Core does not come with it. And be careful if you do it by hand: with a common class, "did not send the field" and "sent `null`" become the same thing.
 
 ## Trade-offs
 
-- **JSON Patch versus merge patch.** JSON Patch is explicit and handles arrays
-  and preconditions; merge patch is what most front ends find natural, but it
-  needs manual parsing in ASP.NET Core and cannot touch array items.
-- **PATCH versus PUT.** PATCH saves bandwidth and avoids lost updates on
-  untouched fields, at the price of more server code, no idempotency for some
-  operations, and atomicity you implement yourself.
-- **Patch the entity versus a DTO.** Patching the entity is less code and
-  exposes every property, including the ones that should never change.
-  ```csharp
-  JsonPatchDocument<UserPatch>   // not JsonPatchDocument<User>
-  ```
-- **`test` versus ETags.** A `test` operation is a precondition inside the
-  body; `If-Match` with an ETag is the HTTP-level version and works for every
-  method. Both need the server to reject on mismatch.
-- **Reflection.** The package is reflection-based, which conflicts with
-  trimming and Native AOT goals for the API.
+- **`PATCH` cannot always be repeated**: adding to the end of a list twice adds two.
+- **Two people changing at the same time** can overwrite each other. A `test` operation or a version number in the database protects.
+- **It uses reflection**: the documentation does not recommend it with Native AOT.
 
 ## Documentation Links
 
