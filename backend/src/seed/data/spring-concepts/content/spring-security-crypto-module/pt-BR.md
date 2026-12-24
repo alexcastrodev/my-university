@@ -1,8 +1,8 @@
 ---
-version: 1.0
-updatedAt: 2026-08-01
+version: 1.1
+updatedAt: 2026-12-24
 title: Módulo Crypto do Spring Security: Geradores de Chave e Encryptors
-summary: Como os KeyGenerators produzem valores de salt e chave (StringKeyGenerator, BytesKeyGenerator) e como os Encryptors criam objetos de criptografia e descriptografia (AES/CBC padrão, AES/GCM mais forte, queryableText para texto cifrado pesquisável) sem trazer uma biblioteca de criptografia separada.
+summary: Como os KeyGenerators produzem valores de salt e chave (StringKeyGenerator, BytesKeyGenerator) e como os Encryptors criam objetos de criptografia e descriptografia (AES/CBC padrão, AES/GCM mais forte) e uma coluna HMAC para buscar um valor criptografado, sem uma biblioteca de criptografia separada.
 ---
 ## Objective
 
@@ -101,47 +101,34 @@ GCM (um modo autenticado, considerado a escolha mais forte).
 `Encryptors.text(...)` é o `TextEncryptor` construído sobre `standard()`;
 `Encryptors.delux(...)` é o `TextEncryptor` construído sobre `stronger()`.
 
-### Texto pesquisável: trocando aleatoriedade por buscas
+**Só `stronger()` percebe uma alteração.** Criptografei `HELLO` e mudei um bit do resultado. `standard()` devolveu `HELMO`, sem erro. `stronger()` lançou uma exceção. Por isso, use `stronger()` e `delux()` em código novo.
+
+O salt precisa ser um texto hexadecimal, como `KeyGenerators.string()` cria. Outro texto lança `IllegalArgumentException`. Guarde o salt: sem ele você não consegue descriptografar.
+
+### Buscando um valor criptografado
+
+`text()` e `delux()` dão um resultado diferente a cada chamada, então `WHERE encrypted_column = ?` não encontra nada. O livro usa `Encryptors.queryableText()` para isso, mas **esse método não existe mais** (já não existia no Spring Security 6.2).
+
+Guarde uma segunda coluna com um HMAC, que é sempre igual para o mesmo valor e a mesma chave, e busque por ela:
 
 ```java
-String salt = KeyGenerators.string().generateKey();
-String password = "secret";
-String value = "HELLO";
-
-TextEncryptor e = Encryptors.queryableText(password, salt);
-String encrypted1 = e.encrypt(value);
-String encrypted2 = e.encrypt(value);
-// encrypted1 == encrypted2
+static String index(byte[] indexKey, String value) throws GeneralSecurityException {
+    Mac mac = Mac.getInstance("HmacSHA256");
+    mac.init(new SecretKeySpec(indexKey, "HmacSHA256"));
+    return HexFormat.of().formatHex(mac.doFinal(value.getBytes(StandardCharsets.UTF_8)));
+}
 ```
 
-`Encryptors.text()`/`.delux()` randomizam o vetor de inicialização a cada
-chamada, então criptografar o mesmo texto puro duas vezes produz dois
-ciphertexts diferentes — normalmente desejável, mas impossibilita um `WHERE
-encrypted_column = ?`. `queryableText()` fixa o IV em vez de randomizá-lo,
-então a mesma entrada sempre criptografa para a mesma saída — o único caso
-onde um encryptor *menos* aleatório é a escolha correta.
-`Encryptors.noOpText()` completa a factory com um `TextEncryptor` pass-through
-(`encrypt()` retorna a entrada sem alteração) para demos/testes onde a
-criptografia só acrescentaria ruído.
+Use uma chave diferente da de criptografia. Quem vê a coluna descobre quais linhas têm o mesmo valor, então use só nos campos que você precisa buscar.
 
 ## Trade-offs
 
-- **`queryableText()` é uma exceção deliberada e específica, não uma
-  recomendação geral.** Fixar o IV torna as buscas possíveis, mas vaza se
-  dois valores criptografados são iguais — recorra a ele só quando um valor
-  genuinamente precisar ser buscado pela sua forma criptografada (um client
-  secret OAuth usado como chave de busca é o próprio exemplo do livro); use
-  `text()`/`delux()` como padrão nos outros casos.
 - **`stronger()`/`delux()` custam um pouco mais que `standard()`/`text()` por
   um ganho real de segurança** — GCM é um modo de criptografia autenticada
   (também detecta adulteração), não é só "a mesma criptografia feita mais
   forte." Prefira as variantes baseadas em GCM em código novo, a menos que
   haja um motivo específico de compatibilidade para não fazer isso.
-- **Book vs. today:** a API desta seção e seu enquadramento AES-256/CBC-vs-GCM
-  seguem inalterados no Spring Security atual — `Encryptors.standard()`/
-  `stronger()` ainda descrevem a mesma divisão CBC/GCM, confirmado pela
-  referência oficial atual. Nada aqui envelheceu; é uma das raras seções "ainda
-  exatamente precisas" de um livro de Spring Security de 2020.
+- **Livro vs. hoje.** `standard()`, `stronger()`, `text()` e `delux()` são iguais. `queryableText()` foi removido.
 
 ## Documentation Links
 

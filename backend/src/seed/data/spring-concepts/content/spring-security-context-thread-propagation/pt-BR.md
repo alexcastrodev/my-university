@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-03
+version: 1.1
+updatedAt: 2026-12-24
 title: Spring Security: Armazenamento do SecurityContext e Propagação entre Threads
 summary: Como o SecurityContextHolder guarda o Authentication após o login por meio de três estratégias (MODE_THREADLOCAL, MODE_INHERITABLETHREADLOCAL, MODE_GLOBAL), e como DelegatingSecurityContextCallable/ExecutorService propagam o contexto de segurança para threads gerenciadas por você que o framework não conhece.
 ---
@@ -39,7 +39,7 @@ agendado).
 ```mermaid
 flowchart TD
     Q["Does the security context need<br/>to reach a new thread?"] --> A{"Who creates the thread?"}
-    A -->|Spring Security itself, e.g. @Async| B["MODE_INHERITABLETHREADLOCAL"]
+    A -->|Spring, with @Async| B["TaskDecorator with DelegatingSecurityContextRunnable"]
     A -->|Standalone app, every thread shares one identity| C["MODE_GLOBAL"]
     A -->|Your own code, e.g. manual ExecutorService| D["Wrap task: DelegatingSecurityContextCallable/Runnable<br/>or wrap pool: DelegatingSecurityContextExecutorService"]
 ```
@@ -98,11 +98,9 @@ public void goodbye() {
 }
 ```
 
-### Corrigindo o `@Async`: `MODE_INHERITABLETHREADLOCAL`
+### Corrigindo o `@Async`: copie a identidade para cada tarefa
 
-Trocar de estratégia diz ao Spring Security para copiar o contexto da thread
-pai para qualquer thread nova que *o próprio framework criar* (um método
-`@Async`, concretamente):
+O Spring Boot aplica um bean `TaskDecorator` ao pool do `@Async`. Este guarda a identidade de quem pediu a tarefa, e a remove da thread no final:
 
 ```java
 @Configuration
@@ -110,18 +108,25 @@ pai para qualquer thread nova que *o próprio framework criar* (um método
 public class ProjectConfig {
 
     @Bean
-    public InitializingBean initializingBean() {
-        return () -> SecurityContextHolder.setStrategyName(
-            SecurityContextHolder.MODE_INHERITABLETHREADLOCAL);
+    public TaskDecorator securityTaskDecorator() {
+        return task -> new DelegatingSecurityContextRunnable(task);
     }
 }
 ```
 
-Com essa estratégia ativa, o mesmo método `@Async` acima enxerga uma
-`Authentication` preenchida em vez de `null`. A estratégia só ajuda quando o
-próprio Spring Security é quem cria a thread nova — não faz nada para
-threads que seu próprio código cria, o que é um problema separado abordado
-mais abaixo.
+### Por que não `MODE_INHERITABLETHREADLOCAL`
+
+O livro resolve o `@Async` com `SecurityContextHolder.setStrategyName(MODE_INHERITABLETHREADLOCAL)`. Com um pool, **isso roda a tarefa de um usuário com a identidade de outro**. A thread copia a identidade só quando é criada, e o pool reaproveita as threads.
+
+Fiz 10 requisições como `ana` e depois 4 como `bia`, no Spring Boot 4.2:
+
+| Configuração | Tarefas de `ana` rodaram como | Tarefas de `bia` rodaram como |
+|---|---|---|
+| nenhuma | ninguém (`null`) | ninguém (`null`) |
+| `MODE_INHERITABLETHREADLOCAL` | `ana` | **`ana`** |
+| `TaskDecorator` acima | `ana` | `bia` |
+
+Um teste com um usuário só não mostra o problema. O modo só funciona quando cada tarefa ganha uma thread nova, por exemplo com `spring.threads.virtual.enabled=true`.
 
 ### `MODE_GLOBAL`: um contexto para toda thread (só para apps standalone)
 
@@ -145,9 +150,7 @@ para acontecer, não uma conveniência.
 
 ### Threads self-managed: `DelegatingSecurityContextCallable`/`Runnable`
 
-Nem `MODE_INHERITABLETHREADLOCAL` nem `MODE_GLOBAL` ajudam quando é o
-*próprio código da aplicação* que cria uma thread que o framework não
-conhece — um `ExecutorService` construído manualmente, por exemplo:
+O `TaskDecorator` só cobre o pool do Spring Boot. Quando o seu próprio código cria um `ExecutorService`, a thread nova também começa sem identidade:
 
 ```java
 @GetMapping("/ciao")
@@ -216,12 +219,7 @@ submetida na mão.
   comum, mas qualquer repasse para outra thread — `@Async`, um pool manual,
   um job agendado — começa com um contexto vazio a menos que um dos outros
   mecanismos deste conceito seja usado.
-- **`MODE_INHERITABLETHREADLOCAL` só cobre threads que o próprio Spring
-  Security cria.** Resolve o `@Async` de forma limpa, mas não faz nada,
-  silenciosamente, para uma thread que seu próprio código inicia — esse caso
-  precisa dos decoradores `DelegatingSecurityContext*` em vez disso, e usar
-  a ferramenta errada produz a mesma `NullPointerException` de qualquer
-  jeito.
+- **`MODE_INHERITABLETHREADLOCAL` é perigoso com um pool.** Ele pode rodar uma tarefa com a identidade de outro usuário, sem nenhum erro. Prefira copiar a identidade por tarefa.
 - **`MODE_GLOBAL` troca isolamento por requisição por estado compartilhado e
   mutável.** Toda thread lendo e escrevendo na mesma instância de
   `SecurityContext` é apropriado para uma aplicação standalone sem

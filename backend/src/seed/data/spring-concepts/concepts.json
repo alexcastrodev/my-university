@@ -3616,7 +3616,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How KeyGenerators produces salt/key values (StringKeyGenerator, BytesKeyGenerator) and how Encryptors builds encryption/decryption objects (standard AES/CBC, stronger AES/GCM, queryableText for searchable ciphertext) without pulling in a separate crypto library.",
+    "summary": "How KeyGenerators produces salt/key values (StringKeyGenerator, BytesKeyGenerator) and how Encryptors builds encryption/decryption objects (standard AES/CBC, stronger AES/GCM) and an HMAC column to search for an encrypted value, without a separate crypto library.",
     "publishedAt": "2026-08-01",
     "references": [
       {
@@ -4920,7 +4920,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "@PreFilter and @PostFilter apply a SpEL rule per element (filterObject vs. authentication) to trim a collection argument or return value in place rather than allowing or denying the whole call the way @PreAuthorize/@PostAuthorize do — requiring a mutable collection, since the aspect mutates the caller's instance and an immutable List.of() throws UnsupportedOperationException; both annotations are unchanged today apart from swapping the deprecated @EnableGlobalMethodSecurity(prePostEnabled = true) for @EnableMethodSecurity, and the book's chapter 17.3 technique of replacing repository-level @PostFilter with a SecurityEvaluationContextExtension bean plus a ?#{authentication.name} predicate inside @Query remains the officially documented recommendation, since in-memory filtering wastes the heap and breaks pagination.",
+    "summary": "@PreFilter and @PostFilter apply a SpEL rule per element (filterObject vs. authentication) to trim a collection argument or return value in place rather than allowing or denying the whole call the way @PreAuthorize/@PostAuthorize do, requiring a mutable collection, since the aspect mutates the caller's instance; both annotations are unchanged today apart from swapping the deprecated @EnableGlobalMethodSecurity(prePostEnabled = true) for @EnableMethodSecurity, and the book's chapter 17.3 technique of replacing repository-level @PostFilter with a SecurityEvaluationContextExtension bean plus a ?#{authentication.name} predicate inside @Query remains the officially documented recommendation, since in-memory filtering wastes the heap and breaks pagination.",
     "publishedAt": "2026-08-06",
     "references": [
       {

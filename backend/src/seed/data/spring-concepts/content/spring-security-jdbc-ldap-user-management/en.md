@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-30
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -55,6 +55,10 @@ By default it expects a `users` table (`username`, `password`, `enabled`) and an
 `authorities` table (`username`, `authority`) — the exact names and columns the
 built-in queries target.
 
+Spring Security brings the script for these tables in `org/springframework/security/core/userdetails/jdbc/users.ddl`, on the classpath. Copy it into your migration.
+
+**A user without any authority cannot log in.** With the right password, the answer was 401, because `JdbcUserDetailsManager` treats this user as nonexistent.
+
 ### Overriding the default queries
 
 When the schema doesn't match those defaults, override the two lookup queries
@@ -96,9 +100,35 @@ public UserDetailsService userDetailsService() {
 }
 ```
 
-For development, Spring Boot can start an embedded LDAP server from an LDIF file
-(`spring.ldap.embedded.ldif`, `.base-dn`, `.port`) instead of requiring a real
-directory — useful for local testing without provisioning infrastructure.
+**This class needs to read the password from the directory**, and compares it in your application. The stored password must have a prefix that Spring Security knows, such as `{noop}` or `{bcrypt}`: with plain `12345`, the login failed with 401. Many directories do not let anyone read passwords.
+
+### Login with bind, the usual way
+
+With *bind*, your application sends the username and password to the directory, and it answers whether they are right. No password is read:
+
+```java
+@Bean
+AuthenticationManager authenticationManager(BaseLdapPathContextSource contextSource) {
+    var authorities = new DefaultLdapAuthoritiesPopulator(contextSource, "ou=groups");
+    authorities.setGroupSearchFilter("(uniqueMember={0})");
+
+    var factory = new LdapBindAuthenticationManagerFactory(contextSource);
+    factory.setUserDnPatterns("uid={0},ou=people");
+    factory.setLdapAuthoritiesPopulator(authorities);
+    return factory.createAuthenticationManager();
+}
+```
+
+The default group filter is `(member={0})`. If your groups use `uniqueMember`, as in this example, the login works but comes without roles until you change the filter.
+
+For development, Spring Boot starts an LDAP server in memory from an LDIF file. Add `spring-boot-starter-data-ldap`, `spring-security-ldap` and `com.unboundid:unboundid-ldapsdk`, and configure:
+
+```properties
+spring.ldap.base=dc=springframework,dc=org
+spring.ldap.embedded.base-dn=dc=springframework,dc=org
+spring.ldap.embedded.ldif=classpath:users.ldif
+spring.ldap.embedded.port=33389
+```
 
 ## Trade-offs
 

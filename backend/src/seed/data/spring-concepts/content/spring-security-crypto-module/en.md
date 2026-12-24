@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-01
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -94,44 +94,33 @@ authenticated mode, considered the stronger choice). `Encryptors.text(...)` is t
 `TextEncryptor` built on `standard()`; `Encryptors.delux(...)` is the `TextEncryptor`
 built on `stronger()`.
 
-### Queryable text: trading randomness for lookups
+**Only `stronger()` notices a change.** I encrypted `HELLO` and changed one bit of the result. `standard()` returned `HELMO`, without an error. `stronger()` threw an exception. So use `stronger()` and `delux()` in new code.
+
+The salt must be hexadecimal text, as `KeyGenerators.string()` creates it. Any other text throws `IllegalArgumentException`. Store the salt: without it you cannot decrypt.
+
+### Searching for an encrypted value
+
+`text()` and `delux()` give a different result on each call, so `WHERE encrypted_column = ?` finds nothing. The book uses `Encryptors.queryableText()` for this, but **that method no longer exists** (it was already missing in Spring Security 6.2).
+
+Store a second column with an HMAC, which is always the same for the same value and the same key, and search by it:
 
 ```java
-String salt = KeyGenerators.string().generateKey();
-String password = "secret";
-String value = "HELLO";
-
-TextEncryptor e = Encryptors.queryableText(password, salt);
-String encrypted1 = e.encrypt(value);
-String encrypted2 = e.encrypt(value);
-// encrypted1 == encrypted2
+static String index(byte[] indexKey, String value) throws GeneralSecurityException {
+    Mac mac = Mac.getInstance("HmacSHA256");
+    mac.init(new SecretKeySpec(indexKey, "HmacSHA256"));
+    return HexFormat.of().formatHex(mac.doFinal(value.getBytes(StandardCharsets.UTF_8)));
+}
 ```
 
-`Encryptors.text()`/`.delux()` randomize the initialization vector on every call, so
-encrypting the same plaintext twice produces two different ciphertexts — normally
-desirable, but it makes `WHERE encrypted_column = ?` impossible. `queryableText()`
-fixes the IV instead of randomizing it, so the same input always encrypts to the
-same output — the one case where a *less* random encryptor is the correct choice.
-`Encryptors.noOpText()` rounds out the factory with a pass-through `TextEncryptor`
-(`encrypt()` returns the input unchanged) for demos/tests where encryption would
-just add noise.
+Use a key different from the encryption one. Whoever sees the column discovers which rows have the same value, so use it only in the fields that you need to search.
 
 ## Trade-offs
 
-- **`queryableText()` is a deliberate, narrow exception, not a general recommendation.**
-  Fixing the IV makes lookups possible but leaks whether two encrypted values are
-  equal — only reach for it when a value genuinely needs to be searched by its
-  encrypted form (an OAuth client secret used as a lookup key is the book's own
-  example); default to `text()`/`delux()` otherwise.
 - **`stronger()`/`delux()` cost a little more than `standard()`/`text()` for a real
   security upgrade** — GCM is an authenticated encryption mode (it also detects
   tampering), not just "the same encryption done harder." Prefer the GCM-based
   variants for new code unless there's a specific compatibility reason not to.
-- **Book vs. today:** this section's API and its AES-256/CBC-vs-GCM framing are
-  unchanged in current Spring Security — `Encryptors.standard()`/`stronger()`
-  still describe the same CBC/GCM split, confirmed via the current official
-  reference. Nothing here aged; it's one of the rare "still exactly accurate"
-  sections in a Spring Security book from 2020.
+- **Book vs. today.** `standard()`, `stronger()`, `text()` and `delux()` are the same. `queryableText()` was removed.
 
 ## Documentation Links
 

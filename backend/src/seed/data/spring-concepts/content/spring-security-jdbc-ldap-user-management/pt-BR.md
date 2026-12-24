@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-30
+version: 1.1
+updatedAt: 2026-12-24
 title: Gerenciamento de Usuários JDBC e LDAP no Spring Security
 summary: Como o JdbcUserDetailsManager gerencia usuários em um banco relacional via JDBC puro (schema padrão, consultas que podem ser sobrescritas) e como o LdapUserDetailsManager autentica contra um diretório LDAP, ambos implementando o contrato UserDetailsManager.
 ---
@@ -63,6 +63,10 @@ Por padrão ele espera uma tabela `users` (`username`, `password`,
 `enabled`) e uma tabela `authorities` (`username`, `authority`) — os nomes
 e colunas exatos que as queries embutidas visam.
 
+O Spring Security traz o script dessas tabelas em `org/springframework/security/core/userdetails/jdbc/users.ddl`, no classpath. Copie para a sua migration.
+
+**Um usuário sem nenhuma authority não consegue fazer login.** Com a senha certa, a resposta foi 401, porque o `JdbcUserDetailsManager` trata esse usuário como inexistente.
+
 ### Sobrescrevendo as queries default
 
 Quando o schema não combina com esses defaults, sobrescreva as duas
@@ -105,10 +109,35 @@ public UserDetailsService userDetailsService() {
 }
 ```
 
-Para desenvolvimento, o Spring Boot consegue subir um servidor LDAP
-embarcado a partir de um arquivo LDIF (`spring.ldap.embedded.ldif`,
-`.base-dn`, `.port`) em vez de exigir um diretório de verdade — útil para
-testes locais sem provisionar infraestrutura.
+**Essa classe precisa ler a senha do diretório**, e compara na sua aplicação. A senha guardada precisa de um prefixo que o Spring Security conhece, como `{noop}` ou `{bcrypt}`: com `12345` puro, o login falhou com 401. Muitos diretórios não deixam ninguém ler senhas.
+
+### Login com bind, a forma usual
+
+Com *bind*, a sua aplicação envia usuário e senha para o diretório, e ele responde se estão certos. Nenhuma senha é lida:
+
+```java
+@Bean
+AuthenticationManager authenticationManager(BaseLdapPathContextSource contextSource) {
+    var authorities = new DefaultLdapAuthoritiesPopulator(contextSource, "ou=groups");
+    authorities.setGroupSearchFilter("(uniqueMember={0})");
+
+    var factory = new LdapBindAuthenticationManagerFactory(contextSource);
+    factory.setUserDnPatterns("uid={0},ou=people");
+    factory.setLdapAuthoritiesPopulator(authorities);
+    return factory.createAuthenticationManager();
+}
+```
+
+O filtro de grupo padrão é `(member={0})`. Se os seus grupos usam `uniqueMember`, como neste exemplo, o login funciona mas vem sem papéis até você trocar o filtro.
+
+Para desenvolvimento, o Spring Boot sobe um servidor LDAP em memória a partir de um arquivo LDIF. Acrescente `spring-boot-starter-data-ldap`, `spring-security-ldap` e `com.unboundid:unboundid-ldapsdk`, e configure:
+
+```properties
+spring.ldap.base=dc=springframework,dc=org
+spring.ldap.embedded.base-dn=dc=springframework,dc=org
+spring.ldap.embedded.ldif=classpath:users.ldif
+spring.ldap.embedded.port=33389
+```
 
 ## Trade-offs
 

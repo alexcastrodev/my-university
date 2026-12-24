@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-03
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -33,7 +33,7 @@ scheduled job).
 ```mermaid
 flowchart TD
     Q["Does the security context need<br/>to reach a new thread?"] --> A{"Who creates the thread?"}
-    A -->|Spring Security itself, e.g. @Async| B["MODE_INHERITABLETHREADLOCAL"]
+    A -->|Spring, with @Async| B["TaskDecorator with DelegatingSecurityContextRunnable"]
     A -->|Standalone app, every thread shares one identity| C["MODE_GLOBAL"]
     A -->|Your own code, e.g. manual ExecutorService| D["Wrap task: DelegatingSecurityContextCallable/Runnable<br/>or wrap pool: DelegatingSecurityContextExecutorService"]
 ```
@@ -91,11 +91,9 @@ public void goodbye() {
 }
 ```
 
-### Fixing `@Async`: `MODE_INHERITABLETHREADLOCAL`
+### Fixing `@Async`: copy the identity into each task
 
-Switching strategy tells Spring Security to copy the context from the parent
-thread to any new thread *the framework itself creates* (an `@Async` method,
-concretely):
+Spring Boot applies a `TaskDecorator` bean to the pool of `@Async`. This one saves the identity of who asked for the task, and removes it from the thread at the end:
 
 ```java
 @Configuration
@@ -103,17 +101,25 @@ concretely):
 public class ProjectConfig {
 
     @Bean
-    public InitializingBean initializingBean() {
-        return () -> SecurityContextHolder.setStrategyName(
-            SecurityContextHolder.MODE_INHERITABLETHREADLOCAL);
+    public TaskDecorator securityTaskDecorator() {
+        return task -> new DelegatingSecurityContextRunnable(task);
     }
 }
 ```
 
-With this strategy active, the same `@Async` method above sees a populated
-`Authentication` instead of `null`. The strategy only helps when Spring Security
-itself is the one creating the new thread — it does nothing for threads your own
-code spins up, which is a separate problem covered below.
+### Why not `MODE_INHERITABLETHREADLOCAL`
+
+The book solves `@Async` with `SecurityContextHolder.setStrategyName(MODE_INHERITABLETHREADLOCAL)`. With a pool, **this runs the task of one user with the identity of another**. The thread copies the identity only when it is created, and the pool reuses its threads.
+
+I made 10 requests as `ana` and then 4 as `bia`, on Spring Boot 4.2:
+
+| Configuration | Tasks of `ana` ran as | Tasks of `bia` ran as |
+|---|---|---|
+| none | nobody (`null`) | nobody (`null`) |
+| `MODE_INHERITABLETHREADLOCAL` | `ana` | **`ana`** |
+| `TaskDecorator` above | `ana` | `bia` |
+
+A test with a single user does not show the problem. The mode only works when each task gets a new thread, for example with `spring.threads.virtual.enabled=true`.
 
 ### `MODE_GLOBAL`: one context for every thread (standalone apps only)
 
@@ -136,9 +142,7 @@ happen rather than a convenience.
 
 ### Self-managed threads: `DelegatingSecurityContextCallable`/`Runnable`
 
-Neither `MODE_INHERITABLETHREADLOCAL` nor `MODE_GLOBAL` helps when the *application's
-own code* creates a thread the framework doesn't know about — a manually built
-`ExecutorService`, for instance:
+The `TaskDecorator` only covers the pool of Spring Boot. When your own code creates an `ExecutorService`, the new thread also starts without an identity:
 
 ```java
 @GetMapping("/ciao")
@@ -203,11 +207,7 @@ executor type already in use rather than decorating each submitted task by hand.
   needs no configuration for the common case, but any hand-off to another thread
   — `@Async`, a manual pool, a scheduled job — starts from an empty context unless
   one of the other mechanisms in this concept is used.
-- **`MODE_INHERITABLETHREADLOCAL` only covers threads Spring Security itself
-  creates.** It solves `@Async` cleanly, but silently does nothing for a thread
-  your own code starts — that case needs the `DelegatingSecurityContext*` decorators
-  instead, and reaching for the wrong tool produces the same `NullPointerException`
-  either way.
+- **`MODE_INHERITABLETHREADLOCAL` is dangerous with a pool.** It can run a task with the identity of another user, without any error. Prefer to copy the identity per task.
 - **`MODE_GLOBAL` trades per-request isolation for shared, mutable state.** Every
   thread reading and writing the same `SecurityContext` instance is appropriate
   for a standalone application with no concurrent, independent requests to keep

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -104,9 +104,7 @@ configuration actually installed.
 
 ### `addFilterAfter`: observing what already got through
 
-Symmetric API, opposite intent. Anything reaching a filter placed after the authentication
-filter has, by definition, passed authentication — which makes it the natural place for
-logging and notification:
+A filter placed after the authentication one already knows who the user is, so it is a good place for logging:
 
 ```java
 public class AuthenticationLoggingFilter implements Filter {
@@ -130,8 +128,7 @@ public class AuthenticationLoggingFilter implements Filter {
 }
 ```
 
-Both placements compose in one chain — the request-validation filter upstream of
-authentication, the logging filter downstream of it:
+The two in the same chain. **Turn on the authentication too:** without `httpBasic(...)` and with `permitAll()`, a request with the wrong password answered 200, and the log said "Successfully authenticated":
 
 ```java
 @Bean
@@ -139,8 +136,9 @@ public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
     http
         .addFilterBefore(new RequestValidationFilter(), BasicAuthenticationFilter.class)
         .addFilterAfter(new AuthenticationLoggingFilter(), BasicAuthenticationFilter.class)
+        .httpBasic(Customizer.withDefaults())
         .authorizeHttpRequests(authorize -> authorize
-            .anyRequest().permitAll());
+            .anyRequest().authenticated());
 
     return http.build();
 }
@@ -223,6 +221,22 @@ http.httpBasic(basic -> basic.disable());
 Two filters sharing a position is legal and occasionally deliberate, but the order between
 them is undefined, so it's worth avoiding on maintainability grounds alone.
 
+### A better version: say who the caller is
+
+The filter above blocks the request, but nobody after it knows who called, and that is why it needs `permitAll()`. If the filter fills in the `SecurityContext`, the normal rules work:
+
+```java
+if (authorizationKey.equals(request.getHeader("Authorization"))) {
+    var context = SecurityContextHolder.createEmptyContext();
+    context.setAuthentication(new PreAuthenticatedAuthenticationToken(
+        "billing-service", null, AuthorityUtils.createAuthorityList("ROLE_SERVICE")));
+    SecurityContextHolder.setContext(context);
+}
+filterChain.doFilter(request, response);
+```
+
+Place it with `addFilterAfter(filter, LogoutFilter.class)` and use `anyRequest().authenticated()`. In my test, the right key answered 200 with the name `billing-service`, and without a key the answer was 403. The filter does not need to write the error: the authorization rule does it.
+
 ### Ordering is numeric, and the numbers are real
 
 Positions are integers, sometimes called "the order". `FilterOrderRegistration` seeds the
@@ -248,12 +262,12 @@ into the chain, `formLogin()` puts in a `UsernamePasswordAuthenticationFilter`, 
 configuration produces this chain, which Spring Security logs at DEBUG on startup:
 
 ```
-Will secure any request with [DisableEncodeUrlFilter, WebAsyncManagerIntegrationFilter,
+Will secure any request with filters: DisableEncodeUrlFilter, WebAsyncManagerIntegrationFilter,
  SecurityContextHolderFilter, HeaderWriterFilter, CsrfFilter, LogoutFilter,
- UsernamePasswordAuthenticationFilter, DefaultLoginPageGeneratingFilter,
- DefaultLogoutPageGeneratingFilter, BasicAuthenticationFilter, RequestCacheAwareFilter,
+ UsernamePasswordAuthenticationFilter, DefaultResourcesFilter,
+ DefaultLoginPageGeneratingFilter, DefaultLogoutPageGeneratingFilter, BasicAuthenticationFilter, RequestCacheAwareFilter,
  SecurityContextHolderAwareRequestFilter, AnonymousAuthenticationFilter,
- ExceptionTranslationFilter, AuthorizationFilter]
+ ExceptionTranslationFilter, AuthorizationFilter
 ```
 
 That log line is the fastest way to confirm your filter landed where you meant it to.
