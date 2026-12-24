@@ -6627,7 +6627,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How to set a defensible starting postgresql.conf for a highly available server — connection/memory sizing, WAL and checkpoint tuning, replication readiness, planner cost estimates, and logging — and which of the book's specific settings were renamed, removed, or became the default since 2020 (wal_level's hot_standby→replica, wal_keep_segments→wal_keep_size, checkpoint_completion_target's default now 0.9).",
+    "summary": "The settings that deserve a change on a new PostgreSQL server, with a starting value for each, and why more memory is not always faster.",
     "publishedAt": "2026-07-30",
     "references": [
       {
@@ -6681,7 +6681,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How the pg_settings.context column tells you whether changing a setting needs a full postmaster restart, a SIGHUP reload, or a superuser/user-level SET, how IS DISTINCT FROM safely lists settings changed from their boot_val default, and how PostgreSQL 15's GRANT SET/ALTER SYSTEM ON PARAMETER now lets admins delegate specific superuser-context settings to non-superuser roles without a full superuser grant.",
+    "summary": "How to know if a change asks for a restart, where the current value came from, and what is waiting for the next restart.",
     "publishedAt": "2026-07-31",
     "references": [
       {
@@ -6735,7 +6735,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Why a cold OS/shared-buffer cache after a crash or restart can make a technically 'up' PostgreSQL server unusably slow, how to snapshot and reload the most active tables and indexes with pgFincore or pg_prewarm, and how pg_prewarm's autoprewarm background worker — already available well before PostgreSQL 12 — automates the entire snapshot/restore recipe without a hand-built active_snap table.",
+    "summary": "How to make PostgreSQL load the memory again after a restart, and when this makes a difference.",
     "publishedAt": "2026-08-03",
     "references": [
       {
@@ -6784,7 +6784,7 @@
         "feature": "jvm-concepts"
       }
     ],
-    "summary": "Why a plain CREATE INDEX locks a table against every write for the whole build, how CREATE INDEX CONCURRENTLY trades a slower, two-scan build for zero write blocking, its hard restrictions (no transaction block, one build per table, OLTP lock-wait pileups), and how today's official docs cover a real gap in the book's recipe: what to do when a concurrent build fails and leaves an INVALID index behind, plus REINDEX CONCURRENTLY — already available in the book's own target version, PostgreSQL 12, but never mentioned in the recipe.",
+    "summary": "How to create an index without stopping the writes, and how to discover an invalid index that stayed behind.",
     "publishedAt": "2026-08-04",
     "references": [
       {
@@ -6882,7 +6882,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Sizing a connection pool from RAM/CPU/disk first principles, routing writes/reads through HAProxy frontend-backend pairs with leastconn balancing, and multiplexing many clients onto few real PostgreSQL connections with PgBouncer's session/transaction/statement pool_mode trade-offs.",
+    "summary": "How PgBouncer serves 100 clients with 10 connections, and what stops working when you put it in the middle.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -6931,7 +6931,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How to rank tables and indexes by size (pg_total_relation_size), by write/read activity (pg_stat_user_tables, pg_stat_user_indexes), and by bloat (the pgstattuple extension) — and how PostgreSQL 16's last_seq_scan/last_idx_scan columns solve the book's own complaint that activity counters have no associated timestamp.",
+    "summary": "Why a table grows without receiving data, how to see and clean the waste, and how to find indexes that nobody uses.",
     "publishedAt": "2026-08-01",
     "references": [
       {
@@ -6980,7 +6980,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "The escalation path for evicting a misbehaving PostgreSQL client — from querying pg_stat_activity for long-running or idle-in-transaction sessions, through the gentler pg_cancel_backend() and the forceful pg_terminate_backend(), down to a network-level tcpkill when the client refuses to acknowledge termination — and how PostgreSQL 14's optional timeout argument on pg_terminate_backend() now lets the function itself wait for confirmation instead of requiring a manual re-check query.",
+    "summary": "How to find and remove a stuck connection, why cancelling can do nothing, and limits that solve it by themselves.",
     "publishedAt": "2026-08-03",
     "references": [
       {
@@ -7029,7 +7029,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Reading live connection state via pg_stat_activity, finding high-frequency-not-just-slow queries via pg_stat_statements, and tracing blocker-to-blocked chains with pg_locks + pg_blocking_pids() — plus the predefined pg_monitor role that replaces the book's manual SECURITY DEFINER wrapper functions.",
+    "summary": "Three ready queries to investigate a slow PostgreSQL: what runs now, who blocks whom, and what consumes the most.",
     "publishedAt": "2026-08-05",
     "references": [
       {
