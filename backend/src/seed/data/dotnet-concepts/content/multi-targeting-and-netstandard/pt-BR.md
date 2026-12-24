@@ -1,57 +1,40 @@
 ---
-version: 1.1
-updatedAt: 2026-11-12
+version: 1.2
+updatedAt: 2026-12-24
 title: "Multi-targeting e .NET Standard"
-summary: Como TargetFrameworks gera um pacote com várias pastas lib, como o NuGet escolhe o assembly de cada consumidor, #if e polyfills para cobrir lacunas entre alvos, e o que o C# permite em netstandard2.0.
+summary: "O mesmo pacote rodou um código em uma aplicação .NET 10, e outro em uma .NET 8. Como atender versões velhas e novas com uma biblioteca só, e quando isso não vale a pena."
 ---
 ## Objective
 
-Uma biblioteca no NuGet é consumida por projetos que você não controla: um app
-web .NET 10, um worker .NET 8, talvez um serviço legado em .NET Framework. O
-multi-targeting compila um projeto para vários target frameworks e empacota
-todas as saídas em um único pacote; o NuGet escolhe a melhor para cada
-consumidor. Este conceito mostra o que isso produz, como compilação condicional
-e polyfills preenchem as lacunas entre alvos, para que o `netstandard2.0` ainda
-é útil em 2026 e quais recursos do C# acompanham você até um alvo antigo.
+Uma biblioteca pode ser compilada várias vezes, uma para cada versão do .NET, e ir em um pacote só. Instalei o mesmo pacote em duas aplicações:
+
+| Aplicação | O que imprimiu |
+|---|---|
+| .NET 10 | `net10 path: True` |
+| .NET 8 | `fallback path: True` |
+
+Cada uma recebeu uma `.dll` diferente. Isso se chama **multi-targeting**.
+
+Só serve para quem faz **bibliotecas**. Se o seu projeto é uma aplicação, escolha uma versão e seja feliz.
 
 ## Use Cases
 
-- Uma biblioteca que precisa funcionar para clientes em .NET Framework 4.8 e
-  também usar APIs modernas rápidas no .NET atual.
-- Decidir entre só `netstandard2.0` e `netstandard2.0;net10.0`.
-- Usar uma API nova da BCL no alvo moderno e um fallback no antigo.
-- Usar setters `init` ou records em código que também compila para
-  `netstandard2.0`.
-- Conferir que um pacote multi-target expõe a mesma API pública em cada alvo.
+- Uma biblioteca usada por sistemas antigos, em .NET Framework 4.8.
+- Aproveitar o que é novo, sem abandonar quem ainda não atualizou.
 
 ## Deep Dive
 
-### O que o multi-targeting produz
+### Compilando para duas versões
 
-Troque `TargetFramework` pelo plural `TargetFrameworks`. O SDK roda o build uma
-vez por alvo, e o `dotnet pack` coloca cada saída em sua própria pasta `lib`.
-Empacotei este projeto com o SDK 10.0.100:
+Repare no **s** de `TargetFrameworks`:
 
 ```xml
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFrameworks>netstandard2.0;net10.0</TargetFrameworks>
-    <LangVersion>latest</LangVersion>
-    <PackageId>Contoso.Multi</PackageId>
-    <Version>1.0.0</Version>
-  </PropertyGroup>
-</Project>
+<TargetFrameworks>netstandard2.0;net10.0</TargetFrameworks>
 ```
 
-```text
-lib/net10.0/Multi.dll
-lib/netstandard2.0/Multi.dll
-dependencies: group net10.0, group .NETStandard2.0
-```
+O pacote vem com duas pastas, `lib/netstandard2.0` e `lib/net10.0`. O NuGet entrega a mais próxima que serve. Como não há pasta para o .NET 8, ele recebeu a mais antiga, a `netstandard2.0`.
 
-No restore, o NuGet compara o target framework do consumidor com essas pastas e
-pega a compatível mais próxima. Para ver isso, a biblioteca abaixo expõe qual
-ramo do código foi compilado:
+### Código diferente para cada uma
 
 ```csharp
 public static string Describe(string text)
@@ -64,73 +47,33 @@ public static string Describe(string text)
 }
 ```
 
-Dois consumidores referenciaram o pacote a partir de um feed local. O app de
-console `net10.0` imprimiu `net10 path: True`. Um app `net8.0` não tem pasta
-`net8.0` no pacote, então o NuGet caiu para `netstandard2.0` e imprimiu
-`NETSTANDARD2_0 | fallback path: True`. A primeira lição: um consumidor numa
-versão entre os seus alvos recebe o assembly mais antigo, não um intermediário.
-Se o desempenho dos usuários de .NET 8 importa, acrescente `net8.0` à lista.
+Prefira `NET10_0_OR_GREATER`, e não `NET10_0`: assim continua valendo quando você acrescentar o .NET 11.
 
-O SDK define símbolos de pré-processador para cada alvo (`NET10_0`,
-`NETSTANDARD2_0`) e para faixas (`NET10_0_OR_GREATER`, `NET5_0_OR_GREATER`).
-Prefira a forma `_OR_GREATER`, porque um alvo novo adicionado depois continua
-escolhendo o ramo moderno.
+### O que escolher?
 
-### Quais alvos escolher
+| A sua biblioteca é para | Use |
+|---|---|
+| As suas próprias aplicações | Só `net10.0` |
+| Qualquer um no .NET atual | A mais antiga ainda [suportada](dotnet-support-lifecycle-and-choosing-a-target) |
+| Também .NET Framework | `netstandard2.0;net10.0` |
 
-A orientação da Microsoft separa dois objetivos. Para APIs e recursos modernos,
-como trimming e Native AOT, inclua um alvo `net` recente. Para abrangência,
-acrescente `netstandard2.0`, que o .NET Framework 4.6.1 em diante e todo o .NET
-suportam. A documentação diz ainda que o .NET 5 e posteriores tornam o .NET
-Standard desnecessário na maioria dos cenários, que nenhuma versão nova do .NET
-Standard será lançada e que se deve pular o `netstandard2.1` em favor de um alvo
-`net`, já que o .NET Framework não o implementa. Ela indica o `netstandard2.0`
-para compartilhar código entre o .NET Framework e o resto do .NET. Uma regra
-pragmática:
+O `netstandard2.0` é uma lista de coisas que existem em **todas** as versões, até no .NET Framework. Funciona em todo lugar, e em troca tem menos coisas. Ele não recebe mais novidades. E pule o `netstandard2.1`: o .NET Framework não o suporta.
 
-- Apps e bibliotecas internas de um produto: um único `net10.0`.
-- Biblioteca pública que usuários de .NET Framework precisam:
-  `netstandard2.0;net10.0`.
-- Biblioteca pública que não precisa de Framework: só `net10.0` (ou o LTS mais
-  antigo suportado que você quer alcançar).
+### C# novo em .NET velho
 
-O alvo `netstandard2.0` não é de graça. Sua superfície de API é menor (sem
-`Span<T>` de fábrica, por exemplo), então o código escrito para ele costuma
-precisar de padrões mais antigos e menos eficientes do que o mesmo código no
-`net10.0`. O ramo condicional acima é como você dá o caminho melhor aos
-consumidores modernos.
-
-### Polyfills e versão da linguagem
-
-Cada alvo tem uma versão padrão do C#. Meu primeiro build do alvo
-`netstandard2.0` falhou num namespace de escopo de arquivo:
+No `netstandard2.0`, a linguagem padrão é o C# 7.3, de 2018. Tentei usar o `init`:
 
 ```text
-error CS8370: Feature 'file-scoped namespace' is not available in C# 7.3.
-Please use language version 10.0 or greater.
+error CS8370: Feature 'init-only setters' is not available in C# 7.3.
 ```
 
-O `netstandard2.0` usa C# 7.3 por padrão. A documentação afirma que usar uma
-versão da linguagem mais nova que a associada ao target framework não é
-suportado, e desaconselha `LangVersion=latest`, pois o valor muda conforme o
-compilador instalado. Por isso o projeto acima é uma demonstração, não uma
-recomendação: em produção, fixe uma versão explícita como `13.0` e teste. O que
-observei com o override: recursos só de sintaxe compilam, enquanto recursos que
-precisam de tipos de runtime não.
+Pus `<LangVersion>13.0</LangVersion>`, e o erro virou outro:
 
-```csharp
-public class Feat
-{
-    public string Name { get => field; set => field = value?.Trim() ?? ""; }
-    public int Id { get; init; }
-}
+```text
+error CS0518: Predefined type 'System.Runtime.CompilerServices.IsExternalInit' is not defined
 ```
 
-No `netstandard2.0`, isso compilou a palavra-chave `field` (recurso do C# 14
-que é pura transformação do compilador), mas falhou no `init` com `CS0518:
-Predefined type 'System.Runtime.CompilerServices.IsExternalInit' is not defined
-or imported`. A correção usual é um polyfill: declarar você mesmo o tipo que
-falta, como `internal` e só onde a BCL não o tem.
+Ou seja, alguns recursos precisam só do compilador, e outros precisam de uma classe que o .NET antigo não tem. Para o `init`, você pode criar essa classe:
 
 ```csharp
 #if !NET5_0_OR_GREATER
@@ -141,67 +84,25 @@ namespace System.Runtime.CompilerServices
 #endif
 ```
 
-Com esse arquivo o projeto compilou para os dois alvos. Um tipo como
-`ReadOnlySpan<char>` é outro caso: falhou com `CS0234` no `netstandard2.0`, e a
-solução ali é uma referência de pacote (`System.Memory`), adicionada de forma
-condicional com `Condition="'$(TargetFramework)' == 'netstandard2.0'"`. Não
-rodei esse pacote aqui, então trate como o caminho usual, não como resultado
-medido.
+Com ela, os dois compilaram. Cuidado: a Microsoft diz que usar uma linguagem mais nova que a da versão **não é suportado**. Funciona para casos simples, e os testes são por sua conta.
 
-O C# 15 repete o padrão. Com o SDK do .NET 11 e `<LangVersion>15.0</LangVersion>`,
-uma biblioteca com alvos `net11.0;net10.0;netstandard2.0` que declara uma
-`union` e uma classe `closed` compilou só para `net11.0`; os outros alvos
-falharam com `CS0518: Predefined type 'System.Runtime.CompilerServices.IUnion' is not defined or imported`
-e `CS0656: Missing compiler required member '...UnionAttribute..ctor'` (e o
-mesmo para `IsClosedTypeAttribute`). Estes polyfills fizeram o `net10.0`
-compilar:
+O mesmo aconteceu com `union` e `closed`, do C# 15: eles só compilaram no `net10.0` depois que criei as classes que faltavam. E quem usa a biblioteca também precisa do C# 15.
 
-```csharp
-#if !NET11_0_OR_GREATER
-namespace System.Runtime.CompilerServices
-{
-    [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false)]
-    internal sealed class UnionAttribute : Attribute { }
+### Teste cada versão
 
-    internal interface IUnion { object? Value { get; } }
-
-    [AttributeUsage(AttributeTargets.Class, Inherited = false)]
-    internal sealed class IsClosedTypeAttribute : Attribute { }
-}
-#endif
+```bash
+dotnet test -f net10.0
+dotnet test -f net8.0
 ```
 
-O `netstandard2.0` precisou também de `IsExternalInit` (pelos records) e de
-`CompilerFeatureRequiredAttribute` (pelo `closed`). Restam dois limites: quem
-consome também precisa compilar com C# 15 (um app `net10.0` no C# 14 padrão
-recebeu `CS9327: Feature 'unions' is not available in C# 14.0`), e um `IUnion`
-`internal` fica invisível fora da biblioteca.
-
-### Mantendo os alvos honestos
-
-Compilar não é o mesmo que ser compatível. Um assembly `netstandard2.0` pode
-chamar uma API que lança `PlatformNotSupportedException` em algum runtime. Duas
-ferramentas ajudam. O analisador de compatibilidade de plataforma sinaliza
-essas chamadas. E a validação de pacote (do conceito anterior) confere se um
-pacote multi-target expõe APIs consistentes entre os alvos e o compara com uma
-versão baseline. Mantenha o nome do assembly idêntico em todos os alvos: a
-orientação avisa que nomes diferentes por alvo podem quebrar consumidores.
+O `netstandard2.0` não roda sozinho: teste-o através de uma versão real, como o .NET Framework. E ligue a [validação do pacote](packaging-and-publishing-a-nuget-library), que avisa se um método existe em uma e falta na outra.
 
 ## Trade-offs
 
-- **Mais alvos, mais alcance**, mas cada `#if` extra é um caminho de código que
-  precisa dos próprios testes; rode a suíte contra cada alvo com
-  `dotnet test -f net10.0` e outro framework que você distribui.
-- **`netstandard2.0` como fallback** atende o .NET Framework, mas limita a
-  superfície de API; o alvo moderno deixa você usar APIs novas onde existem.
-- **Polyfills** permitem usar `init`, records ou `Index` em alvos antigos, mas
-  são cópias suas de tipos da BCL, então mantenha-os `internal` e compilados só
-  onde a BCL não os tem.
-- **Forçar `LangVersion`** dá sintaxe nova em alvos antigos, mas a documentação
-  o considera não suportado, e um recurso que precisa de tipo de runtime quebra
-  na compilação ou, pior, só em execução.
-- **Um único `net10.0`** é o mais simples e habilita anotações de trimming e
-  AOT, mas exclui quem está no .NET Framework.
+- **Cada versão é mais trabalho**: cada `#if` é um caminho que precisa do seu próprio teste.
+- **Quem está no meio recebe a mais antiga**: no exemplo, o .NET 8 não ganhou nada do código moderno. Acrescente `net8.0`, se eles importam.
+- **Deixar alguém de fora é uma decisão**: veja quem usa a biblioteca antes de tirar uma versão, e suba o primeiro número ao fazer isso.
+- **O `netstandard2.0` segura você**: se ninguém usa .NET Framework, tire.
 
 ## Documentation Links
 

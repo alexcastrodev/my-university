@@ -294,7 +294,7 @@
     "category": "Platform & Tooling",
     "title": "SDK-Style Projects, MSBuild and Directory.Build.props",
     "topic": "Project System",
-    "summary": "What Sdk=\"Microsoft.NET.Sdk\" imports, implicit globbing and how to inspect it (-getItem, -pp, binlog), Directory.Build.props versus .targets and their evaluation-order traps, .slnx and ArtifactsPath, all measured on SDK 10.0.100.",
+    "summary": "I asked for a package of my company and received another, from the public source, with the same name. How to keep all the versions in one file, and say where each package may come from.",
     "publishedAt": "2026-10-15",
     "requires": [
       "dotnet-support-lifecycle-and-choosing-a-target"
@@ -594,7 +594,7 @@
     "category": "Platform & Tooling",
     "title": "MSBuild Custom Targets, Tasks and Binary Logs",
     "topic": "Project System",
-    "summary": "The two MSBuild phases and why a property read in the wrong place is empty, targets with BeforeTargets, AfterTargets and DependsOnTargets, Inputs and Outputs with measured timings, items with batching and transforms, Exec, Warning and Error, Directory.Build.targets, inline and compiled tasks (PrivateAssets, TaskHostFactory) and diagnosis with a binlog read from code, PerformanceSummary and -check, plus what the .NET 11 SDK changed.",
+    "summary": "The same code, compiled in two folders, generated two different files. A ready pipeline for .NET, how to publish without keeping a password, and how to prove from which code a file came.",
     "publishedAt": "2026-11-20",
     "requires": [
       "sdk-style-projects-msbuild-and-directory-build-props"
@@ -700,7 +700,7 @@
     "category": "Platform & Tooling",
     "title": "NuGet Restore, Versions and Dependency Resolution",
     "topic": "NuGet & Packaging",
-    "summary": "Version notation, the restore resolution rules (lowest applicable version, direct dependency wins), floating versions and lock files, NuGetAudit, and what changed in restore in .NET 9 and .NET 10.",
+    "summary": "The same package ran one code in a .NET 10 application, and another in a .NET 8 one. How to serve old and new versions with a single library, and when this is not worth it.",
     "publishedAt": "2026-10-14",
     "requires": [
       "sdk-style-projects-msbuild-and-directory-build-props"
@@ -927,7 +927,7 @@
     "category": "Platform & Tooling",
     "title": "NuGet Supply Chain: Audit, Lock Files and Minimum Publish Age",
     "topic": "NuGet & Packaging",
-    "summary": "Defense in depth for NuGet with real output from the 11.0.100 SDK: NuGetAudit modes and levels, packages.lock.json with --locked-mode (NU1004 versus NU1403), transitive pinning, package signatures and the new minimum publish age (minPublishAgeHours, NU1020).",
+    "summary": "I configured NuGet to refuse packages that are too new, and SDK 10 ignored it without any warning. Four protections against dangerous packages, and what each one lets through.",
     "publishedAt": "2026-11-12",
     "requires": [
       "nuget-restore-versions-and-dependency-resolution",
