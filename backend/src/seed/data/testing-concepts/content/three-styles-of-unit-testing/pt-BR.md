@@ -1,141 +1,95 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 title: "Teste Baseado em Saída, em Estado, e em Comunicação"
-summary: "As três formas de um teste unitário verificar comportamento: checar uma saída retornada, checar o estado resultante, ou checar uma chamada feita a um colaborador, e por que o teste baseado em saída produz os testes de mais alta qualidade mas só funciona para código livre de efeitos colaterais, deixando o teste baseado em estado como o padrão razoável e o teste baseado em comunicação (mocks) como a exceção rara."
+summary: Um teste pode verificar o resultado, o estado ou uma chamada a outro objeto: quando usar cada um e como precisar de menos mocks.
 ---
 ## Objective
 
-Aprender as três formas pelas quais um teste unitário pode verificar que um pedaço de código fez a coisa certa: checando uma **saída (output)** retornada, checando o **estado (state)** resultante, ou checando que o SUT **se comunicou** com um colaborador de uma certa forma, e entender o ranking de Khorikov entre os três: o teste baseado em saída produz os testes de mais alta qualidade, o teste baseado em estado é o padrão razoável para todo o resto, e o teste baseado em comunicação (verificação de mock) deveria ser reservado para o caso raro.
+Um teste pode verificar três coisas: o valor que um método **devolve**, o **estado** do objeto depois ou uma **chamada** a outro objeto. Esta lição mostra as três e uma ordem de preferência simples: resultado, estado e, só no fim, a chamada.
 
 ## Use Cases
 
-- Decidir, para um novo teste, qual dos três estilos de fato se encaixa no comportamento sendo verificado, em vez de usar por padrão o estilo que a classe de teste ao redor já usa.
-- Reconhecer por que uma suíte de testes cheia de chamadas `verify(...)` tende a ser a mais cara de manter e a mais propensa a quebrar em refatorações inofensivas, sem precisar relitigar a fragilidade de mocks do zero.
-- Explicar por que "simplesmente faça disso uma função pura" é um argumento de testabilidade, não só uma preferência de programação funcional; uma função pura é testável por saída quase por definição.
+- Escolher o que verificar em um teste novo.
+- Reduzir a quantidade de `verify` em um projeto.
+- Mudar um método para que ele fique mais fácil de testar.
 
 ## Deep Dive
 
-### Os três estilos, testando o mesmo comportamento de três formas
+Rodei os exemplos com JUnit 6.1 e Mockito 5.25.
 
-Os três estilos conseguem verificar exatamente o mesmo pedaço de comportamento (adicionar um item a um carrinho), mas checam três coisas diferentes: o valor que um método retorna, o estado deixado para trás depois, ou a chamada que um método faz a um colaborador.
-
-**Baseado em saída**: a operação do carrinho é uma função pura. Alimente-a com uma entrada, cheque o que volta. Não há estado mutável a inspecionar; o valor de retorno é a *única* coisa que o teste precisa verificar.
+### 1. Pelo resultado
 
 ```java
-static List<String> addItem(List<String> items, String item) {
-    List<String> result = new ArrayList<>(items);
-    result.add(item);
-    return result;
-}
-
 @Test
-void addingAnItemReturnsAnExtendedList() {
-    List<String> updated = addItem(List.of("bread"), "milk");
-
-    assertEquals(List.of("bread", "milk"), updated);
+void addsTheShipping() {
+  assertEquals(5990, Prices.withShipping(4991));
 }
 ```
 
-**Baseado em estado**: o carrinho é um objeto com estado. A operação o muta, e o teste chama um método de consulta depois para inspecionar o que mudou.
+Entra um valor, sai outro. Não há nada para preparar nem para limpar. É o teste mais fácil de ler e o que menos quebra.
+
+Funciona quando o método não muda nada fora dele.
+
+### 2. Pelo estado
 
 ```java
-class Cart {
-    private final List<String> items = new ArrayList<>();
-
-    void addItem(String item) {
-        items.add(item);
-    }
-
-    List<String> getItems() {
-        return List.copyOf(items);
-    }
-}
-
 @Test
-void addingAnItemUpdatesTheCartState() {
-    Cart cart = new Cart();
+void addsTheProductToTheCart() {
+  var cart = new Cart();
 
-    cart.addItem("milk");
+  cart.add("pen");
 
-    assertEquals(List.of("milk"), cart.getItems());
+  assertEquals(List.of("pen"), cart.products());
 }
 ```
 
-**Baseado em comunicação**: o carrinho não guarda os itens ele mesmo, delega a um colaborador, e a única coisa que vale a pena checar é se essa delegação aconteceu corretamente.
+O método muda o objeto, e o teste pergunta como ele ficou. Use os mesmos métodos que o resto da aplicação usa. Se a única forma de ver é um getter criado para o teste, procure outro efeito: depois de adicionar, o total muda?
+
+Com um repositório, o estado está no banco: salve, leia e compare.
+
+### 3. Pela chamada
 
 ```java
-interface InventoryReserver {
-    void reserve(String sku);
-}
+@Test
+void sendsTheReceipt() {
+  var mailer = mock(Mailer.class);
 
-class Cart {
-    private final InventoryReserver reserver;
+  new Receipts(mailer).send("ana@example.com", 1700);
 
-    Cart(InventoryReserver reserver) {
-        this.reserver = reserver;
-    }
-
-    void addItem(String sku) {
-        reserver.reserve(sku);
-    }
-}
-
-@ExtendWith(MockitoExtension.class)
-class CartTest {
-    @Mock
-    InventoryReserver reserverMock;
-
-    @Test
-    void addingAnItemReservesInventory() {
-        Cart cart = new Cart(reserverMock);
-
-        cart.addItem("SKU-42");
-
-        Mockito.verify(reserverMock).reserve("SKU-42");
-    }
+  verify(mailer).send("ana@example.com", "Total: 1700");
 }
 ```
 
-Mesma ideia subjacente ("adicionar um item"), três asserções diferentes: um valor de retorno, uma fotografia de estado, e uma chamada registrada.
+O efeito está fora da aplicação, e não há valor para olhar. A chamada em si é o resultado.
 
-### Por que o teste baseado em saída vence, e sua limitação real
+### Como escolher
 
-Resistência à refatoração se resume a quanto do código de produção um teste está acoplado. Um teste baseado em saída se acopla a exatamente uma coisa: o mapeamento de entrada para saída do método sob teste. Não sabe nem se importa com como esse mapeamento é calculado internamente, então quase qualquer refatoração que preserve o mapeamento (renomear um helper, trocar um loop por um stream, reestruturar a classe inteira) deixa o teste verde. A única forma de um teste baseado em saída quebrar em uma refatoração é se o próprio método sob teste for um detalhe de implementação sendo renomeado ou removido, o que é um modo de falha muito mais estreito do que "o teste por acaso afirmava sobre algo que mudou".
+| O método | Verifique |
+|---|---|
+| calcula ou decide algo | o resultado |
+| muda um objeto ou o banco | o estado |
+| fala com outro sistema: e-mail, pagamento, fila | a chamada |
+| chama outra classe **sua** | o resultado das duas juntas |
 
-Testes baseados em saída também vencem em manutenibilidade por um motivo estrutural: eles se resumem a "chame, cheque o valor de retorno", o que quase sempre são poucas linhas, e como o código subjacente não pode tocar estado compartilhado ou fora de processo, não há nada extra para preparar ou desmontar.
+Na última linha estão quase todos os testes ruins. No experimento de `four-pillars-of-a-good-unit-test`, o teste que verificava uma chamada interna falhou em uma refatoração sem nenhum erro e passou com um cálculo errado.
 
-A pegadinha é a restrição que o Objective já nomeou: esse estilo só funciona quando o código sob teste não tem efeitos colaterais observáveis: nenhuma escrita em um campo, nenhuma chamada a um banco de dados, nenhuma mutação de um argumento. Essa é uma limitação real, não uma preferência de estilo. Um `Cart` que precisa rastrear quais itens estão nele, um `Order` que precisa se persistir, um `Controller` que precisa enviar um e-mail: nenhum desses pode ser verificado puramente pelo seu valor de retorno, porque seu valor de retorno não é o ponto de chamá-los. A maior parte do código orientado a objetos é escrita especificamente para causar algum efeito, que é exatamente o que o teste baseado em saída não consegue ver.
+### Passe do terceiro para o primeiro
 
-### Teste baseado em estado como padrão, e baseado em comunicação como exceção
+Um método que calcula **e** envia obriga você a usar um mock para testar o cálculo. Divida-o:
 
-Para o código que o teste baseado em saída não consegue alcançar, que, na maioria das bases de código, é a maior parte do código, o teste baseado em estado é o substituto razoável. Ele ainda checa um *resultado*: o estado do SUT (ou de um colaborador, ou de uma dependência fora de processo) depois que a operação rodou. É uma versão menor, mas real, do mesmo argumento de resistência à refatoração: o teste não sabe *como* `addItem` atualizou a lista, só que a lista agora contém o item. O custo aparece na manutenibilidade em vez disso: o estado pode ser grande, então verificar "a coisa certa aconteceu com o objeto inteiro" pode levar várias linhas de asserção onde um teste baseado em saída precisaria de uma (compare o bloco de asserção de quatro linhas que uma checagem de estado em uma coleção `Comments` precisa contra o único `assertEquals` que uma checagem baseada em saída equivalente precisaria). Value objects com igualdade adequada, ou pequenos helpers de asserção, conseguem reduzir essa verbosidade, mas não removem a diferença de tamanho subjacente.
+```java
+String text = Receipts.textFor(order);
+mailer.send(order.email(), text);
+```
 
-Teste baseado em comunicação, verificar que o SUT chamou um colaborador de uma forma particular, como no exemplo `InventoryReserver` acima, deveria ser a exceção, não o padrão. O raciocínio se conecta diretamente a por que mockar detalhes de implementação torna os testes frágeis: um padrão de chamada normalmente não é o comportamento observável com que um cliente se importa, é como esse comportamento por acaso é implementado hoje. Recorra a uma verificação de mock só quando a própria interação cruza a fronteira da aplicação e *é* o efeito observável: enviar um e-mail, publicar um evento, escrever em uma API externa da qual o sistema de outra pessoa depende. Qualquer coisa mais profunda sobre esse trade-off pertence especificamente à fragilidade de mocks, não a esta comparação.
-
-Lado a lado, através das duas métricas que de fato diferem entre os estilos:
-
-| | Baseado em saída | Baseado em estado | Baseado em comunicação |
-|---|---|---|---|
-| Diligência necessária para resistência à refatoração | Baixa | Média | Média (alta se usado em excesso) |
-| Custo de manutenibilidade | Baixo | Médio | Alto |
-
-(Proteção contra regressões e velocidade de feedback não dependem de forma significativa do estilo escolhido; dependem de quanto código roda e quão rápido roda, o que qualquer um dos três consegue atingir.)
+Agora o texto é testado pelo resultado, com quantos casos você quiser, e só um teste precisa do mock. A lição `functional-architecture-and-testability` continua essa ideia.
 
 ## Trade-offs
 
-- **Baseado em saída é o teste mais barato de escrever, mas exige pureza que você pode não ter**: um método que só mapeia entrada para saída é trivial de testar e quase à prova de refatoração, mas muito comportamento real (persistir um pedido, atualizar um carrinho) é definido pelo seu efeito colateral, não pelo seu valor de retorno, então esse estilo simplesmente não se aplica ali.
-- **O custo de verificação baseada em estado escala com o tamanho do estado que você está checando**: uma mudança de campo único é quase tão barata quanto uma checagem de saída, mas um objeto com múltiplos campos pode forçar várias linhas de asserção para um único comportamento:
-
-  ```java
-  assertEquals(1, article.getComments().size());
-  assertEquals("Comment text", article.getComments().get(0).getText());
-  assertEquals("John Doe", article.getComments().get(0).getAuthor());
-  ```
-  contra uma única linha se esse mesmo comentário fosse comparado como um value object com `assertEquals(expectedComment, article.getComments().get(0))`.
-- **Testes baseados em comunicação são os mais caros de manter verdes**: todo mock precisa ser preparado, e todo `verify(...)` prende o teste a uma forma específica de chamada; cadeias de mock (um mock retornando um mock retornando um mock) multiplicam esse custo rápido e são um sinal de que o design, não só o teste, precisa de uma revisão.
-- **Usar mocks em excesso não custa só manutenibilidade, pode esconder superficialidade**: um teste que mocka tudo, exceto uma fatia fina do SUT, ainda pode passar sem verificar quase nenhum comportamento real; isso é um sintoma de depender do teste baseado em comunicação como padrão, em vez de como ferramenta ocasional.
-- **Os três estilos podem aparecer no mesmo teste, e tudo bem**: um teste pode chamar um método, checar seu valor de retorno, *e* inspecionar o estado que deixou para trás; o que importa é saber qual asserção está de fato fazendo o trabalho de capturar uma regressão, e qual está só de carona.
+- **Não transforme tudo em função pura.** Um carrinho que muda é natural em Java. Testar pelo estado é bom.
+- **Um `verify` aceita pouco.** Se a ordem dos parâmetros muda, o teste quebra, mesmo com tudo funcionando.
+- **O `verifyNoMoreInteractions` quase sempre é demais.** Ele falha quando alguém acrescenta uma chamada inofensiva.
 
 ## Documentation Links
 
