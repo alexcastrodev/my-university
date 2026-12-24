@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "CORS: Same-Origin Policy, Preflight e @CrossOrigin vs. http.cors()"
 summary: CORS é um mecanismo do navegador que relaxa a same-origin policy, e não uma restrição do servidor: uma chamada cross-origin sem configuração ainda executa no servidor, só a resposta é escondida do JavaScript. Ele é configurado por endpoint com o @CrossOrigin do Spring MVC ou de forma central com http.cors() mais um CorsConfigurationSource, cujo CorsFilter precisa rodar antes da autenticação e da autorização do Spring Security para que preflights OPTIONS sem credenciais não sejam rejeitados com 401. O WebSecurityConfigurerAdapter.configure(HttpSecurity) do livro agora é um bean SecurityFilterChain e a lambda crua virou um bean UrlBasedCorsConfigurationSource, enquanto CorsConfiguration, @CrossOrigin e http.cors() continuam iguais; as novidades são originPatterns (obrigatório no lugar do coringa quando allowCredentials é true), preFlightRequestHandler e o WHATWG Fetch Standard substituindo a especificação CORS do W3C citada pelo livro para as regras de simple request.
 ---
@@ -96,15 +96,9 @@ mas o log da *aplicação* mostra:
 INFO 25020 --- [nio-8080-exec-2] c.l.s.controllers.MainController : Test method called
 ```
 
-O request chegou ao servidor e o método executou. O browser simplesmente se
-recusou a entregar a resposta de volta ao script chamador. O enquadramento
-de Spilcă é o que vale a pena lembrar: desenvolvedores rotineiramente
-arquivam CORS junto de autorização e proteção CSRF como uma "restrição",
-quando é o oposto — ele relaxa uma restrição rígida do browser. Ele só
-garante que origens que você não permitiu não conseguem *ler* respostas de
-páginas rodando num browser. Não é segurança de endpoint; autenticação e
-autorização continuam sendo (veja o conceito complementar sobre a
-arquitetura de autenticação e o `SecurityFilterChain`).
+A requisição chegou ao servidor e o método rodou. O navegador só se recusou a entregar a resposta ao script. CORS não protege o endpoint: esse é o trabalho da autenticação e da autorização.
+
+**Quando o endpoint tem uma regra de CORS, o servidor também recusa.** Com `@CrossOrigin("https://example.com")`, um `POST` com outro valor em `Origin` respondeu 403 com o texto `Invalid CORS request`, e o método não rodou. Mesmo assim, não conte com isso para segurança: o `curl` envia o `Origin` que quiser, ou nenhum.
 
 ### Requests simples vs. preflight `OPTIONS`
 
@@ -242,10 +236,7 @@ o que está certo em espírito; o comportamento atual preciso é o fallback
 GET/HEAD.) `config.applyPermitDefaultValues()` vira para defaults
 permissivos numa chamada só, útil para um spike local rápido e nada mais.
 
-Registrar o bean como um `UrlBasedCorsConfigurationSource` nomeado
-`corsConfigurationSource` permite dispensar a chamada explícita
-`configurationSource(...)` inteiramente — `CorsConfigurer` procura primeiro
-por um bean `corsFilter`, depois por um bean `corsConfigurationSource`:
+Se você registra um bean chamado `corsConfigurationSource`, o Spring Security o encontra. No Spring Security 7.2, o preflight funcionou mesmo sem chamar `http.cors(...)`:
 
 ```java
 @Bean
@@ -287,12 +278,7 @@ imediatamente **antes** de `CsrfFilter`, e bem antes de
 `BasicAuthenticationFilter`, `UsernamePasswordAuthenticationFilter`, e
 `AuthorizationFilter`.
 
-A combinação limpa é `http.cors(Customizer.withDefaults())` sem nenhum bean
-`CorsConfigurationSource`. Nesse caso `CorsConfigurer` recua para o bean
-`mvcHandlerMappingIntrospector` como sua fonte de configuração, então o
-`CorsFilter` do Spring Security responde preflights usando o que quer que o
-Spring MVC saiba — incluindo suas annotations `@CrossOrigin` e qualquer
-registro `WebMvcConfigurer#addCorsMappings`:
+Com `@CrossOrigin` e sem aquele bean, `http.cors(Customizer.withDefaults())` é necessário. Ele usa as regras do Spring MVC, que são as anotações `@CrossOrigin` e `WebMvcConfigurer#addCorsMappings`. No meu teste, o preflight respondeu 401 sem essa linha e 200 com ela:
 
 ```java
 @Bean

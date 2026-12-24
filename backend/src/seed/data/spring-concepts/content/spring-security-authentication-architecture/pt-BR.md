@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-27
+version: 1.1
+updatedAt: 2026-12-24
 title: Arquitetura de Autenticação do Spring Security
 summary: Como o filtro de autenticação, o AuthenticationManager, o AuthenticationProvider, o UserDetailsService e o SecurityContextHolder se encaixam, e como configurá-los hoje com SecurityFilterChain em vez do depreciado WebSecurityConfigurerAdapter.
 ---
@@ -19,7 +19,7 @@ Entenda a cadeia de componentes que o Spring Security usa para autenticar uma re
 
 ### O projeto padrão autentica tudo com HTTP Basic
 
-Adicionar apenas `spring-boot-starter-web` e `spring-boot-starter-security` já é suficiente para proteger todo endpoint. O Spring Boot registra um usuário (`user`) com uma senha UUID aleatória impressa no console na inicialização:
+Só com `spring-boot-starter-webmvc` e `spring-boot-starter-security`, todo endpoint já pede login. O Spring Boot cria um usuário (`user`) com uma senha aleatória, impressa no console ao iniciar:
 
 ```
 Using generated security password: 93a01cf0-794b-4b98-86ef-54860f36f7f3
@@ -109,7 +109,15 @@ public class ProjectConfig {
 }
 ```
 
-Uma vez que você fornece um `UserDetailsService` customizado, o `PasswordEncoder` autoconfigurado do Spring Boot também deixa de se aplicar — omitir o segundo bean faz a autenticação falhar com `IllegalArgumentException: There is no PasswordEncoder mapped for the id "null"`, porque os dois beans são configurados como um par.
+Sem o segundo bean, o Spring Security espera que cada senha guardada diga qual algoritmo usa. A senha `12345` falha com 401, e o log mostra `each password must have a password encoding prefix`. Para um exemplo, escreva `{noop}12345` e tire o bean `PasswordEncoder`. Para usuários reais, guarde o resultado de `PasswordEncoderFactories.createDelegatingPasswordEncoder().encode(...)`, que já vem com o prefixo `{bcrypt}`.
+
+**Um 403 pode aparecer como 401.** Com a configuração padrão e HTTP Basic, um `POST` com a senha certa e sem token CSRF respondeu 401. O erro real era um 403, mas a página de erro (`/error`) também pedia login. Para ver o código real, libere a requisição interna de erro:
+
+```java
+http.authorizeHttpRequests(requests -> requests
+    .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+    .anyRequest().authenticated());
+```
 
 ### Escrevendo um `AuthenticationProvider` customizado
 

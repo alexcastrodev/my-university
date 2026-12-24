@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -58,7 +58,9 @@ curl -X POST http://localhost:8080/hello \
 # Post Hello!
 ```
 
-Drop either header and the response is `403`. That pairing is the point: the token proves the request originated from a page the server rendered for *this* session.
+Without one of them, the answer is `403`. The token proves that the request came from a page that the server created for *this* session.
+
+**With HTTP Basic, you may see a 401 and look for the error in the wrong place.** With the default configuration, a `POST` with the right password and without a token answered 401, because the error page also asked for a login. Allowing `DispatcherType.ERROR` in `authorizeHttpRequests` showed the real 403.
 
 ```mermaid
 sequenceDiagram
@@ -169,6 +171,8 @@ Two wrinkles that did not exist when the book was written, both covered in the B
 ```java
 http.csrf(csrf -> csrf.spa());
 ```
+
+I tested the two forms on Spring Security 7.2. With only `CookieCsrfTokenRepository.withHttpOnlyFalse()`, the first `GET` did not create the cookie, and sending its value in the header answered 403. With `csrf.spa()`, the cookie came in the first `GET` and the `POST` answered 200.
 
 For clients that would rather ask for the token explicitly than read a cookie, the reference documentation suggests simply exposing it:
 

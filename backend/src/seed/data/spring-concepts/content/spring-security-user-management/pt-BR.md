@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-29
+version: 1.1
+updatedAt: 2026-12-24
 title: Gestão de Usuários no Spring Security
 summary: Como UserDetails, GrantedAuthority, UserDetailsService e UserDetailsManager descrevem e gerenciam usuários no Spring Security, e por que envolver uma entidade JPA em um wrapper UserDetails separado mantém as preocupações de persistência e de segurança apartadas.
 ---
@@ -33,7 +33,7 @@ public interface UserDetails extends Serializable {
 }
 ```
 
-Os quatro métodos `isXxx()` são todos formulados de modo que `true` significa "deixe essa conta passar" — `isAccountNonExpired()` ler como uma dupla negativa é proposital: a mente humana associa `true` ao caso positivo e `false` ao negativo, então cada um dos quatro métodos reprova a conta retornando `false`. Aplicações que não modelam expiração ou bloqueio simplesmente retornam `true` incondicionalmente nos quatro.
+Nos quatro métodos `isXxx()`, `true` significa "esta conta pode entrar". Desde o Spring Security 6.3 eles já retornam `true` por padrão, então escreva só os que a sua aplicação usa. Os exemplos abaixo escrevem todos para mostrar o contrato.
 
 ### `GrantedAuthority`: um método, nomeando um privilégio
 
@@ -109,6 +109,7 @@ Uma entidade JPA que também implementa `UserDetails` diretamente mistura duas r
 
 ```java
 @Entity
+@Table(name = "users")   // "user" é palavra reservada no PostgreSQL e no H2
 public class User implements UserDetails {
   @Id private int id;
   private String username;
@@ -128,6 +129,7 @@ Dividir isso em uma entidade JPA simples e um decorator separado restaura uma ú
 
 ```java
 @Entity
+@Table(name = "users")   // "user" é palavra reservada no PostgreSQL e no H2
 public class User {
   @Id private int id;
   private String username;
@@ -160,7 +162,7 @@ public interface UserDetailsService {
 }
 ```
 
-O `AuthenticationProvider` chama esse método para encontrar um usuário pelo username; se não existir nenhum, ele lança `UsernameNotFoundException` (uma `RuntimeException` por baixo dos panos — a cláusula `throws` é só documentação, já que ela por fim estende `AuthenticationException`). Uma implementação mínima sobre uma lista em memória não precisa de mais nada:
+O `AuthenticationProvider` chama esse método para encontrar um usuário pelo username. Se não existir nenhum, ele lança `UsernameNotFoundException`. O cliente recebe a mesma resposta de uma senha errada, então não descobre quais usuários existem. Uma implementação mínima sobre uma lista em memória:
 
 ```java
 public class InMemoryUserDetailsService implements UserDetailsService {
@@ -175,10 +177,13 @@ public class InMemoryUserDetailsService implements UserDetailsService {
     return users.stream()
         .filter(u -> u.getUsername().equals(username))
         .findFirst()
+        .map(u -> User.withUserDetails(u).build())
         .orElseThrow(() -> new UsernameNotFoundException("User not found"));
   }
 }
 ```
+
+**Devolva um objeto novo a cada vez.** Depois de um login, o Spring Security apaga a senha do objeto devolvido, se ele for da classe `User`. Sem a linha com `map`, o primeiro login de `bill` respondeu 200, e o segundo 401: a senha na lista já tinha sumido. O mesmo acontece se você guarda os usuários em um cache.
 
 ### `UserDetailsManager`: `UserDetailsService` mais operações de gestão de usuário
 

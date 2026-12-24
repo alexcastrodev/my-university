@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -60,7 +60,9 @@ but the *application* log shows:
 INFO 25020 --- [nio-8080-exec-2] c.l.s.controllers.MainController : Test method called
 ```
 
-The request reached the server and the method executed. The browser simply refused to hand the response back to the calling script. Spilcă's framing is the one to remember: developers routinely file CORS next to authorization and CSRF protection as a "restriction", when it is the opposite — it relaxes a rigid browser constraint. It guarantees only that origins you have not allowed cannot *read* responses from pages running in a browser. It is not endpoint security; authentication and authorization still are (see the companion concept on the authentication architecture and `SecurityFilterChain`).
+The request reached the server and the method ran. The browser only refused to deliver the answer to the script. CORS does not protect the endpoint: that is the job of authentication and authorization.
+
+**When the endpoint has a CORS rule, the server also refuses.** With `@CrossOrigin("https://example.com")`, a `POST` with another value in `Origin` answered 403 with the text `Invalid CORS request`, and the method did not run. Even so, do not count on it for security: `curl` sends the `Origin` it wants, or none.
 
 ### Simple requests vs. preflight `OPTIONS`
 
@@ -163,7 +165,7 @@ public class WebSecurityConfig {
 
 A fresh `CorsConfiguration` permits nothing — the javadoc is explicit that it "does not permit any cross-origin requests and must be configured explicitly". Setting only the origins is the classic incomplete config: with `allowedMethods` unset, *only* `GET` and `HEAD` are allowed, so the book's `POST /test` example stays broken. (The book states a `CorsConfiguration` "doesn't define any methods by default", which is right in spirit; the precise current behaviour is the GET/HEAD fallback.) `config.applyPermitDefaultValues()` flips to permissive defaults in one call, useful for a quick local spike and nothing else.
 
-Registering the bean as a `UrlBasedCorsConfigurationSource` named `corsConfigurationSource` lets you drop the explicit `configurationSource(...)` call entirely — `CorsConfigurer` looks up a `corsFilter` bean first, then a `corsConfigurationSource` bean:
+If you register a bean named `corsConfigurationSource`, Spring Security finds it. On Spring Security 7.2, the preflight worked even without calling `http.cors(...)`:
 
 ```java
 @Bean
@@ -194,7 +196,7 @@ SecurityFilterChain apiFilterChain(HttpSecurity http) throws Exception {
 
 If a `@CrossOrigin`-annotated endpoint sits behind Spring Security, the annotation alone is often not enough — the preflight `OPTIONS` request carries no cookies (no `JSESSIONID`), so Spring Security's authorization can reject it with `401` before Spring MVC's handler mapping ever gets to read the annotation. CORS has to be processed *before* Spring Security's authentication and authorization, which is exactly where `CorsFilter` sits in the chain: after `HeaderWriterFilter`, immediately **before** `CsrfFilter`, and well before `BasicAuthenticationFilter`, `UsernamePasswordAuthenticationFilter`, and `AuthorizationFilter`.
 
-The clean combination is `http.cors(Customizer.withDefaults())` with no `CorsConfigurationSource` bean at all. In that case `CorsConfigurer` falls back to the `mvcHandlerMappingIntrospector` bean as its configuration source, so Spring Security's `CorsFilter` answers preflights using whatever Spring MVC knows — including your `@CrossOrigin` annotations and any `WebMvcConfigurer#addCorsMappings` registry:
+With `@CrossOrigin` and without that bean, `http.cors(Customizer.withDefaults())` is needed. It uses the rules of Spring MVC, which are the `@CrossOrigin` annotations and `WebMvcConfigurer#addCorsMappings`. In my test, the preflight answered 401 without this line and 200 with it:
 
 ```java
 @Bean

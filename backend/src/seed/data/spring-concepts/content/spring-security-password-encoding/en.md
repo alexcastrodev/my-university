@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-31
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -35,11 +35,9 @@ public interface PasswordEncoder {
 }
 ```
 
-`encode()` produces the stored form of a password; `matches()` checks a submitted
-raw password against that stored form — for a proper hash, `matches()` re-hashes
-the input and compares hashes, it never reverses the encoding. `upgradeEncoding()`
-defaults to `false`; overriding it to `true` re-encodes a password with the current
-(presumably stronger) settings the next time it's successfully validated.
+`encode()` creates the form that is stored. `matches()` checks a typed password against it, and never undoes the hash.
+
+`upgradeEncoding()` answers whether a stored hash is weaker than the current configuration. `BCryptPasswordEncoder(12)` answered `true` for a hash created with 10. When it is `true`, and there is a `UserDetailsPasswordService` bean, Spring Security stores a new hash right after the next successful login. With `InMemoryUserDetailsManager`, which implements this interface, a user stored as `{noop}12345` became `{bcrypt}...` after the first login.
 
 ### Built-in implementations, from weakest to strongest
 
@@ -80,20 +78,31 @@ public PasswordEncoder passwordEncoder() {
 }
 ```
 
-A hash like `{bcrypt}$2a$10$xn3LI/...` is validated by the `bcrypt`-registered
-encoder; a hash with no recognized prefix falls back to the `DelegatingPasswordEncoder`'s
-configured default. In practice, nobody hand-builds this map — Spring Security ships
-a factory that pre-registers all standard implementations with bcrypt as the default:
+A hash like `{bcrypt}$2a$10$xn3LI/...` is checked by the encoder registered as `bcrypt`. **A hash without a prefix does not use the default encoder:** `matches()` throws `IllegalArgumentException`, and the login fails. If your table has old hashes without a prefix, add the prefix with an `UPDATE`, or call `setDefaultPasswordEncoderForMatches(new BCryptPasswordEncoder())`.
+
+You do not need to build this map by hand. This method already registers the algorithms, with bcrypt as the default:
 
 ```java
 PasswordEncoder passwordEncoder = PasswordEncoderFactories.createDelegatingPasswordEncoder();
 ```
 
-This is the mechanism that makes an algorithm migration non-disruptive: point new
-encodes at a new default id, and existing rows keep matching against whichever
-encoder their own prefix names — no bulk rehash required at the moment of the
-change (only as each user's password is next touched, if `upgradeEncoding` is wired
-up).
+This lets you change the algorithm without asking everyone for a new password: new hashes use the new default, and the old ones keep working because of their prefix.
+
+### Time of each algorithm, and the bcrypt limit
+
+Average of three calls to `encode()` on my machine. Measure on your server, because it is the one that attends the logins:
+
+| Encoder | Time |
+|---|---|
+| bcrypt 10 (default) | 60 ms |
+| bcrypt 12 | 239 ms |
+| bcrypt 14 | 963 ms |
+| scrypt, `defaultsForSpringSecurity_v5_8()` | 102 ms |
+| Argon2, `defaultsForSpringSecurity_v5_8()` | 28 ms |
+
+Each step in bcrypt doubles the time. The time alone does not say which is safer: scrypt and Argon2 also use a lot of memory, which makes the attack with graphics cards more expensive.
+
+**bcrypt only accepts 72 bytes.** `encode()` with 73 letters threw `IllegalArgumentException`. Limit the size on the registration form, and count bytes, because an accented letter takes two. In `matches()`, a password with 73 letters was accepted against the hash of its first 72.
 
 ## Trade-offs
 

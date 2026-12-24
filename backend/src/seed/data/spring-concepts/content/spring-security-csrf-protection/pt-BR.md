@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Proteção CSRF: CsrfFilter, CsrfTokenRepository e Customização Prática"
 summary: O CsrfFilter fica na filter chain, deixa GET/HEAD/TRACE/OPTIONS passarem sem mexer e exige um token (entregue antes ao cliente por um CsrfTokenRepository) para qualquer outro método. Por isso um projeto Spring Security novo rejeitando com 403 um POST autenticado é a proteção CSRF funcionando como projetada, não um bug: a correção é devolver o token (campo oculto de formulário em apps renderizadas no servidor, um cookie via CookieCsrfTokenRepository em SPAs) ou, quando fizer sentido de verdade, excluir request matchers específicos ou desligar a proteção em APIs só com bearer token. Desde o Spring Security 6.1 o handler padrão para ler o token passou a ser o XorCsrfTokenRequestAttributeHandler (resistente a BREACH, com carregamento adiado do token) no lugar do padrão mais simples do livro.
 ---
@@ -110,9 +110,9 @@ curl -X POST http://localhost:8080/hello \
 # Post Hello!
 ```
 
-Retire qualquer um dos headers e a resposta é `403`. Esse pareamento é o
-ponto: o token prova que o request se originou de uma página que o
-servidor renderizou para *esta* sessão.
+Sem um deles, a resposta é `403`. O token prova que a requisição veio de uma página que o servidor criou para *esta* sessão.
+
+**Com HTTP Basic, você pode ver um 401 e procurar o erro no lugar errado.** Com a configuração padrão, um `POST` com a senha certa e sem token respondeu 401, porque a página de erro também pedia login. Liberar `DispatcherType.ERROR` no `authorizeHttpRequests` mostrou o 403 real.
 
 ```mermaid
 sequenceDiagram
@@ -257,6 +257,8 @@ novo depois. A partir do Spring Security 7.0 os dois são tratados numa
 ```java
 http.csrf(csrf -> csrf.spa());
 ```
+
+Testei as duas formas no Spring Security 7.2. Só com `CookieCsrfTokenRepository.withHttpOnlyFalse()`, o primeiro `GET` não criou o cookie, e enviar o valor dele no header respondeu 403. Com `csrf.spa()`, o cookie veio no primeiro `GET` e o `POST` respondeu 200.
 
 Para clients que preferem pedir o token explicitamente a ler um cookie, a
 documentação de referência sugere simplesmente expô-lo:
