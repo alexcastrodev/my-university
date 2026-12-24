@@ -1,151 +1,86 @@
 ---
-version: 1.0
-updatedAt: 2026-08-04
+version: 1.1
+updatedAt: 2026-12-24
 title: Fazendo Outer Joins ao Usar Agregações
-summary: Como somar corretamente uma coluna em todas as linhas de uma tabela quando uma segunda tabela, unida por join, só tem linhas correspondentes para algumas delas, usando outer join em vez de inner join e deixando a expressão CASE tratar uma correspondência NULL como zero em vez de pular a linha.
+summary: Um relatório que inclui quem não comprou nada: os cuidados com count, sum, having e filtros quando há um LEFT JOIN.
 ---
 ## Objective
 
-A receita 3.9 cobre um join que duplica um valor somado quando a tabela unida tem *mais de uma* linha correspondente. Esta receita cobre a forma oposta do mesmo problema de espalhamento (fan-out): um inner join que **descarta** linhas por completo, porque a tabela unida não tem **nenhuma** linha correspondente para algumas chaves. Somar salários depois de fazer inner join entre funcionários e seus bônus exclui em silêncio todo funcionário que nunca recebeu bônus, não porque a soma esteja errada sobre as linhas que viu, mas porque ela nunca viu as linhas que faltam.
+Um relatório de vendas por cliente costuma esconder quem **não** comprou nada. E, quando você os inclui, o `count`, o `avg` e o `having` dão respostas estranhas. Esta lição mostra os quatro cuidados ao somar com `left join`.
 
 ## Use Cases
 
-- Calcular um total por departamento ou da empresa (salários, receita, valor de pedidos) que precisa incluir toda linha da tabela principal, mesmo quando uma segunda tabela unida (bônus, descontos, indicações) não tem linha correspondente para algumas delas.
-- Auditar um relatório em que um "total" parece suspeitamente *baixo* comparado a uma soma direta só da tabela principal: o equivalente com outer join do total suspeitamente *alto* da receita 3.9.
-- Escolher entre um outer join com um `CASE` ciente de NULL e uma reestruturação com pré-agregação, dependendo de a consulta precisar continuar portável entre DB2/MySQL/PostgreSQL/SQL Server ou poder depender de window functions.
+- Mostrar todos os clientes, com zero para quem não comprou.
+- Achar quem comprou menos que um certo valor.
+- Calcular uma média correta quando há clientes sem vendas.
 
 ## Deep Dive
 
-### O problema: um inner join descarta em silêncio as linhas sem correspondência
+Rodei tudo com PostgreSQL 17. A Ana comprou 180, a Bia comprou 20, e o Caio tem um pedido sem itens.
 
-Enquanto a `EMP_BONUS` da receita 3.9 tinha duas linhas de bônus para o mesmo funcionário (`MILLER`), a versão desta receita só tem linhas de bônus para `MILLER`: nenhum outro funcionário do departamento 10 tem alguma:
+### 1. O `join` tira quem não tem nada
 
-```sql
-select * from emp_bonus;
-
-EMPNO RECEIVED          TYPE
------ ----------- ----------
- 7934 17-MAR-2005          1
- 7934 15-FEB-2005          2
-```
-
-Um inner join entre `EMP` e `EMP_BONUS` só retorna linhas para funcionários que realmente aparecem em `EMP_BONUS`, o que aqui significa só `MILLER`:
+Com `join`, o Caio sumiu do relatório. Com `left join`, ele aparece:
 
 ```sql
-select e.empno, e.ename, e.sal, e.deptno,
-       e.sal * case when eb.type = 1 then .1
-                    when eb.type = 2 then .2
-                    else .3 end as bonus
-  from emp e, emp_bonus eb
- where e.empno = eb.empno
-   and e.deptno = 10;
-
-EMPNO ENAME             SAL     DEPTNO      BONUS
------ ---------- ---------- ---------- ----------
- 7934 MILLER           1300         10        130
- 7934 MILLER           1300         10        260
+select o.customer,
+       coalesce(sum(i.price), 0) as total,
+       count(i.order_id)         as items
+from orders o
+left join items i on i.order_id = o.id
+group by o.customer;
 ```
 
-Somar `sal` sobre este resultado só soma o salário de `MILLER` (duas vezes, pelo mesmo motivo da receita 3.9), enquanto `CLARK` e `KING`, que não têm linha de bônus nenhuma, nunca aparecem no resultado unido e não contribuem com nada para a soma:
+| Cliente | `sum(price)` | `coalesce(sum(price), 0)` |
+|---|---|---|
+| Ana | 180 | 180 |
+| Bia | 20 | 20 |
+| Caio | `NULL` | 0 |
+
+O `coalesce` vai **por fora** do `sum`.
+
+### 2. O `count(*)` conta a linha vazia
+
+Para o Caio, o `count(*)` dá 1, e o `count(i.order_id)` dá 0. O `left join` cria uma linha para ele, com as colunas do item vazias. Conte uma coluna da tabela da direita.
+
+### 3. O `having` esquece quem tem `NULL`
+
+Quem comprou menos de 60?
 
 ```sql
-select deptno,
-       sum(sal) as total_sal,
-       sum(bonus) as total_bonus
-  from ( /* o join acima */ ) x
- group by deptno;
+select o.customer
+from orders o left join items i on i.order_id = o.id
+group by o.customer
+having sum(i.price) < 60;                  -- só a Bia
 
-DEPTNO TOTAL_SAL TOTAL_BONUS
------- --------- -----------
-    10      2600         390
+-- com having coalesce(sum(i.price), 0) < 60: Bia e Caio
 ```
 
-O resultado desejado (o salário de cada funcionário do departamento 10 contado exatamente uma vez, e o bônus total correto) é `TOTAL_SAL = 8750`, não `2600`.
+Faltou justamente o cliente que não comprou nada.
 
-### Correção 1: outer join + CASE ciente de NULL, depois SUM(DISTINCT ...)
+### 4. Um filtro no `where` desfaz o `left join`
 
-Trocar o inner join por um `LEFT OUTER JOIN` mantém toda linha de `EMP`, tenha ou não correspondência em `EMP_BONUS`; a expressão `CASE` então precisa de mais um ramo para tratar o `NULL` resultante em `eb.type`:
+Quero só os itens a partir de 50, sem perder clientes. No `where`, quem não tem nenhum some. Use o `filter`, que age só naquela soma:
 
 ```sql
-select deptno,
-       sum(distinct sal) as total_sal,
-       sum(bonus) as total_bonus
-  from (
-select e.empno, e.ename, e.sal, e.deptno,
-       e.sal * case when eb.type is null then 0
-                    when eb.type = 1 then .1
-                    when eb.type = 2 then .2
-                    else .3 end as bonus
-  from emp e left outer join emp_bonus eb
-    on (e.empno = eb.empno)
- where e.deptno = 10
-       ) x
- group by deptno;
-
-DEPTNO TOTAL_SAL TOTAL_BONUS
------- --------- -----------
-    10      8750         390
+select o.customer,
+       coalesce(sum(i.price) filter (where i.price >= 50), 0) as large_items
+from orders o left join items i on i.order_id = o.id
+group by o.customer;
+-- Ana 150, Bia 0, Caio 0
 ```
 
-O novo ramo `when eb.type is null then 0` é toda a diferença em relação à expressão `CASE` da receita 3.9: um funcionário sem bônus contribui com `0` para `total_bonus`, o que não afeta a soma, em vez de desaparecer do conjunto de resultados como um inner join o descartaria. `SUM(DISTINCT sal)` ainda faz o mesmo trabalho que na receita 3.9: desfaz a duplicação causada pelas duas linhas de bônus de `MILLER`.
+Com vários `filter`, você calcula pago, aberto e cancelado em uma leitura só.
 
-### Correção 2: a mesma forma com window function, estendida com o ramo de NULL
+### A média tem duas respostas
 
-DB2, MySQL, PostgreSQL e SQL Server aceitam a reescrita equivalente com window function, de novo apenas acrescentando o ramo `is null` ao `CASE` existente:
-
-```sql
-select distinct deptno, total_sal, total_bonus
-  from (
-select e.empno, e.ename,
-       sum(distinct e.sal) over
-           (partition by e.deptno) as total_sal,
-       e.deptno,
-       sum(e.sal * case when eb.type is null then 0
-                        when eb.type = 1 then .1
-                        when eb.type = 2 then .2
-                        else .3 end) over
-           (partition by deptno) as total_bonus
-  from emp e left outer join emp_bonus eb
-    on (e.empno = eb.empno)
- where e.deptno = 10
-       ) x;
-```
-
-### Correção 3: pré-agregar antes do join, sem precisar de outer join
-
-A alternativa da receita 3.9 (calcular primeiro a soma dos salários, só a partir de `EMP`, antes de qualquer join) contorna o problema das linhas ausentes por completo, porque o total de salários nunca foi unido a `EMP_BONUS`:
-
-```sql
-select d.deptno,
-       d.total_sal,
-       sum(e.sal * case when eb.type = 1 then .1
-                        when eb.type = 2 then .2
-                        else .3 end) as total_bonus
-  from emp e,
-       emp_bonus eb,
-       (
-select deptno, sum(sal) as total_sal
-  from emp
- where deptno = 10
- group by deptno
-       ) d
- where e.deptno = d.deptno
-   and e.empno = eb.empno
- group by d.deptno, d.total_sal;
-
-DEPTNO TOTAL_SAL TOTAL_BONUS
------- --------- -----------
-    10      8750         390
-```
-
-Como `total_bonus` aqui ainda é calculado a partir de um *inner* join entre `emp`/`emp_bonus`, esta forma só soma bônus de funcionários que de fato têm um, o que está correto, já que um funcionário sem bônus não deveria contribuir com nada para `total_bonus` de qualquer forma. Nenhum ajuste de `is null`/`CASE` é necessário neste caminho, e esta consulta roda sem modificação em todo SGBD convencional.
+Para o Caio, `avg(price)` é `NULL`, e `avg(coalesce(price, 0))` é 0. "Média dos itens vendidos" e "média por cliente, incluindo zero" são perguntas diferentes. Escreva no relatório qual é.
 
 ## Trade-offs
 
-- **A correção desta receita é um superconjunto estrito da correção da receita 3.9, não uma técnica diferente.** Trocar `INNER JOIN`/join por vírgula por `LEFT OUTER JOIN` e acrescentar um ramo `WHEN ... IS NULL THEN 0` a uma expressão `CASE` existente é toda a diferença; a mecânica de `SUM(DISTINCT ...)` e de window functions é idêntica à da receita anterior.
-- **Esquecer o ramo `IS NULL` depois de trocar para um outer join é um erro realista e silencioso.** Um outer join sozinho reintroduz as linhas ausentes com `NULL` nas colunas unidas, mas uma expressão `CASE` escrita para o caso de inner join (a versão da receita 3.9, sem ramo `IS NULL`) cai no que quer que o `ELSE` final calcule para um `eb.type` `NULL`, produzindo um valor de bônus errado, e não obviamente errado, em vez de um erro.
-- **Pré-agregar antes do join é, de novo, a opção que menos depende da forma do join.** Ela não precisa de outer join, de `DISTINCT` nem de um ramo de tratamento de `NULL` para o lado dos salários: é a mesma vantagem que a receita 3.9 já destacou, só que mais acentuada aqui, porque a correção com outer join exige de fato editar a expressão `CASE`, enquanto pré-agregar não exige nenhuma edição na lógica do lado dos bônus.
-- **Livro vs. hoje: a lacuna de suporte a `DISTINCT` em window functions não mudou, e ainda é confirmada como atual.** Como na receita 3.9, nem o PostgreSQL nem o MySQL suportam `DISTINCT` dentro de uma função de agregação de janela (`SUM(DISTINCT col) OVER (...)`): o PostgreSQL tem uma série de patches em andamento, não integrada (com a última discussão ativa na lista de e-mails PostgreSQL hackers, ainda em aberto em 2026), para adicionar isso, e o manual de referência atual do MySQL continua documentando como não suportado. É a mesma ressalva de que só DB2/Oracle/SQL Server suportam isso, já apontada para a window function da receita 3.9, aplicando-se de forma idêntica aqui: não é uma descoberta nova, é a confirmação de que nada mudou entre as pesquisas das duas receitas.
+- **A primeira tabela define quem aparece.** Comece pela que precisa estar completa: clientes, dias, produtos.
+- **O `filter` não existe no MySQL nem no SQL Server.** Lá, use `sum(case when ... then price end)`.
+- **Com dois `left join` de "muitos", os valores se multiplicam** (veja `sql-joins-with-aggregates-avoiding-fanout`).
 
 ## Documentation Links
 

@@ -1,209 +1,84 @@
 ---
-version: 1.0
-updatedAt: 2026-08-04
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Recipe 3.9 covers a join that duplicates a summed value when the joined table has
-*more than one* matching row. This recipe covers the opposite shape of the same
-underlying fan-out problem: an inner join that **drops** rows entirely, because
-the joined table has **no** matching row at all for some keys. Summing salaries
-after inner-joining employees to their bonuses silently excludes every employee
-who never received a bonus — not because the sum is wrong about the rows it saw,
-but because it never saw the missing rows in the first place.
+A sales report by customer usually hides who bought **nothing**. And, when you include them, `count`, `avg` and `having` give strange answers. This lesson shows the four care points when adding with `left join`.
 
 ## Use Cases
 
-- Computing a department- or company-wide total (salaries, revenue, order value)
-  that must include every row from the primary table, even when a second,
-  joined table (bonuses, discounts, referrals) has no matching row for some of
-  them.
-- Auditing a report where a "total" looks suspiciously *low* compared to a
-  direct sum of the primary table alone — the outer-join counterpart to recipe
-  3.9's suspiciously *high* total.
-- Choosing between an outer join with a NULL-aware `CASE` and a pre-aggregate
-  restructuring, depending on whether the query needs to stay portable across
-  DB2/MySQL/PostgreSQL/SQL Server or can rely on window functions.
+- Show all the customers, with zero for those who did not buy.
+- Find who bought less than a certain value.
+- Calculate a correct average when there are customers without sales.
 
 ## Deep Dive
 
-### The problem: an inner join silently drops unmatched rows
+I ran everything with PostgreSQL 17. Ana bought 180, Bia bought 20 and Caio has an order without items.
 
-Where recipe 3.9's `EMP_BONUS` had two bonus rows for the same employee
-(`MILLER`), this recipe's version only has bonus rows for `MILLER` at all —
-every other employee in department 10 has none:
+### 1. `join` removes who has nothing
 
-```sql
-select * from emp_bonus;
-
-EMPNO RECEIVED          TYPE
------ ----------- ----------
- 7934 17-MAR-2005          1
- 7934 15-FEB-2005          2
-```
-
-An inner join between `EMP` and `EMP_BONUS` only returns rows for employees
-who actually appear in `EMP_BONUS` — which here means only `MILLER`:
+With `join`, Caio disappeared from the report. With `left join`, he appears:
 
 ```sql
-select e.empno, e.ename, e.sal, e.deptno,
-       e.sal * case when eb.type = 1 then .1
-                    when eb.type = 2 then .2
-                    else .3 end as bonus
-  from emp e, emp_bonus eb
- where e.empno = eb.empno
-   and e.deptno = 10;
-
-EMPNO ENAME             SAL     DEPTNO      BONUS
------ ---------- ---------- ---------- ----------
- 7934 MILLER           1300         10        130
- 7934 MILLER           1300         10        260
+select o.customer,
+       coalesce(sum(i.price), 0) as total,
+       count(i.order_id)         as items
+from orders o
+left join items i on i.order_id = o.id
+group by o.customer;
 ```
 
-Summing `sal` over this result only sums `MILLER`'s salary — twice, for the
-same reason as recipe 3.9 — while `CLARK` and `KING`, who have no bonus rows
-at all, never appear in the joined result and contribute nothing to the sum:
+| Customer | `sum(price)` | `coalesce(sum(price), 0)` |
+|---|---|---|
+| Ana | 180 | 180 |
+| Bia | 20 | 20 |
+| Caio | `NULL` | 0 |
+
+The `coalesce` goes **outside** the `sum`.
+
+### 2. `count(*)` counts the empty row
+
+For Caio, `count(*)` gives 1 and `count(i.order_id)` gives 0. The `left join` creates a row for him, with the columns of the item empty. Count a column of the table on the right.
+
+### 3. `having` forgets who has `NULL`
+
+Who bought less than 60?
 
 ```sql
-select deptno,
-       sum(sal) as total_sal,
-       sum(bonus) as total_bonus
-  from ( /* the join above */ ) x
- group by deptno;
+select o.customer
+from orders o left join items i on i.order_id = o.id
+group by o.customer
+having sum(i.price) < 60;                  -- only Bia
 
-DEPTNO TOTAL_SAL TOTAL_BONUS
------- --------- -----------
-    10      2600         390
+-- with having coalesce(sum(i.price), 0) < 60: Bia and Caio
 ```
 
-The target result — every department-10 employee's salary counted exactly
-once, and the correct total bonus — is `TOTAL_SAL = 8750`, not `2600`.
+Precisely the customer who bought nothing was missing.
 
-### Fix 1: outer join + NULL-aware CASE, then SUM(DISTINCT ...)
+### 4. A filter in the `where` undoes the `left join`
 
-Switching the inner join to a `LEFT OUTER JOIN` keeps every `EMP` row
-regardless of whether `EMP_BONUS` has a match; the `CASE` expression then
-needs one more branch to handle the resulting `NULL` on `eb.type`:
+I want only the items from 50 up, without losing customers. In the `where`, whoever has none disappears. Use `filter`, which acts only on that sum:
 
 ```sql
-select deptno,
-       sum(distinct sal) as total_sal,
-       sum(bonus) as total_bonus
-  from (
-select e.empno, e.ename, e.sal, e.deptno,
-       e.sal * case when eb.type is null then 0
-                    when eb.type = 1 then .1
-                    when eb.type = 2 then .2
-                    else .3 end as bonus
-  from emp e left outer join emp_bonus eb
-    on (e.empno = eb.empno)
- where e.deptno = 10
-       ) x
- group by deptno;
-
-DEPTNO TOTAL_SAL TOTAL_BONUS
------- --------- -----------
-    10      8750         390
+select o.customer,
+       coalesce(sum(i.price) filter (where i.price >= 50), 0) as large_items
+from orders o left join items i on i.order_id = o.id
+group by o.customer;
+-- Ana 150, Bia 0, Caio 0
 ```
 
-The new `when eb.type is null then 0` branch is the entire difference from
-recipe 3.9's `CASE` expression: an employee with no bonus contributes `0` to
-`total_bonus`, which has no effect on the sum, instead of disappearing from
-the result set the way an inner join would drop them. `SUM(DISTINCT sal)`
-still does the same job as in recipe 3.9 — undoing the duplication for
-`MILLER`'s two bonus rows.
+With several `filter`, you calculate paid, open and cancelled in one reading.
 
-### Fix 2: the same window-function form, extended with the NULL branch
+### The average has two answers
 
-DB2, MySQL, PostgreSQL, and SQL Server all accept the equivalent window-
-function rewrite, again just adding the `is null` branch to the existing
-`CASE`:
-
-```sql
-select distinct deptno, total_sal, total_bonus
-  from (
-select e.empno, e.ename,
-       sum(distinct e.sal) over
-           (partition by e.deptno) as total_sal,
-       e.deptno,
-       sum(e.sal * case when eb.type is null then 0
-                        when eb.type = 1 then .1
-                        when eb.type = 2 then .2
-                        else .3 end) over
-           (partition by deptno) as total_bonus
-  from emp e left outer join emp_bonus eb
-    on (e.empno = eb.empno)
- where e.deptno = 10
-       ) x;
-```
-
-### Fix 3: pre-aggregate before the join, no outer join needed
-
-The alternative from recipe 3.9 — compute the salary sum first, from `EMP`
-alone, before any join happens — sidesteps the missing-row problem
-entirely, because the salary total was never joined against `EMP_BONUS` in
-the first place:
-
-```sql
-select d.deptno,
-       d.total_sal,
-       sum(e.sal * case when eb.type = 1 then .1
-                        when eb.type = 2 then .2
-                        else .3 end) as total_bonus
-  from emp e,
-       emp_bonus eb,
-       (
-select deptno, sum(sal) as total_sal
-  from emp
- where deptno = 10
- group by deptno
-       ) d
- where e.deptno = d.deptno
-   and e.empno = eb.empno
- group by d.deptno, d.total_sal;
-
-DEPTNO TOTAL_SAL TOTAL_BONUS
------- --------- -----------
-    10      8750         390
-```
-
-Because `total_bonus` here is still computed from an *inner* join between
-`emp`/`emp_bonus`, this form only sums bonuses for employees who actually
-have one — which is correct, since an employee with no bonus should
-contribute nothing to `total_bonus` either way. No `is null`/`CASE`
-adjustment is needed on this path at all, and this query runs unmodified on
-every mainstream DBMS.
+For Caio, `avg(price)` is `NULL`, and `avg(coalesce(price, 0))` is 0. "Average of the items sold" and "average per customer, including zero" are different questions. Write in the report which one it is.
 
 ## Trade-offs
 
-- **The fix for this recipe is a strict superset of recipe 3.9's fix, not a
-  different technique.** Switching `INNER JOIN`/comma-join to
-  `LEFT OUTER JOIN` and adding one `WHEN ... IS NULL THEN 0` branch to an
-  existing `CASE` expression is the entire delta — the `SUM(DISTINCT ...)`
-  and window-function mechanics are identical to the prior recipe.
-- **Forgetting the `IS NULL` branch after switching to an outer join is a
-  realistic, silent mistake.** An outer join alone reintroduces the missing
-  rows with `NULL` in the joined columns — but a `CASE` expression written
-  for the inner-join case (recipe 3.9's version, with no `IS NULL` branch)
-  falls through to whatever the final `ELSE` happens to compute for a `NULL`
-  `eb.type`, producing a wrong, non-obviously-wrong bonus value instead of
-  an error.
-- **Pre-aggregating before the join is, again, the option least dependent on
-  the shape of the join.** It doesn't need an outer join, a `DISTINCT`, or a
-  `NULL`-handling branch at all for the salary side — it's the same
-  advantage recipe 3.9 already highlighted, just more pronounced here
-  because the outer-join fix genuinely requires editing the `CASE`
-  expression, where pre-aggregating requires no edit to the bonus-side logic.
-- **Book vs. today: the window-function `DISTINCT` support gap is unchanged,
-  still confirmed current.** As with recipe 3.9, neither PostgreSQL nor
-  MySQL supports `DISTINCT` inside a window aggregate function
-  (`SUM(DISTINCT col) OVER (...)`) — PostgreSQL has an unmerged, in-progress
-  patch series (last active discussion in the PostgreSQL hackers mailing
-  list, still open as of 2026) to add this, and MySQL's current reference
-  manual continues to document it as unsupported. This is the same
-  DB2/Oracle/SQL Server-only caveat already noted for recipe 3.9's window
-  function, applying identically here — not a new finding, a confirmation
-  that nothing changed between the two recipes' research.
+- **The first table defines who appears.** Start with the one that must be complete: customers, days, products.
+- **`filter` is not in MySQL nor in SQL Server.** There, use `sum(case when ... then price end)`.
+- **With two `left join` of "many", the values multiply** (see `sql-joins-with-aggregates-avoiding-fanout`).
 
 ## Documentation Links
 

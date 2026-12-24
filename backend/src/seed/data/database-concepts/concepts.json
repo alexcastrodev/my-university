@@ -662,7 +662,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Why joining before aggregating can silently inflate a SUM by counting a duplicated row more than once, and how to fix it with SUM(DISTINCT ...), pre-aggregating in a subquery before the join, or a window function on DB2/Oracle/SQL Server.",
+    "summary": "Why a total comes out too large when you join orders and items, why DISTINCT does not solve it, and how to add before joining.",
     "publishedAt": "2026-08-04",
     "references": [
       {
@@ -711,7 +711,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How to correctly sum a column across every row of a table when a second, joined table only has matching rows for some of them — outer join instead of inner join, and let the CASE expression treat a NULL match as zero instead of skipping the row.",
+    "summary": "A report that includes who bought nothing: the care with count, sum, having and filters when there is a LEFT JOIN.",
     "publishedAt": "2026-08-04",
     "references": [
       {
@@ -760,7 +760,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How to return unmatched rows from both sides of a join at once — departments with no employees and employees with no department, simultaneously — using FULL OUTER JOIN where it's supported, or a UNION of a LEFT and RIGHT outer join where it isn't (MySQL, and Oracle's proprietary (+) syntax).",
+    "summary": "How to compare two lists, such as the bank and your system, and show what is missing on each side with FULL JOIN.",
     "publishedAt": "2026-08-04",
     "references": [
       {
@@ -809,7 +809,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How to arbitrarily keep one row per duplicate group and delete the rest with MIN(id) NOT IN, why MySQL still rejects a DELETE subquery that reads its own target table, and how ROW_NUMBER() over a CTE offers a more portable — though not identically-syntaxed — alternative across PostgreSQL, MySQL, and SQL Server.",
+    "summary": "How to delete repeated rows choosing which one stays, a form more than 50 times faster than the usual one, and how to prevent them from returning.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -863,7 +863,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Removing rows identified by their relationship to a second table — the IN/EXISTS subquery form, the NOT IN null trap on the inverse case, and the three incompatible vendor join-DELETE syntaxes.",
+    "summary": "How to delete rows based on another table without deleting everything by mistake, what happens to the children, and why a delete is slow.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -972,7 +972,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "One window-function shape — SUM/AVG OVER with an ORDER BY and a frame — solves running totals, running products, moving averages, and resettable accumulators, including why a running product has no native aggregate and why the default RANGE frame is a tie-related footgun.",
+    "summary": "The balance on each line, the percentage of the total and the last days with SUM OVER, and what changes when two rows have the same date.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -1022,7 +1022,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Computing the mode, the median, and a median-absolute-deviation outlier score in SQL, and why PostgreSQL, MySQL, and SQL Server each need a different query to do it.",
+    "summary": "Median, percentiles and strange values in SQL, why the average deceives, and why you cannot take the average of medians.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -1072,7 +1072,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Compare a row to its neighbor inside an ordered partition with LEAD/LAG, and carry the last known value forward across NULL gaps with LAST_VALUE or a counted-group FIRST_VALUE — plus the real portability gaps in offset expressions and IGNORE NULLS.",
+    "summary": "How to compare each row with the previous one using LAG, three errors that give a wrong number, and how to fill in empty values.",
     "publishedAt": "2026-08-06",
     "references": [
       {
