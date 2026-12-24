@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-07
+version: 1.1
+updatedAt: 2026-12-24
 title: A Classe LinkedHashSet
 summary: Como o LinkedHashSet adiciona iteração em ordem de inserção sobre a performance de busca do HashSet, passando uma lista ligada por dentro das entradas da tabela hash.
 ---
@@ -16,13 +16,22 @@ Entender o `LinkedHashSet`, uma subclasse de `HashSet` que não adiciona nenhum 
 
 ## Deep Dive
 
-### LinkedHashSet estende HashSet e não adiciona nada de novo
+### LinkedHashSet estende HashSet, com uma ordem
 
 ```java
 class LinkedHashSet<E>
 ```
 
-Seus construtores são paralelos aos do `HashSet` (sem argumentos, a partir de uma `Collection`, com uma capacidade, com uma capacidade e fator de carga) — o tipo adiciona comportamento, não superfície de API.
+Seus construtores são os mesmos do `HashSet`. Desde o Java 21, ele também implementa `SequencedSet`, que dá acesso às duas pontas (veja `sequenced-collections`):
+
+```java
+var set = new LinkedHashSet<>(List.of("a", "b", "c"));
+set.getFirst();     // a
+set.reversed();     // [c, b, a]
+set.addLast("a");   // [b, c, a]: foi para o fim
+```
+
+`add("a")` não move um elemento que já está lá; `addLast("a")` move.
 
 ```mermaid
 classDiagram

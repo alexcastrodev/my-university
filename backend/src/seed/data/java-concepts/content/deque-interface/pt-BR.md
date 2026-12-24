@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-27
+version: 1.1
+updatedAt: 2026-12-24
 title: A Interface Deque
 summary: Como Deque estende Queue para uma fila de duas pontas que também pode funcionar como pilha, e como suas famílias addFirst/addLast, peek e remove se dividem cada uma em uma versão que lança exceção e outra que reporta.
 ---
@@ -48,11 +48,14 @@ d.addLast(2);            // add to the tail
 ```
 
 ```java
-Deque<Integer> bounded = new ArrayDeque<>(1);
-boolean added = bounded.offerFirst(9); // reports failure instead of throwing
+Deque<Integer> bounded = new LinkedBlockingDeque<>(1);   // no máximo 1 elemento
+bounded.addFirst(1);
+boolean added = bounded.offerFirst(9);                  // false: está cheio
 ```
 
 `addFirst`/`addLast` lançam `IllegalStateException` se um deque de capacidade restrita está sem espaço; `offerFirst`/`offerLast` retornam `false` em vez disso.
+
+**O `ArrayDeque` não tem limite.** O número em `new ArrayDeque<>(1)` é só o tamanho inicial: pus 1.000 elementos em um, e ele cresceu. Para limitar, use `LinkedBlockingDeque`, ou confira o `size()` antes de acrescentar.
 
 ### Olhando sem remover: getFirst/getLast vs. peekFirst/peekLast
 
@@ -103,14 +106,14 @@ Iterator<Integer> it = d.descendingIterator(); // walks 3, 2, 1
 
 ## Trade-offs
 
-- **Um deque de capacidade restrita falha de duas formas diferentes dependendo de qual método é chamado** — `addFirst`/`addLast` lançam exceção, `offerFirst`/`offerLast` reportam `false`:
+- **Um deque com limite falha de dois jeitos, conforme o método** (`addFirst` lança, `offerFirst` responde `false`):
 
   ```java
-  Deque<Integer> d = new ArrayDeque<>(1);
+  Deque<Integer> d = new LinkedBlockingDeque<>(1);
   d.addFirst(1);
-  d.addFirst(2);  // IllegalStateException: full
+  d.addFirst(2);  // IllegalStateException: Deque full
 
-  Deque<Integer> d2 = new ArrayDeque<>(1);
+  Deque<Integer> d2 = new LinkedBlockingDeque<>(1);
   d2.addFirst(1);
   boolean ok = d2.offerFirst(2); // false, no exception
   ```

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-27
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -94,6 +94,8 @@ List<String> varargs = List.of("k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "
 
 Every version returns an unmodifiable, value-based list. `null` elements are not allowed in any of them.
 
+Even asking is an error: `List.of("a").contains(null)` throws `NullPointerException`, while an `ArrayList` answers `false`. To make an unmodifiable list from an existing one, use `List.copyOf(list)`.
+
 ## Trade-offs
 
 - **Unmodifiable lists reject mutation at runtime, not compile time** — a list from `List.of()` still exposes `add`/`set`/`remove`, so calling one type-checks fine and only fails when it runs:
@@ -108,7 +110,7 @@ Every version returns an unmodifiable, value-based list. `null` elements are not
   List<String> names = new ArrayList<>(List.of("Ann"));
   names.get(5); // IndexOutOfBoundsException
   ```
-- **subList is a live view, so structural changes to either side are visible in both** — mutating through the view mutates the backing list in place:
+- **`subList` is a view, and it breaks if the original changes size.** Changes made **through the view** reach the original list, even `add` and `clear`: `names.subList(0, 2).clear()` removes the first two. But if somebody adds or removes directly in the original, the view stops working, and any use of it throws `ConcurrentModificationException`. If you are going to keep it, make a copy: `List.copyOf(names.subList(0, 2))`.
 
   ```java
   List<String> names = new ArrayList<>(List.of("Ann", "Bob", "Cid"));

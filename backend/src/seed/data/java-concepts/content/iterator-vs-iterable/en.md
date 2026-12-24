@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-25
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -68,6 +68,7 @@ private class MyIterator implements Iterator<String> {
 
     @Override
     public String next() {
+        if (!hasNext()) throw new NoSuchElementException();   // the contract requires it
         return items[cursor++];
     }
 }
@@ -102,12 +103,15 @@ Every collection in the JDK follows this same pattern: `Collection` extends `Ite
   CustomIterator it = new CustomIterator();
   for (String s : it) { ... } // error: CustomIterator is not Iterable
   ```
-- **Mutating during iteration** — removing directly from a collection inside a `for-each` loop throws `ConcurrentModificationException`, because the collection's internal modification count changes underneath the iterator. `Iterator.remove()` is the only safe way to delete elements mid-traversal:
+- **Removing in the middle of a `for-each` is a mistake, and does not always warn.** Usually it throws `ConcurrentModificationException`. But when I removed the **second to last** element of a list, there was no error, and the last one was simply not visited. Use `removeIf`, or the `remove()` of the iterator itself:
 
   ```java
-  for (String s : list) {
-      if (s.isEmpty()) list.remove(s); // ConcurrentModificationException
+  for (String s : list) {        // [a, b, c]
+      if (s.equals("b")) list.remove(s);
   }
+  // no error, and "c" was never visited
+
+  list.removeIf(String::isEmpty);   // the simplest way
 
   Iterator<String> it = list.iterator();
   while (it.hasNext()) {

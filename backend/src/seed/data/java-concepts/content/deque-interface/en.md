@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-27
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -46,11 +46,14 @@ d.addLast(2);            // add to the tail
 ```
 
 ```java
-Deque<Integer> bounded = new ArrayDeque<>(1);
-boolean added = bounded.offerFirst(9); // reports failure instead of throwing
+Deque<Integer> bounded = new LinkedBlockingDeque<>(1);   // at most 1 element
+bounded.addFirst(1);
+boolean added = bounded.offerFirst(9);                  // false: it is full
 ```
 
 `addFirst`/`addLast` throw `IllegalStateException` if a capacity-restricted deque is out of space; `offerFirst`/`offerLast` return `false` instead.
+
+**`ArrayDeque` has no limit.** The number in `new ArrayDeque<>(1)` is only the initial size: I put 1,000 elements in one, and it grew. To limit it, use `LinkedBlockingDeque`, or check the `size()` before adding.
 
 ### Looking without removing: getFirst/getLast vs. peekFirst/peekLast
 
@@ -101,14 +104,14 @@ Iterator<Integer> it = d.descendingIterator(); // walks 3, 2, 1
 
 ## Trade-offs
 
-- **A capacity-restricted deque fails two different ways depending on which method is called** — `addFirst`/`addLast` throw, `offerFirst`/`offerLast` report `false`:
+- **A deque with a limit fails in two ways, depending on the method** (`addFirst` throws, `offerFirst` answers `false`):
 
   ```java
-  Deque<Integer> d = new ArrayDeque<>(1);
+  Deque<Integer> d = new LinkedBlockingDeque<>(1);
   d.addFirst(1);
-  d.addFirst(2);  // IllegalStateException: full
+  d.addFirst(2);  // IllegalStateException: Deque full
 
-  Deque<Integer> d2 = new ArrayDeque<>(1);
+  Deque<Integer> d2 = new LinkedBlockingDeque<>(1);
   d2.addFirst(1);
   boolean ok = d2.offerFirst(2); // false, no exception
   ```

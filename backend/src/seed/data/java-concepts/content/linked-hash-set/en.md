@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-07
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -14,13 +14,22 @@ Understand `LinkedHashSet`, a `HashSet` subclass that adds no new members of its
 
 ## Deep Dive
 
-### LinkedHashSet extends HashSet, adds nothing new
+### LinkedHashSet extends HashSet, with an order
 
 ```java
 class LinkedHashSet<E>
 ```
 
-Its constructors parallel `HashSet`'s exactly (no-arg, from a `Collection`, with a capacity, with a capacity and load factor) — the type adds behavior, not API surface.
+Its constructors are the same as those of `HashSet`. Since Java 21, it also implements `SequencedSet`, which gives access to both ends (see `sequenced-collections`):
+
+```java
+var set = new LinkedHashSet<>(List.of("a", "b", "c"));
+set.getFirst();     // a
+set.reversed();     // [c, b, a]
+set.addLast("a");   // [b, c, a]: it moved to the end
+```
+
+`add("a")` does not move an element that is already there; `addLast("a")` does.
 
 ```mermaid
 classDiagram
