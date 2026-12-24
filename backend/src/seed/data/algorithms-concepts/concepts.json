@@ -831,7 +831,7 @@
     "slug": "dag-shortest-paths",
     "category": "Graphs",
     "title": "Shortest Paths in a DAG: Topological Order Beats a Priority Queue",
-    "summary": "On a directed acyclic graph, relaxing every vertex's outgoing edges once in topological order finds shortest paths in O(V + E) — faster than Dijkstra's priority queue and correct even with negative edge weights, since a DAG can never contain the negative cycle that would make shortest paths ill-defined.",
+    "summary": "In a graph without cycles, the shortest paths to 1 million places took 36 ms, and Dijkstra, 823 ms. One pass in the right order is enough. And the same idea says which tasks can delay a project.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -852,7 +852,7 @@
     "slug": "bellman-ford-shortest-paths",
     "category": "Graphs",
     "title": "Bellman-Ford: Shortest Paths with Negative Edges and Cycle Detection",
-    "summary": "Bellman-Ford solves the fully general single-source shortest-path problem — any graph, any mix of positive and negative edge weights — by relaxing every edge V-1 times instead of relying on Dijkstra's priority-queue ordering, and gets negative-cycle detection for free with one extra relaxation pass.",
+    "summary": "Exchanging dollars for euros, yens and back gave a profit of 0.5%. In a graph, this is a negative cycle, and Bellman-Ford finds it. How it works, and why it took 12 rounds and not 10 thousand.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -873,7 +873,7 @@
     "slug": "floyd-warshall-all-pairs-shortest-paths",
     "category": "Graphs",
     "title": "Floyd-Warshall: All-Pairs Shortest Paths as Dynamic Programming",
-    "summary": "Learn the all-pairs shortest-paths problem and the Floyd-Warshall dynamic-programming algorithm that solves it in Θ(V³) time by restricting each shortest path's intermediate vertices to a growing set {1, ..., k}, rather than repeating a single-source algorithm once per vertex.",
+    "summary": "The distance between all the pairs of 1,000 places, in three loops, took 222 ms. With the loops in the wrong order, 60% of the answers were wrong, without any error. Why the place in the middle comes first.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -894,7 +894,7 @@
     "slug": "johnsons-algorithm-sparse-all-pairs",
     "category": "Graphs",
     "title": "Johnson's Algorithm: All-Pairs Shortest Paths for Sparse Graphs",
-    "summary": "Solve all-pairs shortest paths in O(V^2 lg V + VE) time by reweighting every edge to be nonnegative via one auxiliary Bellman-Ford run, then running Dijkstra once from every vertex — a composition that beats Floyd-Warshall's O(V^3) on sparse graphs.",
+    "summary": "Distances between all the pairs of 2,000 places, with some negative costs: 1.8 seconds with Floyd-Warshall, 0.6 with Johnson. How to remove negative costs without changing which path is the best.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -915,7 +915,7 @@
     "slug": "max-flow-min-cut-ford-fulkerson",
     "category": "Graphs",
     "title": "Max-Flow Min-Cut: Augmenting Paths and Ford-Fulkerson",
-    "summary": "How Ford-Fulkerson finds the maximum flow through a capacitated network by repeatedly pushing flow along augmenting paths in a residual graph, and why the max-flow min-cut theorem guarantees the algorithm's stopping point is provably optimal.",
+    "summary": "Giving 200 tasks to 200 people, taking the first free one, 163 got a task. With maximum flow, 185. How much passes through a network, why it must be possible to give back, and where the bottleneck is.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -941,7 +941,7 @@
     "slug": "stable-marriage-gale-shapley",
     "category": "Graphs",
     "title": "The Stable-Marriage Problem and the Gale-Shapley Algorithm",
-    "summary": "Given a complete bipartite graph where every vertex ranks the vertices on the other side, the Gale-Shapley algorithm always finds a matching with no blocking pair — and provably gives every proposer their best achievable partner across all stable matchings, at the cost of giving every proposed-to vertex their worst.",
+    "summary": "With 1,000 on each side, whoever asks got on average their 7th choice, and whoever waits, the 143rd. How to form pairs that nobody wants to undo, and why the side that asks wins so much.",
     "publishedAt": "2026-08-14",
     "references": [
       {
