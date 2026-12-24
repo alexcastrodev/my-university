@@ -7013,7 +7013,7 @@
     "category": "Blazor",
     "title": "Blazor SSR State: TempData, Session and CacheView",
     "topic": "Blazor Fundamentals",
-    "summary": "Five places to keep state in a static SSR page (query string, posted form, TempData, session, CacheView), the .NET 11 attributes and components, the one-shot trap of the TempData property, the session envelope and the CSRF rule, all run on the 11.0.100 GA.",
+    "summary": "Bruno opened the page and read: Hello, Ana! One word was missing in the cache. Where to keep a message, a cart and a slow piece of a static Blazor page, and the care that each place asks for.",
     "publishedAt": "2026-11-12",
     "requires": [
       "blazor-static-ssr-and-enhanced-navigation"
@@ -7276,7 +7276,7 @@
     "category": "Blazor",
     "title": "Blazor WebAssembly Client and API Integration",
     "topic": "Components & Forms",
-    "summary": "A standalone WebAssembly client calling an API on another origin, observed in a browser: CORS from both sides, the base address trap, named clients, download size with trimming, compression and invariant globalization, and lazy loading.",
+    "summary": "The API answered 200, and the screen showed: Failed to fetch. And the password in appsettings.json was open to anybody. What changes when your C# runs in the browser of the customer.",
     "publishedAt": "2026-10-15",
     "requires": [
       "blazor-data-access-and-streaming-rendering"
@@ -7419,7 +7419,7 @@
     "category": "Data Access",
     "title": "EF Core, ADO.NET, Dapper and Choosing a Data Access Approach",
     "topic": "Data Access Choices",
-    "summary": "ADO.NET, Dapper and EF Core as layers over one connection, the same query written three ways with measured timings, mixing them in one transaction, provider versions, and what Native AOT changes.",
+    "summary": "I made the same query with ADO.NET, Dapper and EF Core. The difference between the fastest and the slowest was 0.1 ms. How to choose, by looking at what really weighs.",
     "publishedAt": "2026-10-15",
     "related": [
       {
@@ -7609,7 +7609,7 @@
     "category": "Data Access",
     "title": "ADO.NET: Connections, Commands, Readers and Pooling",
     "topic": "Data Access Choices",
-    "summary": "Raw ADO.NET on .NET 10 measured on Npgsql and SQLite: the System.Data.Common object model, parameters vs SQL injection with the statement the server logged, execute methods and CommandBehavior, ordinal vs name reads, leaking and exhausting the pool, what Close() leaves on the server, Pooling=false, idle pruning, dead backends after a kill or restart, DbDataSource in DI, DbBatch and binary COPY, streaming vs ToList memory, and EF Core sharing the same pool.",
+    "summary": "Five connections that nobody gave back made the sixth customer wait 2 seconds and receive an error. How .NET talks to the database underneath: connections, commands and the loan of connections.",
     "publishedAt": "2026-10-28",
     "requires": [
       "ef-core-ado-net-dapper-and-nosql"
@@ -7689,7 +7689,7 @@
     "category": "Data Access",
     "title": "DbContext Lifetime and Change Tracking",
     "topic": "EF Core",
-    "summary": "One context per unit of work, pooling and IDbContextFactory, the entity states in the change tracker, and when AsNoTracking pays off.",
+    "summary": "One line made a query use 11 MB instead of 83. Another one made the second customer receive the data of the first. How long a DbContext lives, and what it writes down about each object.",
     "publishedAt": "2026-10-04",
     "related": [
       {

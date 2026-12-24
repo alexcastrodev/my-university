@@ -1,250 +1,154 @@
 ---
-version: 1.0
-updatedAt: 2026-11-12
+version: 1.1
+updatedAt: 2026-12-24
 title: "Estado no SSR do Blazor: TempData, Session e CacheView"
-summary: Onde guardar estado entre requisições em uma página SSR estática (query string, formulário, TempData, sessão e CacheView), o que o .NET 11 acrescentou e o que cada opção custa, tudo executado no GA.
+summary: "O Bruno abriu a página e leu: Hello, Ana! Faltava uma palavra no cache. Onde guardar uma mensagem, um carrinho e um pedaço lento de uma página Blazor estática, e o cuidado que cada lugar pede."
 ---
 ## Objective
 
-Uma página SSR estática esquece tudo quando a resposta sai: não há circuito, nem
-instância de componente, nem campos. Mesmo assim, uma página real precisa de uma
-mensagem "salvo" depois de um redirect, de um carrinho que sobrevive a um clique, de
-um filtro que sobrevive a um reload. Este concept compara os cinco lugares onde o
-estado pode morar em um app Blazor com SSR estático (a query string, o formulário
-postado, o TempData, a sessão e a saída de um bloco em cache) e o que o .NET 11
-acrescentou: `[SupplyParameterFromTempData]`, `[SupplyParameterFromSession]`,
-`ITempData` e o componente `CacheView`. Tudo abaixo foi executado no .NET 11.0.100
-GA com `WebApplicationFactory`, lendo o HTML e os headers `Set-Cookie`. Não havia
-navegador, então o que só acontece no cliente é atribuído à documentação.
+A minha página tem um pedaço lento, de 300 ms. Eu o pus em cache com o novo `CacheView` do .NET 11. Depois, três pessoas entraram:
+
+| Quem entrou | Sem `VaryByUser` | Com `VaryByUser` |
+|---|---|---|
+| Ana | Hello, Ana! | Hello, Ana! |
+| Bruno | **Hello, Ana!** | Hello, Bruno! |
+| Ana de novo | Hello, Ana! (2 ms) | Hello, Ana! (3 ms) |
+
+O cache é uma foto na parede: todo mundo que passa vê a mesma. Se a foto tem o nome de alguém, cada pessoa precisa da sua.
+
+Uma página estática esquece tudo quando termina. Esta lição mostra onde guardar o que não pode ser esquecido.
 
 ## Use Cases
 
-- Uma mensagem "salvo" depois de Post/Redirect/Get, mostrada uma vez e que some ao
-  atualizar.
-- Um carrinho ou o passo de um wizard guardado por visitante sem linha no banco.
-- Um fragmento lento e compartilhado (caixa de notícias, menu) renderizado uma vez e
-  servido da memória nas próximas requisições.
-- Escolher entre cookie e servidor para guardar estado, sabendo o custo de cada um.
+- Mostrar "foi salvo" depois de enviar um formulário.
+- Guardar um carrinho ou os passos de um cadastro.
+- Não calcular de novo um pedaço caro a cada visita.
 
 ## Deep Dive
 
-### Cinco lugares, uma pergunta: quem é dono do valor e por quanto tempo
+Rodei tudo no .NET 11.0.1. Os três recursos abaixo **não existem no .NET 10**.
 
-| Mecanismo | Mora em | Duração | Uso típico |
-|---|---|---|---|
-| Query string, `[SupplyParameterFromQuery]` | a URL | enquanto o link existir | filtros, paginação |
-| Formulário, `[SupplyParameterFromForm]` | o corpo da requisição | uma requisição | o próprio envio |
-| TempData | um cookie (ou a sessão) | até ser lido uma vez | mensagem flash após redirect |
-| Session | memória do servidor mais um cookie com o id | até expirar | carrinho, wizard |
-| `CacheView` | memória do servidor, compartilhada | até expirar | um fragmento caro |
+### Qual lugar usar?
 
-`[PersistentState]` não está na tabela de propósito: ele leva um valor do prerender
-para a instância interativa da mesma página, que é outro problema. Veja
-`blazor-data-access-and-streaming-rendering`. As linhas de formulário e query estão
-em `blazor-static-ssr-and-enhanced-navigation` e `blazor-routing-layouts-and-navigation`;
-o resto deste concept trata das três novidades.
+| O que você precisa guardar | Onde |
+|---|---|
+| Um filtro, ou a página de uma lista | No endereço: `?page=2` |
+| Uma mensagem que aparece uma vez | TempData |
+| Um carrinho, até a pessoa ir embora | Sessão |
+| Um pedaço lento, igual para muita gente | `CacheView` |
+| Algo que não pode se perder | O banco |
 
-### TempData: uma mensagem flash através do redirect
+Comece pelo endereço. É o mais simples, e a pessoa pode mandar o link para alguém. Veja [rotas](blazor-routing-layouts-and-navigation).
 
-A página abaixo grava no handler do POST e redireciona para si mesma. A propriedade
-é preenchida pelo TempData no GET seguinte:
+### TempData: um recado para a próxima página
+
+Depois de salvar, é bom mandar a pessoa para outro endereço. Sem isso, um F5 envia o formulário de novo. Mas aí a mensagem se perde no caminho. O TempData é um bilhete que vai junto:
 
 ```razor
 @page "/flash"
-@inject NavigationManager Nav
+@inject NavigationManager Navigation
 
-<p id="message">@Shown</p>
+<p>@shown</p>
 
-<EditForm Model="Model" FormName="flash" OnValidSubmit="Submit" Enhance>
-    <InputText @bind-Value="Model.Text" />
+<EditForm Model="Form" FormName="flash" OnValidSubmit="Save">
+    <InputText @bind-Value="Form!.Name" />
     <button type="submit">Save</button>
 </EditForm>
 
 @code {
     [SupplyParameterFromTempData] private string? Message { get; set; }
-    [SupplyParameterFromForm] private FlashModel Model { get; set; } = default!;
-    private string? Shown;
+    [SupplyParameterFromForm] private NameForm? Form { get; set; }
+    private string? shown;
 
     protected override void OnInitialized()
     {
-        Model ??= new();
-        Shown = Message;
-        Message = null;          // consome o valor, veja abaixo
+        Form ??= new();
+        shown = Message;
+        Message = null;
     }
 
-    private void Submit()
+    private void Save()
     {
-        Message = $"saved {Model.Text}";
-        Nav.NavigateTo("flash");
+        Message = $"{Form!.Name} was saved.";
+        Navigation.NavigateTo("flash");
     }
+
+    private class NameForm { public string? Name { get; set; } }
 }
 ```
 
-Postando `Text=hello` pelo `WebApplicationFactory`:
+O bilhete vai em um cookie criptografado. Testei enviar "Ana" e abrir a página três vezes:
 
-```text
-POST /flash        302  Location: /flash
-                        Set-Cookie: .AspNetCore.Components.TempData=CfDJ8...; path=/; samesite=lax; httponly
-GET  /flash        <p id="message">saved hello</p>
-GET  /flash        <p id="message"></p>
-```
+| | Com `Message = null` | Sem essa linha |
+|---|---|---|
+| 1ª visita | Ana was saved. | Ana was saved. |
+| 2ª visita | (nada) | Ana was saved. |
+| 3ª visita | (nada) | **Ana was saved.** |
 
-O cookie é HttpOnly, SameSite=Lax e o valor começa com `CfDJ8`, o prefixo de um
-payload do Data Protection, então o TempData usa o key ring descrito em
-`data-protection-key-ring-and-purposes` (em um cluster, todos os nós precisam do
-mesmo anel). Um segundo cliente, com outro conjunto de cookies, viu a mensagem
-vazia: o valor pertence a um navegador.
+Ler **não** apaga. Quem joga o bilhete fora é você.
 
-Dois detalhes me custaram tempo. Primeiro, **ler a propriedade não apaga o valor**:
-na minha primeira versão, sem `Message = null`, três GETs seguidos mostraram
-`saved a`. Atribuir `null` depois da leitura é o que torna o valor de leitura única
-com o atributo. Segundo, o serviço `ITempData` (um cascading parameter) funciona ao
-contrário, e é a API que já traz a regra de leitura única:
+Um cookie é pequeno, e vai em todos os pedidos. Guarde nele uma frase curta, e nunca uma lista.
 
-```razor
-[CascadingParameter] public ITempData? TempData { get; set; }
-// Peek("flash")  lê sem remover
-// Get("flash")   lê e agenda a remoção
-// Keep() / Keep("flash")  mantém por mais uma requisição
-```
-
-Execução: depois que o handler gravou `TempData["flash"] = "manual x"` e
-redirecionou, o primeiro GET leu `manual x` tanto com `Peek` quanto com `Get`, o
-segundo GET não leu nada e a resposta limpou o cookie (`expires=Thu, 01 Jan 1970`).
-Use o atributo no caso simples e `ITempData` quando precisar de `Peek` ou `Keep`.
-
-Onde o TempData fica guardado é uma configuração:
-`RazorComponentsServiceOptions.TempDataProviderType` aceita `Cookie` (o padrão) e
-`SessionStorage`, e `TempDataCookie` ajusta o cookie. Troquei para `SessionStorage`
-e a resposta do POST deixou de trazer o cookie do TempData; o valor ficou na sessão
-sob a chave `__BlazorTempData` como
-`{"flash":{"type":"System.String","value":"manual x"}}`. A opção de cookie mantém o
-servidor sem estado e é limitada pelo tamanho de cookie do navegador; a opção de
-sessão exige um armazenamento de sessão que todos os nós alcancem.
-
-Repare também no warning do compilador ao escrever a página: o `BL0008` avisa que
-`[SupplyParameterFromForm]` com inicializador de propriedade pode ser sobrescrito
-com `null` em um post. Use `default!` e `Model ??= new()` em `OnInitialized`, como
-acima.
-
-### Session: o carrinho que sobrevive
-
-`[SupplyParameterFromSession]` lê e grava um valor em `HttpContext.Session`. Ele
-precisa dos serviços e do middleware de sessão, que não fazem parte de
-`AddRazorComponents()`:
+### Sessão: uma gaveta para cada visitante
 
 ```csharp
 builder.Services.AddDistributedMemoryCache();
 builder.Services.AddSession();
-// ...
+
+var app = builder.Build();
 app.UseSession();
-app.MapRazorComponents<App>();
 ```
 
 ```razor
 [SupplyParameterFromSession] private string? Items { get; set; }
-private void Add() { Items = string.IsNullOrEmpty(Items) ? Model.Item : $"{Items},{Model.Item}"; }
+
+private void Add() => Items = Items is null ? Form!.Item : $"{Items}, {Form!.Item}";
 ```
 
-Dois POSTs (`apple`, `pear`) e depois dois GETs mostraram `apple,pear` nas duas
-vezes, e um cliente novo viu `empty`. O que o atributo gravou na sessão não é uma
-string simples:
+Adicionei `apple` e depois `pear`, e a página mostrou `apple, pear`. Outro navegador viu vazio.
 
-```text
-items={"type":"System.String","value":"apple"}
-```
+O navegador guarda só um número, e os dados ficam no servidor. Então:
 
-A chave saiu como `items`, em minúsculas, e o valor é um pequeno envelope JSON.
-Então `Session.SetString("Items", "manual")` em outro endpoint criou uma segunda
-chave sem relação e a página continuou mostrando `apple`. Se outro código precisa
-compartilhar o valor, passe pelo mesmo atributo ou pelo mesmo formato, ou leia com
-`ISession` usando a chave e o envelope exatos que você viu. A sessão em si é a
-usual do ASP.NET Core: um cookie com um id e os dados em `IDistributedCache`.
-`AddDistributedMemoryCache()` é por processo, então mais de uma instância precisa
-de um cache compartilhado, como Redis (veja `caching-imemorycache-hybridcache-and-distributed`).
+- com o `AddDistributedMemoryCache`, um reinício apaga todos os carrinhos;
+- com dois servidores, cada um tem as suas gavetas, e o carrinho aparece e some. Aí, use o Redis;
+- ela tem prazo de validade. Um carrinho importante vai no banco.
 
-### CacheView: cachear um bloco da página
-
-O `CacheView` renderiza o conteúdo filho uma vez e serve o HTML guardado depois.
-Segundo a documentação de referência, em um acerto os componentes filhos nem são
-instanciados nem renderizados. Ele varia pelo que você listar:
+### CacheView: um pedaço da página já pronto
 
 ```razor
-<CacheView VaryByQuery="category" ExpiresAfter="TimeSpan.FromMinutes(5)">
-    <p id="stamp">@DateTime.UtcNow.Ticks</p>
-    <p id="category">@(Category ?? "all")</p>
+<CacheView VaryByUser="true" ExpiresAfter="TimeSpan.FromMinutes(5)">
+    <p>Hello, @HttpContext?.User.Identity?.Name!</p>
+    <MonthlySummary />
 </CacheView>
+
+@code {
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+}
 ```
 
-Requisições com `DateTime.UtcNow.Ticks` como sonda:
+Pergunte sempre: **"este pedaço muda conforme o quê?"** E diga:
 
-```text
-/news              639300741948323260  all
-/news              639300741948323260  all      (mesmos ticks: servido do cache)
-/news?category=a   639300741948368530  a
-/news?category=a   639300741948368530  a        (em cache)
-/news?category=b   639300741948375460  b        (entrada nova)
-```
+| Muda com | Use |
+|---|---|
+| Quem está logado | `VaryByUser="true"` |
+| Algo no endereço | `VaryByQuery="category"` |
+| O idioma | `VaryByCulture="true"` |
 
-As outras propriedades `VaryBy*` na referência 11.0.0 são `VaryByRoute`,
-`VaryByHeader`, `VaryByCookie`, `VaryByUser`, `VaryByCulture` e uma string livre
-`VaryBy`, além de `Enabled`, `CacheKey`, `ExpiresAfter`, `ExpiresOn` e
-`ExpiresSliding`. O armazenamento é em memória por padrão, com um limite de tamanho
-(`CacheViewSizeLimit`, 100 MB por padrão segundo a documentação); se um `HybridCache`
-estiver registrado ele é usado no lugar, e então a expiração deslizante não é
-suportada. Não exercitei esses últimos pontos. É uma ferramenta diferente do output
-caching (`output-caching-and-http-caching`): aquele cacheia uma resposta inteira por
-política, este cacheia uma parte da página dentro da árvore de componentes.
+Com o `VaryByQuery`, `?category=a` e `?category=b` tiveram cada um a sua cópia, e a segunda visita ao `a` não calculou nada.
 
-### Adições menores e o lado CSRF de tudo isso
+E dentro dele, não ponha formulários nem nada secreto.
 
-`<BasePath />` renderiza `<base href="/" />` a partir do base path do app, no lugar
-da tag escrita à mão (execução: a saída foi exatamente `<base href="/" />`). As
-notas de versão também listam `EnvironmentView` e `DisplayName`; não executei esses
-dois.
+### E no .NET 10?
 
-Todo padrão aqui começa com um POST, então a regra de CSRF importa. Sem
-`UseAntiforgery()` no pipeline, um POST para uma página se comportou assim no GA:
-
-```text
-sem Sec-Fetch-Site, sem Origin                          302
-Sec-Fetch-Site: same-origin                             302
-Sec-Fetch-Site: cross-site                              400
-Origin: http://evil.example                             400
-Sec-Fetch-Site: same-origin + Origin: http://localhost  302
-```
-
-É a checagem automática descrita em `csrf-protection-antiforgery-tokens-and-fetch-metadata`
-e `whats-new-in-aspnet-core-11`, e ela protege os formulários de flash e de carrinho
-sem token. Um cliente que não envia nenhum header de navegador (como o meu cliente de
-teste) passa.
+- Mensagem: vá para `?saved=true`, e a página decide a frase.
+- Sessão: use o `HttpContext.Session` diretamente.
+- Cache: guarde **os dados** em cache, e não o HTML. Veja [cache](caching-imemorycache-hybridcache-and-distributed).
 
 ## Trade-offs
 
-- **Um cookie é limitado e viaja em toda requisição.** TempData em cookie não tem
-  estado no servidor, mas é limitado pelo tamanho do cookie, então mantenha as
-  mensagens curtas e objetos de fora.
-  ```csharp
-  Message = "saved";   // um id ou um texto curto, não um modelo inteiro
-  ```
-- **O atributo não torna o TempData de leitura única sozinho.** Ler a propriedade
-  deixa o valor no lugar; atribua `null` depois da leitura ou use `ITempData.Get`.
-  ```csharp
-  Shown = Message; Message = null;
-  ```
-- **A sessão é por visitante, mas custa memória e um armazenamento compartilhado.**
-  Funciona de imediato em uma instância com `AddDistributedMemoryCache` e perde
-  dados em silêncio em uma segunda instância se o cache não for compartilhado.
-- **A chave e o formato da sessão pertencem ao atributo.** Código que grava a mesma
-  chave à mão com `SetString` não será lido de volta, e o contrário também.
-- **O `CacheView` é compartilhado entre usuários a menos que você faça variar.** Um
-  bloco com qualquer dado pessoal deve variar por usuário (`VaryByUser`) ou ficar
-  fora do cache, e dado velho é o preço da expiração escolhida.
-  ```razor
-  <CacheView VaryByUser="true" ExpiresAfter="TimeSpan.FromMinutes(1)">...</CacheView>
-  ```
-- **Este é estado de SSR estático.** Componentes interativos têm o circuito para
-  estado vivo; essas ferramentas existem porque páginas estáticas não têm.
+- **Cada um desses lugares deixa a página um pouco mais difícil de entender.** O que está no endereço, você vê. O que está na sessão, não.
+- **O `CacheView` mostra dados antigos até o prazo acabar.** Escolha o prazo perguntando: "por quanto tempo isto pode estar errado?"
+- **Uma página interativa não precisa disto para o seu estado.** Ela vive enquanto está aberta, e guarda as coisas em variáveis comuns.
 
 ## Lab
 
