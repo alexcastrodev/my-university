@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-18
+version: 1.1
+updatedAt: 2026-12-24
 title: "java.time: Datas, Horários e Durações"
 summary: "java.time substituiu o java.util.Date e o Calendar — mutáveis, thread-unsafe e com mês indexado em 0 — por uma família de tipos pequenos e imutáveis, cada um modelando exatamente uma ideia: por que um Instant não tem getYear(), por que Duration e Period genuinamente não podem ser o mesmo tipo, o que \"mais um dia\" significa numa transição de horário de verão, e por que um DateTimeFormatter static final é seguro onde um SimpleDateFormat compartilhado era um bug de produção."
 ---
@@ -227,8 +227,21 @@ private static final DateTimeFormatter UI = DateTimeFormatter.ofPattern("dd/MM/y
 
 UI.format(LocalDate.of(2026, 8, 18));          // 18/08/2026
 LocalDate.parse("18/08/2026", UI);             // 2026-08-18
-LocalDate.parse("18-08-2026", UI);             // DateTimeParseException — strict, by design
+LocalDate.parse("18-08-2026", UI);             // DateTimeParseException: o separador está errado
 ```
+
+Mas o `ofPattern` **não é rígido com a data em si**. Ele confere o formato, e ajusta um dia que não existe naquele mês:
+
+```java
+LocalDate.parse("31/02/2026", UI);             // 2026-02-28: nenhum erro
+LocalDate.parse("2026-02-31");                 // DateTimeParseException: os formatos ISO são rígidos
+
+private static final DateTimeFormatter STRICT_UI =
+        DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT);
+LocalDate.parse("31/02/2026", STRICT_UI);      // DateTimeParseException: Invalid date 'FEBRUARY 31'
+```
+
+Para validar o que um usuário digitou, use `ResolverStyle.STRICT`. Com ele, escreva o ano como `uuuu`: `yyyy` é o "ano da era", e no modo rígido falha até com uma data válida, porque falta a era.
 
 `DateTimeFormatter` é **imutável e thread-safe**, por isso aquele campo `static final` acima não é apenas aceitável, mas idiomático. Seu predecessor não era:
 

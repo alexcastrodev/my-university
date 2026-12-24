@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-21
+version: 1.1
+updatedAt: 2026-12-24
 title: "Weak, Soft e Phantom References: Tipos de Referência Cientes do GC"
 summary: Explica a hierarquia de referências strong/soft/weak/phantom, o polling via ReferenceQueue, e como o Cleaner substitui o Object.finalize() para limpeza determinística de recursos nativos.
 ---
@@ -24,16 +24,16 @@ O GC decide o que reivindicar com base na cadeia de referência *mais forte* que
 
 ```java
 Object strong = new Object();               // strong: never collected while reachable
-SoftReference<Object> soft = new SoftReference<>(new Object());   // collected only under memory pressure
+SoftReference<Object> soft = new SoftReference<>(new Object());   // coletada depois de um tempo sem uso, ou quando falta memória
 WeakReference<Object> weak = new WeakReference<>(new Object());   // collected at the next GC cycle
 PhantomReference<Object> phantom =
         new PhantomReference<>(new Object(), new ReferenceQueue<>()); // never reachable via get()
 ```
 
 - **Strong** (o padrão, atribuição comum de variável/campo): o objeto nunca é elegível para coleta enquanto qualquer referência strong a ele existir.
-- **Soft**: o objeto é elegível para coleta, mas a JVM só *deve* limpar referências soft quando precisar da memória — na prática, pouco antes de lançar `OutOfMemoryError`.
+- **Soft**: o objeto pode ser coletado, mas a JVM o guarda por um tempo. Todas são limpas antes de um `OutOfMemoryError`, e uma que não está sendo usada é limpa antes disso.
 - **Weak**: o objeto é elegível para coleta assim que não sobra nenhuma referência strong a ele; `get()` retorna `null` no momento em que o GC decide limpá-la, o que pode acontecer já no próximo ciclo de coleta.
-- **Phantom**: `get()` sempre retorna `null` — uma referência phantom nunca deixa o código recuperar o objeto. Ela só existe para ser enfileirada em uma `ReferenceQueue` depois que o objeto já foi finalizado e sua memória reivindicada.
+- **Phantom**: `get()` sempre retorna `null`. Ela só serve para ser posta em uma `ReferenceQueue` quando o GC decide que o objeto não pode mais ser alcançado por ninguém.
 
 Os três tipos vivem em `java.lang.ref` e estendem a classe abstrata `Reference<T>`.
 
@@ -75,7 +75,12 @@ System.out.println(registry.size());
 
 Essa é a correção clássica para registros de listener/observer: um `HashMap<Listener, Data>` comum mantém todo listener registrado vivo para sempre, mesmo depois que o chamador que o registrou não tem mais nenhuma outra referência a ele. `WeakHashMap` permite que um listener esquecido desapareça junto com seu registro, em vez de vazar memória pelo resto da vida do processo.
 
-### SoftReference: limpa só sob pressão de memória, garantida antes de OOM
+Dois casos em que a entrada **nunca** sai, que confirmei depois de cinco coletas:
+
+- o **valor** aponta para a chave, direta ou indiretamente: o mapa segura o valor, e o valor segura a chave;
+- a chave é um literal, como `"config"`, ou outro objeto que a JVM mantém.
+
+### SoftReference: limpa por tempo sem uso, e sempre antes de OOM
 
 ```java
 SoftReference<byte[]> cached = new SoftReference<>(new byte[64 * 1024 * 1024]);
@@ -88,9 +93,16 @@ if (data == null) {
 }
 ```
 
-Ao contrário de `WeakReference`, a JVM não limpa referências soft oportunisticamente no próximo ciclo de coleta — a especificação exige que *todas* as referências soft sejam limpas antes da JVM lançar `OutOfMemoryError` por falta de heap. Isso torna `SoftReference` um bloco de construção razoável para um cache sensível a memória: as entradas sobrevivem enquanto houver heap sobrando, e são reivindicadas automaticamente em vez de a aplicação travar com `OutOfMemoryError` — mas ainda não há garantia sobre exatamente *quando*, dentro dessa janela de pressão, uma determinada entrada é limpa, então não substitui uma política de evicção que precise de temporização previsível (um cache LRU de tamanho fixo, por exemplo).
+A especificação só garante que todas são limpas antes de um `OutOfMemoryError`. O HotSpot faz mais: a cada coleta, limpa as que estão sem uso há mais de **1 segundo por MB livre no heap** (`-XX:SoftRefLRUPolicyMSPerMB=1000`). Testei com `-Xmx32m`:
 
-### PhantomReference: get() sempre null, enfileirada só após a finalização
+| `SoftRefLRUPolicyMSPerMB` | Limpa depois de | Memória livre na hora |
+|---|---|---|
+| 1000 (padrão) | 27 s sem uso | 28 de 32 MB |
+| 100 | 3 s sem uso | 28 de 32 MB |
+
+Então ela é limpa mesmo com memória de sobra. E o contrário também é ruim: com 4 GB livres, um objeto sem uso fica por mais de uma hora, e o heap vive quase cheio. Para um cache, prefira um com tamanho máximo e expiração, como o Caffeine: veja `in-memory-caching-with-caffeine-and-eviction-policies`.
+
+### PhantomReference: get() sempre null, e um aviso de que o objeto se foi
 
 ```java
 ReferenceQueue<Resource> queue = new ReferenceQueue<>();
@@ -106,7 +118,7 @@ Reference<? extends Resource> enqueued = queue.remove(); // blocks until the JVM
 System.out.println(enqueued == phantom); // true, once it happens
 ```
 
-`get()` em uma `PhantomReference` retorna `null` incondicionalmente — não é uma forma de recuperar o objeto, só uma forma de ser avisado, via a fila, de que o objeto já foi finalizado e sua memória reivindicada. É isso que torna referências phantom adequadas para disparar de forma confiável a limpeza de recursos nativos: no momento em que a referência é enfileirada, o objeto Java já está de fato ausente, então não há risco de ressuscitá-lo nem de rodar código de limpeza que compita com código ainda usando o objeto.
+`get()` sempre retorna `null`: não é um jeito de recuperar o objeto, só um jeito de saber que ninguém mais o alcança. A memória **ainda não** foi liberada nesse momento, isso acontece logo depois. O que importa é que nenhum código consegue usar o objeto, nem trazê-lo de volta, então é seguro liberar o recurso nativo que ele usava.
 
 ### ReferenceQueue: registrando e fazendo polling
 
@@ -125,9 +137,9 @@ Reference<?> removed = queue.remove(5000);
 
 `poll()` é a escolha certa dentro de um laço de limpeza periódico (por exemplo, verificar uma vez por ciclo de manutenção sem bloquear essa thread); `remove()` — com ou sem timeout — é a escolha certa para uma thread de limpeza dedicada que não tem mais nada a fazer além de esperar por eventos de enfileiramento.
 
-### Cleaner: o substituto moderno e determinístico de finalize()
+### Cleaner: o substituto de finalize()
 
-`Object.finalize()` foi descontinuado para remoção no Java 9 e formalmente marcado como **descontinuado para remoção** pela JEP 421 (Java 18) por causa de problemas bem documentados: finalizadores rodam em uma thread imprevisível, escolhida pela JVM, podem nunca rodar, podem ressuscitar o objeto reestabelecendo uma referência strong a ele, e um finalizador lento pode travar a finalização de todo outro objeto enfileirado atrás dele. `java.lang.ref.Cleaner`, adicionado no Java 9, o substitui envolvendo um mecanismo baseado em `PhantomReference` atrás de uma API pequena e segura:
+`Object.finalize()` foi descontinuado no Java 9, e marcado **para remoção** pela JEP 421, no Java 18. Os problemas são conhecidos: ele roda em uma thread e em um momento que você não escolhe, pode nunca rodar, pode trazer o objeto de volta à vida, e um lento segura todos os outros da fila. O `java.lang.ref.Cleaner`, do Java 9, o substitui. Ele usa uma `PhantomReference` por dentro, com uma API pequena:
 
 ```java
 import java.lang.ref.Cleaner;
@@ -176,9 +188,9 @@ public class NativeResource implements AutoCloseable {
   ```
 - **Referências weak podem sumir mais rápido do que o esperado.** Como uma `WeakReference` é limpa assim que não sobra nenhuma referência strong, um valor que só é alcançável fracamente pode desaparecer entre uma instrução e a próxima, se por acaso um ciclo de GC rodar entre elas — código que lê `get()` sempre precisa tratar um resultado `null`, mesmo logo depois de confirmar que ele era não-nulo.
   ```java
-  if (weakRef.get() != null) {
-      // GC could still clear it here, before the next line runs
-      use(weakRef.get()); // must re-check for null
+  var value = weakRef.get();   // daqui em diante é uma referência forte: não pode sumir
+  if (value != null) {
+      use(value);
   }
   ```
 - **Caches com `SoftReference` trocam previsibilidade por dimensionamento automático.** Eles evitam lógica manual de evicção e evitam `OutOfMemoryError` de um cache sem limite, mas não oferecem controle sobre exatamente quando ou em que ordem as entradas são limpas — um cache com requisitos rígidos de latência ou tamanho ainda precisa de uma estrutura explícita, limitada/LRU, em vez disso.

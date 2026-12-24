@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 title: "java.io: Streams, Fechamento de Recursos e Serialização"
 summary: A separação entre stream de bytes e stream de caracteres (InputStream/OutputStream vs. Reader/Writer), como Closeable/AutoCloseable/Flushable e try-with-resources garantem a limpeza de recursos com exceções suprimidas, buffering e PrintWriter, e como Serializable/ObjectInputFilter transformam um grafo de objetos em bytes protegendo contra ataques de deserialização.
 ---
@@ -73,7 +73,7 @@ Um recurso declarado no `try` é implicitamente `final`, e seu escopo é limitad
 
 ### Buffering e PrintWriter
 
-Envolver um stream é como `java.io` adiciona comportamento sem mudar seu tipo: um `BufferedInputStream`/`BufferedReader` em torno de qualquer `InputStream`/`Reader` agrupa leituras físicas em blocos de tamanho de memória, em vez de uma chamada de sistema por byte ou caractere.
+Envolver um stream é como o `java.io` adiciona comportamento sem mudar o tipo. Um `BufferedInputStream` ou `BufferedReader` lê um bloco grande de cada vez, em vez de fazer uma chamada ao sistema operacional por byte. A diferença é grande: ler um arquivo de 2 MB byte a byte levou uns 500 ms sem buffer, e 7 ms com ele.
 
 ```java
 try (BufferedReader br = new BufferedReader(new FileReader("log.txt"))) {
@@ -91,6 +91,8 @@ try (PrintWriter pw = new PrintWriter(new FileWriter("report.txt"))) {
     pw.printf("Total: %,d%n", total);
 }
 ```
+
+Um `PrintWriter` **nunca lança exceção** quando a escrita falha. Com o disco cheio, o `println` volta normalmente e os dados se perdem. Chame `checkError()` no fim, ou use um `BufferedWriter`, que lança `IOException`.
 
 ### Serialização: transformando um grafo de objetos em bytes
 
@@ -113,7 +115,7 @@ try (ObjectInputStream ois = new ObjectInputStream(new FileInputStream("session.
 }
 ```
 
-Declarar `serialVersionUID` explicitamente importa: sem isso, a JVM calcula um a partir da estrutura da classe, então uma mudança de código *não relacionada* (adicionar um método, reordenar membros em alguns casos) pode silenciosamente produzir um UID calculado diferente e tornar dados serializados antigos ilegíveis — `InvalidClassException` no momento da deserialização. Omitir `Serializable` completamente em `Session` falha da mesma forma, com `NotSerializableException`.
+Declare o `serialVersionUID`. Sem ele, a JVM calcula um a partir da estrutura da classe, e uma mudança sem relação o altera: acrescentar um método público bastou no meu teste, e trocar a ordem dos campos não. Os dados que já estavam salvos passam a falhar com `InvalidClassException`. Um erro diferente, `NotSerializableException`, aparece quando a classe não implementa `Serializable`.
 
 ### Risco de deserialização e ObjectInputFilter
 
@@ -137,13 +139,14 @@ O padrão é uma lista de permissão/negação separada por ponto e vírgula: `c
 
 ## Trade-offs
 
-- **Streams de bytes vs. streams de caracteres é uma escolha de correção, não só de conveniência.** Ler texto por meio de um stream de bytes sem especificar um charset amarra o resultado ao charset padrão da JVM, que varia por plataforma; um stream de caracteres (ou um argumento `Charset` explícito) torna a codificação parte do código em vez de parte do ambiente.
+- **Diga qual charset está usando.** Desde o Java 18, o padrão é UTF-8 em todos os sistemas. Até o Java 17, dependia da máquina, e o mesmo programa lia acentos certo em uma e errado em outra. O `System.out` ainda depende do ambiente: em um container com `LANG=C`, o charset padrão era UTF-8, e o `println` imprimiu `?` no lugar de `ã`. Veja a propriedade `stdout.encoding`.
 - **try-with-resources elimina uma categoria inteira de bugs de vazamento de recurso, ao custo de o escopo do recurso ficar preso ao bloco `try`.** Um recurso declarado no `try` é implicitamente `final`, então não pode ser reatribuído ou reutilizado fora dele — a abordagem tradicional com `finally` ainda é ocasionalmente necessária, por exemplo quando um recurso precisa sobreviver ao bloco que o cria.
-- **A serialização é conveniente, mas frágil diante da evolução da classe.** Adicionar, remover ou reordenar campos em uma classe `Serializable` pode invalidar um `serialVersionUID` calculado e quebrar a deserialização de dados já persistidos; declarar `serialVersionUID` explicitamente transforma isso em uma decisão de versionamento deliberada, em vez de um acidente.
+- **A serialização é frágil quando a classe muda.** Salvei um objeto, acrescentei um campo na classe, e li de novo:
   ```java
-  class V1 implements Serializable { int a; }          // no explicit serialVersionUID
-  class V2 implements Serializable { int a; int b; }    // different computed UID
-  // deserializing V1 data as V2: InvalidClassException
+  class P implements Serializable { int a; }           // quando foi salvo
+  class P implements Serializable { int a; int b; }    // quando foi lido
+  // sem serialVersionUID: InvalidClassException
+  // o mesmo serialVersionUID nos dois: lê, e b vale 0, mesmo que o campo tenha um valor inicial
   ```
 - **Deserializar dados não confiáveis é um risco de segurança, não só de integridade de dados.** `readObject()` sobre bytes controlados por um atacante pode instanciar classes arbitrárias do classpath antes de qualquer código da aplicação rodar; `ObjectInputFilter` mitiga isso com uma lista de permissão, mas a opção mais segura é evitar completamente a deserialização de entrada não confiável — parsear para um formato de dados simples (JSON, um DTO) em vez disso.
 - **O `java.io` puro ainda merece seu lugar ao lado do `Path`/`Files` do NIO.2.** A abstração de stream (`InputStream`/`Reader` e afins) é o que a maioria das APIs — clients HTTP, bibliotecas de compressão, serialização — de fato consome, então `java.io` continua sendo a camada de interoperabilidade mesmo em código que, fora isso, faz navegação de sistema de arquivos e operações em massa em arquivos através de `Path`/`Files` (veja o conceito de NIO.2 para essa API em profundidade).

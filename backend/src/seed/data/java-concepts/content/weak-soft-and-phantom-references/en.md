@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-21
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -22,16 +22,16 @@ The GC decides what to reclaim based on the *strongest* reference chain reaching
 
 ```java
 Object strong = new Object();               // strong: never collected while reachable
-SoftReference<Object> soft = new SoftReference<>(new Object());   // collected only under memory pressure
+SoftReference<Object> soft = new SoftReference<>(new Object());   // collected after some time unused, or when memory runs out
 WeakReference<Object> weak = new WeakReference<>(new Object());   // collected at the next GC cycle
 PhantomReference<Object> phantom =
         new PhantomReference<>(new Object(), new ReferenceQueue<>()); // never reachable via get()
 ```
 
 - **Strong** (the default, ordinary variable/field assignment): the object is never eligible for collection while any strong reference to it exists.
-- **Soft**: the object is eligible for collection, but the JVM is only *supposed* to clear soft references when it needs the memory — in practice, right before it would otherwise throw `OutOfMemoryError`.
+- **Soft**: the object can be collected, but the JVM keeps it for a while. All of them are cleared before an `OutOfMemoryError`, and one that is not being used is cleared earlier.
 - **Weak**: the object is eligible for collection as soon as no strong references to it remain; `get()` returns `null` the moment the GC has decided to clear it, which can be as early as the next collection cycle.
-- **Phantom**: `get()` always returns `null` — a phantom reference never lets code get the object back. It only exists to be enqueued into a `ReferenceQueue` after the object has already been finalized and its memory reclaimed.
+- **Phantom**: `get()` always returns `null`. It only serves to be put in a `ReferenceQueue` when the GC decides that the object can no longer be reached by anybody.
 
 All three types live in `java.lang.ref` and extend the abstract class `Reference<T>`.
 
@@ -73,7 +73,12 @@ System.out.println(registry.size());
 
 This is the classic fix for listener/observer registries: a normal `HashMap<Listener, Data>` keeps every registered listener alive forever, even after the caller that registered it has no other reference to it. `WeakHashMap` lets a forgotten listener disappear along with its registration instead of leaking memory for the life of the process.
 
-### SoftReference: cleared only under memory pressure, guaranteed before OOM
+Two cases in which the entry **never** leaves, which I confirmed after five collections:
+
+- the **value** points to the key, directly or not: the map holds the value, and the value holds the key;
+- the key is a literal, such as `"config"`, or another object that the JVM keeps.
+
+### SoftReference: cleared by time unused, and always before OOM
 
 ```java
 SoftReference<byte[]> cached = new SoftReference<>(new byte[64 * 1024 * 1024]);
@@ -86,9 +91,16 @@ if (data == null) {
 }
 ```
 
-Unlike `WeakReference`, the JVM does not clear soft references opportunistically at the next collection — the specification requires that *all* soft references be cleared before the JVM throws `OutOfMemoryError` for lack of heap. That makes `SoftReference` a reasonable building block for a memory-sensitive cache: entries survive as long as there's spare heap, and get reclaimed automatically instead of the application crashing with `OutOfMemoryError` — but there's still no guarantee about exactly *when* within that pressure window a given entry gets cleared, so it isn't a substitute for an eviction policy that needs predictable timing (an LRU cache with a fixed size, for instance).
+The specification guarantees only that all of them are cleared before an `OutOfMemoryError`. HotSpot does more: at each collection, it clears those that have gone unused for longer than **1 second per free MB of heap** (`-XX:SoftRefLRUPolicyMSPerMB=1000`). I tested it with `-Xmx32m`:
 
-### PhantomReference: get() always null, enqueued only after finalization
+| `SoftRefLRUPolicyMSPerMB` | Cleared after | Free memory at the time |
+|---|---|---|
+| 1000 (default) | 27 s unused | 28 of 32 MB |
+| 100 | 3 s unused | 28 of 32 MB |
+
+So it is cleared even with plenty of memory. And the opposite is also bad: with 4 GB free, an unused object stays for more than one hour, and the heap lives almost full. For a cache, prefer one with a maximum size and expiry, such as Caffeine: see `in-memory-caching-with-caffeine-and-eviction-policies`.
+
+### PhantomReference: get() always null, and a warning when the object is gone
 
 ```java
 ReferenceQueue<Resource> queue = new ReferenceQueue<>();
@@ -104,7 +116,7 @@ Reference<? extends Resource> enqueued = queue.remove(); // blocks until the JVM
 System.out.println(enqueued == phantom); // true, once it happens
 ```
 
-`get()` on a `PhantomReference` returns `null` unconditionally — it is not a way to retrieve the object, only a way to be told, via the queue, that the object has already been finalized and its memory reclaimed. This is what makes phantom references suitable for reliably triggering native-resource cleanup: by the time the reference is enqueued, the Java object is truly gone, so there's no risk of resurrecting it or of running cleanup code that races with code still using the object.
+`get()` always returns `null`: it is not a way to recover the object, only a way to be told that nobody can reach it anymore. The memory has **not** been freed yet at that moment, it will be soon after. What matters is that no code can use the object, or bring it back, so it is safe to release the native resource it used.
 
 ### ReferenceQueue: registering and polling
 
@@ -123,9 +135,9 @@ Reference<?> removed = queue.remove(5000);
 
 `poll()` is the right choice inside a periodic cleanup loop (e.g., checking once per housekeeping cycle without blocking that thread); `remove()` — with or without a timeout — is the right choice for a dedicated cleanup thread that has nothing else to do but wait for enqueue events.
 
-### Cleaner: the modern, deterministic replacement for finalize()
+### Cleaner: the replacement for finalize()
 
-`Object.finalize()` was deprecated for removal in Java 9 and formally marked **deprecated for removal** by JEP 421 (Java 18) because of well-documented problems: finalizers run on an unpredictable, JVM-chosen thread, may never run at all, can resurrect the object by re-establishing a strong reference to it, and a slow finalizer can stall the finalization of every other object queued behind it. `java.lang.ref.Cleaner`, added in Java 9, replaces it by wrapping a `PhantomReference`-based mechanism behind a small, safe API:
+`Object.finalize()` was deprecated in Java 9, and marked **for removal** by JEP 421, in Java 18. The problems are well known: it runs on a thread and at a time that you do not choose, it may never run, it can bring the object back to life, and a slow one holds up all the others in the queue. `java.lang.ref.Cleaner`, from Java 9, replaces it. It uses a `PhantomReference` inside, with a small API:
 
 ```java
 import java.lang.ref.Cleaner;
@@ -174,9 +186,9 @@ public class NativeResource implements AutoCloseable {
   ```
 - **Weak references can vanish faster than expected.** Because a `WeakReference` is cleared as soon as no strong reference remains, a value that's only reachable weakly can disappear between one statement and the next if a GC cycle happens to run in between — code that reads `get()` must always handle a `null` result, even right after confirming it was non-null.
   ```java
-  if (weakRef.get() != null) {
-      // GC could still clear it here, before the next line runs
-      use(weakRef.get()); // must re-check for null
+  var value = weakRef.get();   // from here on it is a strong reference: it cannot vanish
+  if (value != null) {
+      use(value);
   }
   ```
 - **`SoftReference` caches trade predictability for automatic sizing.** They avoid manual eviction logic and avoid `OutOfMemoryError` from an unbounded cache, but offer no control over exactly when or in what order entries are cleared — a cache with strict latency or size requirements still needs an explicit bounded/LRU structure instead.
