@@ -7748,7 +7748,7 @@
     "category": "Data Access",
     "title": "EF Core CRUD Operations and Seeding",
     "topic": "EF Core",
-    "summary": "Model, DbContext, and SQLite registration, Add vs SaveChanges, FindAsync and projection, set-based update and delete, and seeding reference data with UseSeeding and HasData.",
+    "summary": "I added a customer, no error appeared, and the customer was not in the database. The four basic operations of EF Core, and the line that does the real work.",
     "publishedAt": "2026-10-05",
     "requires": [
       "dependency-injection-and-service-lifetimes"
@@ -7804,7 +7804,7 @@
     "category": "Data Access",
     "title": "Loading Related Data and the N+1 Problem",
     "topic": "EF Core",
-    "summary": "Include and ThenInclude, cartesian explosion and AsSplitQuery, N+1 through lazy loading, projections, and reading the generated SQL with ToQueryString.",
+    "summary": "A list of 1,000 orders made 1,201 queries to the database. With one change, it made 1, and became 84 times faster. The most common performance problem in EF Core, and how to see it.",
     "publishedAt": "2026-10-04",
     "requires": [
       "dbcontext-lifetime-and-change-tracking"
@@ -8155,7 +8155,7 @@
     "category": "Data Access",
     "title": "EF Core Model Building: Conventions, Annotations and Fluent API",
     "topic": "EF Core Modeling",
-    "summary": "Which of convention, data annotation and Fluent API wins (checked on the real model and migration), defaults with ConfigureConventions versus a finalizing convention, IEntityTypeConfiguration, HasData in the migration, and compiled models.",
+    "summary": "I wrote that a field has a limit of 50 letters, and EF Core created it with 200, without a warning. The three ways of describing your tables, and which one wins when they disagree.",
     "publishedAt": "2026-10-15",
     "requires": [
       "ef-core-crud-operations-and-seeding"
@@ -8237,7 +8237,7 @@
     "category": "Data Access",
     "title": "Relationships, Keys and Delete Behavior",
     "topic": "EF Core Modeling",
-    "summary": "Required versus optional and the ON DELETE each produces, what SaveChanges does with loaded and unloaded dependents (checked in the SQLite SQL), orphans, composite and alternate keys, shadow foreign keys and many-to-many with skip navigations.",
+    "summary": "I deleted one customer, and 105 lines disappeared from the database. A question mark in the code decides whether this happens. How to link tables in EF Core, and what goes together when you delete.",
     "publishedAt": "2026-10-15",
     "requires": [
       "ef-core-model-building-conventions-and-fluent-api"
@@ -9668,7 +9668,7 @@
     "category": "Data Access",
     "title": "EF Core Migrations Workflow",
     "topic": "Migrations",
-    "summary": "The model snapshot, reviewing generated SQL (a rename that becomes drop and add), data changes in migrationBuilder.Sql, and snapshot conflicts between branches.",
+    "summary": "I took out the Phone column and created Color. EF Core understood that it was a new name, and the color of the product became 5551234. How migrations work, and why to read each one before using it.",
     "publishedAt": "2026-10-04",
     "related": [
       {
@@ -9726,7 +9726,7 @@
     "category": "Data Access",
     "title": "Applying Migrations in Production",
     "topic": "Migrations",
-    "summary": "The risks of Migrate() at startup with several replicas, idempotent scripts, migration bundles, expand and contract, and concurrent index builds in PostgreSQL.",
+    "summary": "Three copies of the application started together with 3 migrations waiting, and at least one fell with an error in all 8 attempts. How to change the database in production without stopping anybody.",
     "publishedAt": "2026-10-04",
     "requires": [
       "ef-core-migrations-workflow"
