@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -135,7 +135,23 @@ POST /oauth2/token
     scope=read                   # the same authorities or fewer; more requires re-authentication
 ```
 
-The response carries a new access token **and a new refresh token**. Storing a refresh token is safer than storing credentials on two counts: it is revocable, and it is scoped to one application, whereas people reuse passwords across many.
+The response has a new access token. It can also have a new refresh token, and that depends on the server. In Spring, the default is to **return the same refresh token**. I tested both options with Spring Security 7.2:
+
+| | Default | `reuse-refresh-tokens: false` |
+|---|---|---|
+| Refresh token in the answer | the same | a new one |
+| Use the old one again | accepted | 400 `invalid_grant` |
+| Ask for a scope that the user did not approve | 400 `invalid_scope` | 400 `invalid_scope` |
+
+To change it at each use:
+
+```properties
+spring.security.oauth2.authorizationserver.client.web.token.reuse-refresh-tokens=false
+```
+
+Even then, the new token kept working after someone tried the old one. The server refuses the repeated token but does not end the session. Log this case and treat it as a possible theft.
+
+Storing a refresh token is safer than storing the password. You can cancel it, and it works in only one application.
 
 ### The sins of OAuth 2
 
@@ -152,11 +168,11 @@ Even the authorization code grant has a documented weakness the book flags: if a
 
 The book (2020) teaches four grant types as legitimate choices. Two things have changed since, and both matter:
 
-**1. The password grant is out.** The IETF's *OAuth 2.0 Security Best Current Practice* — published January 2025 as **RFC 9700 / BCP 240** — states that the resource owner password credentials grant "MUST NOT be used," because it "insecurely exposes the credentials of the resource owner to the client". The **OAuth 2.1 draft** (`draft-ietf-oauth-v2-1`, Standards Track, latest revision March 2026) does not define the grant at all: its change list reads "The Resource Owner Password Credentials grant is omitted from this specification." oauth.net summarizes it as: the Security BCP "disallows the password grant entirely… it is not recommended that this grant be used at all anymore," noting it also "provides no mechanism for things like multifactor authentication or delegated accounts." Note this is stronger than the book's "second option" framing, and it applies to first-party clients too — the SPA-plus-own-auth-service scenario the book uses to justify the grant is exactly what *OAuth 2.0 for Browser-Based Applications* addresses, and that draft lists the password grant under discouraged patterns while stating "the current best practice for browser-based applications is to use the OAuth 2.0 Authorization Code grant type with PKCE."
+**1. The password grant is out.** Three texts of the IETF say so. **RFC 9700** (January 2025), the security guide of OAuth 2.0, says that it "MUST NOT be used", because the client sees the password of the user. **RFC 10017** (August 2026), for applications in the browser, says the same. And **OAuth 2.1**, still a draft in December 2026, does not define this grant. The rule also applies when the application and the authorization server are from the same company, which was the case where the book accepted it.
 
-Spring has followed. `AuthorizationGrantType.PASSWORD` carries the deprecation note *"The latest OAuth 2.0 Security Best Current Practice disallows the use of the Resource Owner Password Credentials grant"* through Spring Security 6.x, and the constant is **absent from the Spring Security 7.0 API** entirely. Spring Authorization Server has never supported it: its feature list covers authorization code, client credentials, refresh token, device code, and token exchange. So the book's chapters 13-15, which implement the password grant on a Spring authorization server, describe an architecture you cannot build with today's supported Spring components without writing a custom grant — read them for the *token mechanics*, not as a blueprint.
+Spring followed. The constant `AuthorizationGrantType.PASSWORD` was deprecated in Spring Security 6 and **does not exist in version 7**. Read chapters 13 to 15 of the book, which use this grant, to understand the tokens, and not as a model to copy.
 
-**2. PKCE applies to every client, not just mobile apps.** The book mentions PKCE only in a note as extra hardening for the interception scenario. OAuth 2.1 makes it baseline: "PKCE is required for all OAuth clients using the authorization code flow", and oauth.net states plainly that "PKCE is recommended even if a client is using a client secret or other form of client authentication". PKCE adds two parameters to the flow already shown — the client generates a random `code_verifier`, sends its hash up front, and reveals the original at the exchange:
+**2. PKCE is for every client, not only mobile apps.** The book mentions it only in a note. RFC 10017 and OAuth 2.1 ask for it in the authorization code flow. The client creates a random `code_verifier`, sends its hash in the first step, and shows the original in the exchange:
 
 ```mermaid
 sequenceDiagram
@@ -171,7 +187,17 @@ sequenceDiagram
     A-->>C: access_token
 ```
 
-A stolen authorization code is now worthless without the verifier, which never left the client. In Spring Security's OAuth2 client, PKCE is applied automatically for public clients — a `ClientRegistration` with `client-authentication-method: none` and `authorization-grant-type: authorization_code`, or one whose `clientSettings.requireProofKey` is `true`:
+A stolen authorization code is useless without the verifier. **Since Spring Security 7, you do not need to configure anything:** I created a client with a secret and the default settings, and it sent the `code_challenge`. The authorization server also requires it. I tested these cases:
+
+| Request | Answer |
+|---|---|
+| authorization without `code_challenge` | `error=invalid_request` |
+| code with the wrong `code_verifier` | 400 `invalid_grant` |
+| `redirect_uri` with one extra segment | 400, without redirecting |
+| the same code a second time | 400 `invalid_grant`, and the refresh token of the first time stops working |
+| `grant_type=password` | 400 `unsupported_grant_type` |
+
+A client without a secret, such as a mobile app, declares `none`:
 
 ```yaml
 spring:
@@ -193,7 +219,7 @@ spring:
 
 - **Authorization code costs a redirect and buys credential isolation.** The user leaves your UI to authenticate, and the client needs a back-channel exchange and a registered redirect URI — in return, the client never sees a password, access is revocable per client, and the flow is the only one current guidance endorses for user-facing apps. When the redirect feels wrong because the authorization server is also yours, the answer today is to keep the flow and use a hosted login page, not to switch to the password grant.
 - **Client credentials trades delegation for simplicity.** No user, no consent, no refresh token — and therefore no per-user authorization: whatever the token can reach, it can reach for everyone. Fine for service-to-service; never a substitute for user context.
-- **Short access-token lifetimes shift risk rather than removing it.** They shrink the replay window, but the refresh token you introduce to make them tolerable is itself a long-lived, interceptable credential; OAuth 2.1 responds by requiring refresh tokens for public clients to be "either sender-constrained or one-time use". Rotating on every refresh (a new refresh token in each response, as the book describes) is the baseline.
+- **A short access token reduces the risk, but does not remove it.** The refresh token lives longer and can also be stolen. For clients without a secret, OAuth 2.1 requires a refresh token that works only once or only for its owner. In Spring, turn on the change at each use, because it is off by default.
 - **A confidential client is a deployment property, not a preference.** Anything running in a browser or on a user's device cannot keep a `client_secret`; that is what makes it a public client, and what makes PKCE mandatory rather than a nice-to-have. Shipping a secret in a SPA bundle is not a confidential client with extra steps.
 - **The framework's flexibility is where the vulnerabilities live.** Every one of the book's "sins" is a misuse, not a spec defect — which is the argument for leaning on Spring Security's implementations of the flows over hand-rolling them: see `spring-security-oauth2-client-and-sso` for consuming a provider as a client, `spring-security-oauth2-authorization-server` for issuing tokens, `spring-security-oauth2-resource-server-approaches` for validating them, and `spring-security-jwt-signing-symmetric-and-asymmetric` for what is actually inside a JWT access token.
 - **The grant type is the one decision that is expensive to reverse.** Token format, storage, and validation strategy can be swapped behind an interface later; the grant type is visible to every client, every redirect registration, and often the end user, so getting it right up front is worth the reading.
@@ -208,7 +234,7 @@ spring:
 - [oauth.net — PKCE](https://oauth.net/2/pkce/) — doc
 - [RFC 7636 — Proof Key for Code Exchange by OAuth Public Clients](https://www.rfc-editor.org/rfc/rfc7636.html) — doc
 - [RFC 6749 — The OAuth 2.0 Authorization Framework](https://www.rfc-editor.org/rfc/rfc6749.html) — doc
-- [draft-ietf-oauth-browser-based-apps — OAuth 2.0 for Browser-Based Applications](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-browser-based-apps) — doc
+- [RFC 10017 / BCP 212: OAuth 2.0 for Browser-Based Applications (August 2026)](https://www.rfc-editor.org/rfc/rfc10017.html), doc
 - [Spring Security Reference — OAuth2 Client Authorization Grant Support](https://docs.spring.io/spring-security/reference/servlet/oauth2/client/authorization-grants.html) — doc
 - [Spring Security API — AuthorizationGrantType](https://docs.spring.io/spring-security/site/docs/current/api/org/springframework/security/oauth2/core/AuthorizationGrantType.html) — doc
 - [Spring Authorization Server Reference — Overview and supported grant types](https://docs.spring.io/spring-authorization-server/reference/overview.html) — doc
