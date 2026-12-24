@@ -1,196 +1,118 @@
 ---
-version: 1.0
-updatedAt: 2026-10-16
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-LINQ covers most queries, and `FromSql` is the escape hatch for the rest. But
-`FromSql` only returns entities, and many raw queries do not return entities:
-a report that joins three tables, a list of ids, a row count, the output of a
-view. This concept covers the other half of raw SQL in EF Core 10: `SqlQuery<T>`
-for types that are not in the model, `ExecuteSql` for commands, and keyless
-entity types for views and for queries that belong in the model. Every behavior
-below was run on SQLite; the parameterization rules of `FromSql` and
-`FromSqlRaw` are in the query translation concept and are not repeated.
+A search for the name of the customer, in two ways that look almost the same:
+
+```csharp
+db.Orders.FromSqlRaw("SELECT * FROM \"Orders\" WHERE \"Customer\" = '" + name + "'")
+
+db.Orders.FromSql($"""SELECT * FROM "Orders" WHERE "Customer" = {name}""")
+```
+
+In the name field, I typed `' or 1=1 --`:
+
+| | Orders returned |
+|---|---|
+| The first | **300,000** (all) |
+| The second | 0 |
+
+In the first one, what the person types becomes part of the **order** given to the database. It is like a blank cheque: whoever fills it in decides the value. This is *SQL injection*. In the second, the text goes separately, as a **value**, and never becomes an order.
+
+LINQ solves almost everything. This lesson is for the rest: how to write SQL by hand with safety.
 
 ## Use Cases
 
-- A report row (`ProductName`, `CategoryName`, `Price`) that joins tables and
-  matches no entity.
-- Reading from a database view that the database team owns.
-- A table with no primary key, such as a log, that you only read.
-- A hot query that LINQ translates badly, written by hand but still composed with
-  `Where` and `OrderBy`.
-- A bulk statement that has no EF Core API.
+- A report that is difficult to write in LINQ.
+- Reading a view of the database.
+- Using something that only your database has.
 
 ## Deep Dive
 
-### Entities with FromSql, and what it wraps
+I ran everything on .NET 10.0.16 and 11.0.1, with PostgreSQL 18.
 
-The model for the examples is `Product` (with a global filter on `IsDeleted`) and
-`Category`. `FromSql` starts a query from a `DbSet` and treats your SQL as a
-subquery that LINQ can compose over:
+### Three doors
 
-```csharp
-var q = db.Products.FromSql($"SELECT * FROM Products WHERE Price > {min}")
-    .Where(p => p.Name != "x").OrderBy(p => p.Name);
-```
-```sql
-SELECT "p"."Id", "p"."CategoryId", "p"."IsDeleted", "p"."Name", "p"."Price"
-FROM (
-    SELECT * FROM Products WHERE Price > @p0
-) AS "p"
-WHERE NOT ("p"."IsDeleted") AND "p"."Name" <> 'x'
-ORDER BY "p"."Name"
-```
+| You want | Use |
+|---|---|
+| Objects of a table of yours | `db.Orders.FromSql($"...")` |
+| Another format, such as a report | `db.Database.SqlQuery<T>($"...")` |
+| To change, without receiving lines | `db.Database.ExecuteSqlAsync($"...")` |
 
-Three consequences are visible in that output. The global query filter is added
-outside your SQL, so a hand-written `SELECT *` still hides deleted rows. Your SQL
-must be valid inside parentheses: a trailing semicolon works for a plain `ToList()`
-but any composed operator, even `Count()`, failed with `near ";": syntax error`.
-And `FromSql` is an extension on `DbSet<T>` only; it does not compile after a
-`Where`. Entities need every mapped column: `SELECT Id FROM Categories` failed
-with "The required column 'Name' was not present in the results". The column names
-must be the mapped ones, not the property names, which matters on a legacy database
-with `HasColumnName`. `Include` works after `FromSql`: `.Include(p => p.Category)`
-returned "Dune in Books".
+All three take a text with `$`, and each `{value}` becomes a safe parameter.
 
-### SqlQuery for types outside the model
+The ones that end in `Raw` do not do this. When I joined texts with `+` in `FromSqlRaw`, the compiler gave the warning `EF1003`. Treat it as an error.
 
-`db.Database.SqlQuery<T>` returns an `IQueryable<T>` for a type EF Core knows
-nothing about. For a scalar it reads the first column:
+### A report
 
 ```csharp
-var names = db.Database.SqlQuery<string>($"SELECT Name FROM Products ORDER BY Id").ToList();
+public record CustomerRow(string Customer, int Total);
+
+var rows = await db.Database
+    .SqlQuery<CustomerRow>($"""
+        SELECT "Customer", count(*)::int AS "Total"
+        FROM "Orders"
+        GROUP BY "Customer"
+        """)
+    .Where(row => row.Total > 10)
+    .OrderBy(row => row.Customer)
+    .Take(20)
+    .ToListAsync();
 ```
 
-Composing LINQ on top needs one rule: the column must be called `Value`, because
-EF Core references it from the SQL it adds. Without the alias SQLite said
-`no such column: s.Value`; with it:
+`CustomerRow` does not need to be a table. And notice: you can continue with LINQ afterwards. EF Core puts your SQL inside a larger one, so **do not end it with a semicolon**.
+
+The names of the columns need to match those of the class. With one letter wrong, it gave an error:
+
+```text
+The required column 'Customer' was not present in the results of a 'FromSql' operation.
+```
+
+A column **left over**, on the other hand, is ignored without a warning.
+
+For a single value, call the column `Value`:
 
 ```csharp
-db.Database.SqlQuery<int>($"SELECT Id AS Value FROM Products").Where(i => i > 1)
-```
-```sql
-SELECT "s"."Value"
-FROM (
-    SELECT Id AS Value FROM Products
-) AS "s"
-WHERE "s"."Value" > 1
+var names = await db.Database
+    .SqlQuery<string>($"""SELECT "Name" AS "Value" FROM "Blogs" """)
+    .ToListAsync();
 ```
 
-For rows, give it any class or record with matching properties; it does not need
-a table, a key or a registration:
+### The filters are left out
+
+`FromSql` obeys the [global filters](global-and-named-query-filters). `SqlQuery` **does not**: it brought the deleted ones and those of another customer. In a report, write these conditions by hand.
+
+### The name of the table cannot be a parameter
 
 ```csharp
-public class ProductRow { public string ProductName { get; set; } = ""; public string CategoryName { get; set; } = ""; public double Price { get; set; } }
-public record CatCount(string Name, int Total);
-
-db.Database.SqlQuery<ProductRow>($"""
-    SELECT p.Name AS ProductName, c.Name AS CategoryName, p.Price
-    FROM Products p JOIN Categories c ON c.Id = p.CategoryId
-    WHERE p.IsDeleted = 0
-    """).ToList();
+await db.Database.ExecuteSqlAsync($"DELETE FROM {table}");
 ```
 
-The join returned the rows, the positional record `CatCount` was populated through
-its constructor, and `ChangeTracker.Entries().Count()` stayed at 0: nothing is
-tracked. If the type has a property that is not in the result, the call fails with
-"The required column 'Other' was not present in the results". The reverse, a column
-with no matching property, was silently ignored in my run (4 rows came back), so
-a typo in a column alias can go unnoticed until the property is read as null or
-zero.
+It gave a syntax error: a parameter is only for **values**. If the name of the table or of the column changes, choose from a list of yours, with a `switch`. Never use what the person typed.
 
-`SqlQuery` starts from `db.Database`, not from a `DbSet`, so no global query filter
-applies. The same `SELECT Name FROM Products` returned `Dune,Emma,Lego,Old` through
-`SqlQuery<string>` and `Dune,Emma,Lego` through `FromSql`, because `Old` is
-soft-deleted. Reports written with `SqlQuery` have to repeat the tenant and
-soft-delete conditions by hand.
+### A view
 
-The docs also describe nested `[ComplexType]` classes inside `SqlQuery` results
-(columns named `Address_City`). In my run on 10.0.13 that failed with "appears to
-be a navigation to another entity type", so I would not rely on it yet.
-
-### ExecuteSql for commands
-
-`ExecuteSql` runs a statement that returns no rows and gives back the affected
-count; interpolated values become parameters like in `FromSql`:
+A *view* is a query with a name, kept in the database. If you use the same report in several places, it is worth it:
 
 ```csharp
-var n = db.Database.ExecuteSql($"UPDATE Products SET Price = Price * 1.1 WHERE CategoryId = {cat.Id}");
-// n == 2
+public class CustomerTotal
+{
+    public string Customer { get; set; } = "";
+    public int Total { get; set; }
+}
+
+modelBuilder.Entity<CustomerTotal>().HasNoKey().ToView("customer_totals");
 ```
 
-Prefer `ExecuteUpdate` or `ExecuteDelete` when LINQ can express the change, because
-they stay typed. `ExecuteSql` is for what LINQ cannot say, and for DDL such as the
-`CREATE VIEW` the next section needs.
-
-### Views and queries as keyless entities
-
-When the same raw query is used again and again, put it in the model as a keyless
-entity type. A view is the common case:
-
-```csharp
-b.Entity<CategoryStat>().HasNoKey().ToView("v_category_stats");
-```
-```sql
-SELECT "v"."AvgPrice", "v"."CategoryId", "v"."CategoryName", "v"."ProductCount"
-FROM "v_category_stats" AS "v"
-WHERE "v"."ProductCount" > 1
-```
-
-Now `db.CategoryStats.Where(...)` composes as it does for any entity, and the
-results are not tracked. `db.CategoryStats.Add(...)` followed by `SaveChanges`
-throws "Unable to track an instance of type 'CategoryStat' because it does not
-have a primary key", which is the design: keyless types are read-only. Mapping
-with `ToView` also keeps the type out of the schema: `EnsureCreated` created
-`Categories` and `Products` and no table for the view. The view itself is yours to
-create, in a migration with `migrationBuilder.Sql(...)`. A table without a primary
-key is mapped the same way with `HasNoKey().ToTable(...)`.
-
-A keyless type can also be defined by a query in the model:
-
-```csharp
-b.Entity<ExpensiveItem>().HasNoKey().ToSqlQuery("SELECT Name, Price FROM Products WHERE Price > 25");
-```
-
-There is a trap. With `ToSqlQuery` alone, the create script generated by EF Core
-10.0.13 still contained a `CREATE TABLE` for the keyless type (a one-property
-`Item` type produced `CREATE TABLE "Items" ("Name" TEXT NOT NULL)`), because the
-default table mapping stayed. Adding `.ToTable((string?)null)` removed it, and
-`EnsureCreated` created no table for `ExpensiveItem`. Check the migration of any
-type mapped this way before it reaches a real database.
-
-### Stored procedures
-
-SQLite has no stored procedures, so this part is from the documentation and was not
-run here. `FromSql($"EXECUTE dbo.GetMostPopularBlogs")` works for procedures that
-return entity columns, but SQL Server cannot compose over a procedure call; add
-`AsEnumerable()` or `AsAsyncEnumerable()` right after `FromSql` so EF Core does not
-try to wrap it in a subquery. A procedure that returns a custom shape goes through
-`SqlQuery<T>` the same way.
+After that, it is used like a table: `db.Set<CustomerTotal>().Where(...)`. Create it in a [migration](ef-core-migrations-workflow), with `migrationBuilder.Sql(...)`. As it has no key, it is only for reading.
 
 ## Trade-offs
 
-- **Raw SQL is a contract with the schema that nothing checks.** A renamed column
-  fails at runtime, on the first execution. Keep the queries next to tests that run
-  against the real provider.
-  ```csharp
-  db.Database.SqlQuery<ProductRow>($"SELECT ...").ToList(); // test it once per query
-  ```
-- **`SqlQuery` skips global filters.** It is the right tool for reports, and the
-  wrong one for anything that must respect soft delete or tenancy unless you add
-  the condition yourself.
-- **Keyless types are read-only on purpose.** No tracking, no `SaveChanges`, no
-  relationships where they are the principal. Use them for reading and keep
-  writes on real entities.
-- **Views move logic out of the app.** The database team can change a view without
-  a release, and your model finds out at runtime. In EF Core a `ToView` type is
-  not part of the schema it creates, so the view's definition needs its own
-  migration.
-- **Provider specific SQL.** The `Value` alias rule is the same on every provider,
-  but the rest of the text is dialect. A model tested only on SQLite does not prove the SQL Server
-  or PostgreSQL version.
+- **The compiler does not check your SQL.** If somebody renames a column, you only discover it when running. Have a test for each query, with the real database.
+- **SQL by hand holds you to one database.** The `::int` above only works in PostgreSQL.
+- **First try LINQ.** It is safe by default, and changes together with your classes.
 
 ## Documentation Links
 

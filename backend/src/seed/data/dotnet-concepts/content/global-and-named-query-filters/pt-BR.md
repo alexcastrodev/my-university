@@ -1,225 +1,127 @@
 ---
-version: 1.0
-updatedAt: 2026-10-15
+version: 1.1
+updatedAt: 2026-12-24
 title: "Query Filters Globais e Nomeados (EF Core 10)"
-summary: HasQueryFilter para soft delete e multi-tenancy, filtros nomeados do EF Core 10 com IgnoreQueryFilters seletivo e a armadilha da navegação obrigatória.
+summary: "Desliguei o filtro dos apagados, e os dados de outro cliente apareceram junto. Como escrever uma regra uma vez e tê-la em toda consulta, e aonde ela não chega."
 ---
 ## Objective
 
-Um global query filter é um predicado que o EF Core adiciona a toda query sobre
-um tipo de entidade, como se você tivesse escrito mais um `Where`. É assim que
-soft delete e multi-tenancy costumam ser feitos: você declara a regra uma vez no
-modelo, em vez de lembrar dela em cada query. O recurso é simples de usar e fácil
-de errar de formas sutis, então este conceito cobre o que o filtro realmente
-vira em SQL, a novidade do EF Core 10 de filtros nomeados (vários filtros numa
-entidade, cada um desligado separadamente), como aplicar uma regra a várias
-entidades e a armadilha da navegação obrigatória, que derruba linhas em silêncio.
+O meu sistema tem duas regras para os blogs: esconder os **apagados**, e mostrar só os do **cliente atual**. Para uma tela de lixeira, precisei ver os apagados:
+
+```csharp
+db.Blogs.IgnoreQueryFilters()
+```
+
+| | O que veio |
+|---|---|
+| Normal | vivo |
+| Com `IgnoreQueryFilters()` | vivo, apagado, **o de outra pessoa** |
+
+Ele desligou **todos** os filtros. Um cliente viu os dados de outro.
+
+Um filtro de consulta é como óculos coloridos: você põe uma vez, e tudo o que olha tem a cor. É uma grande ajuda. O perigo é esquecer que está com eles, ou tirá-los sem querer.
 
 ## Use Cases
 
-- Esconder linhas apagadas logicamente em todo lugar, e mostrá-las numa tela de
-  administração.
-- Manter cada tenant de uma tabela compartilhada longe das linhas dos outros.
-- Combinar as duas regras e desligar só a de soft delete numa query de
-  "restaurar" ou de auditoria, com a regra de tenant continuando ativa.
-- Adicionar uma regra como "só artigos publicados" sem tocar nas queries
-  existentes.
+- Exclusão lógica: marcar como apagado, sem apagar.
+- Um sistema com vários clientes no mesmo banco.
+- Desligar uma regra sem desligar a outra.
 
 ## Deep Dive
 
-Os trechos rodaram no EF Core 10.0.13 com SQLite. O texto das queries é o que o
-`ToQueryString()` imprimiu; o conceito de logging mostra como ver o SQL.
+Rodei tudo no .NET 10.0.16 e no 11.0.1, com PostgreSQL 18.
 
-### No que o filtro vira em SQL
-
-`HasQueryFilter` recebe uma lambda sobre a entidade. Toda query que parte desse
-tipo de entidade recebe o filtro, e `IgnoreQueryFilters()` o remove numa query:
+### Duas regras, com nome
 
 ```csharp
-modelBuilder.Entity<Blog>().HasQueryFilter(b => !b.IsDeleted);
+public class ShopDb(DbContextOptions<ShopDb> options, ICurrentTenant tenant)
+    : DbContext(options)
+{
+    public const string SoftDelete = "SoftDelete";
+    public const string Tenant = "Tenant";
 
-db.Blogs.ToQueryString();
-// SELECT "b"."Id", "b"."IsDeleted", "b"."Name", "b"."TenantId"
-// FROM "Blogs" AS "b"
-// WHERE NOT ("b"."IsDeleted")
+    private readonly string _tenantId = tenant.Id;
 
-db.Blogs.IgnoreQueryFilters().ToQueryString(); // mesmo SELECT, sem WHERE
-```
+    public DbSet<Blog> Blogs => Set<Blog>();
 
-O filtro também vale quando a entidade é alcançada de outro jeito. Compor sobre
-SQL bruto embrulha o seu texto e coloca o filtro por fora, `Count` e
-`SingleOrDefault` o carregam, e `ExecuteUpdate` e `ExecuteDelete` também:
-
-```csharp
-db.Blogs.FromSql($"SELECT * FROM Blogs") // ... FROM (SELECT * FROM Blogs) AS "b" WHERE NOT ("b"."IsDeleted")
-db.Blogs.ExecuteUpdate(s => s.SetProperty(b => b.Name, b => b.Name + "!"));
-// UPDATE "Blogs" AS "b" SET "Name" = "b"."Name" || '!' WHERE NOT ("b"."IsDeleted")   -> 1 linha (existem 2)
-```
-
-`Find` com uma chave que ainda não está rastreada também executou uma query com
-o filtro e devolveu `null` para uma linha apagada logicamente, então não use
-`Find` para olhar dados apagados.
-
-### O filtro pode ler o contexto, mas o modelo é construído uma vez
-
-Multi-tenancy precisa do tenant atual. O filtro pode referenciar um campo ou
-propriedade do `DbContext`, e o EF Core transforma esse valor num parâmetro, de
-modo que o mesmo modelo compilado atende tenants diferentes:
-
-```csharp
-class NamedDb(string file, string tenantId) : DbContext { /* ... */
-    protected override void OnModelCreating(ModelBuilder b) =>
-        b.Entity<Blog>().HasQueryFilter(x => x.TenantId == tenantId);
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Blog>()
+            .HasQueryFilter(SoftDelete, blog => !blog.IsDeleted)
+            .HasQueryFilter(Tenant, blog => blog.TenantId == _tenantId);
+    }
 }
-// tenant "t1": .param set @ef_filter__tenantId 't1'   WHERE "b"."TenantId" = @ef_filter__tenantId  -> fish-t1
-// tenant "t2": .param set @ef_filter__tenantId 't2'   mesmo texto de SQL                           -> cats-t2
 ```
 
-O porém: `OnModelCreating` roda uma vez por tipo de contexto e o modelo fica em
-cache. Num teste, um contexto do mesmo tipo criado sem filtros veio primeiro, e
-todos os contextos seguintes desse tipo ficaram sem filtro nenhum. A *forma* do
-modelo, quais filtros existem, não pode depender de um argumento de construtor.
-Só valores lidos dentro da lambda do filtro podem variar por instância. Uma
-regra parecida vale para contextos em pool, que não devem guardar estado de
-requisição nos próprios campos (veja o conceito de ciclo de vida do DbContext):
-resolva o tenant de um serviço scoped.
-
-### Um filtro por entidade, antes do EF Core 10
-
-Até o EF Core 9, uma entidade tinha um único filtro. Chamar `HasQueryFilter` uma
-segunda vez não adicionava uma regra, substituía a primeira:
+Desde o EF Core 10, cada filtro pode ter um nome. Daqui em diante, o `db.Blogs` já vem filtrado, em qualquer consulta. E você pode desligar **só um**:
 
 ```csharp
-b.Entity<Blog>().HasQueryFilter(x => !x.IsDeleted);
-b.Entity<Blog>().HasQueryFilter(x => x.TenantId == tenantId); // substitui a anterior
-// WHERE "b"."TenantId" = @ef_filter__tenantId   -> fish-t1, fish-t1-deleted  (a linha apagada voltou)
+db.Blogs.IgnoreQueryFilters([ShopDb.SoftDelete])
 ```
 
-O contorno era escrever uma lambda só com `&&`, que depois não dá para
-separar: ignorar o filtro ignorava as duas regras.
+O resultado: `vivo, apagado`. A regra do cliente continuou ligada.
 
-### Filtros nomeados (EF Core 10)
+Use as constantes. Escrevi o nome errado de propósito, e não houve erro: o filtro simplesmente continuou ligado.
 
-O EF Core 10 adiciona uma sobrecarga que recebe um nome. Cada nome é um filtro
-separado, e `IgnoreQueryFilters` tem uma sobrecarga que recebe os nomes a
-desligar. A documentação descreve isso nas páginas "What's new in EF Core 10" e
-"Global query filters". A saída abaixo vem de uma execução com dois filtros
-nomeados e o tenant `t1`:
+### Posts que somem
+
+Há 3 posts na tabela. Veja:
+
+```csharp
+await db.Posts.ToListAsync();
+
+await db.Posts.Include(post => post.Blog).ToListAsync();
+```
+
+A primeira trouxe 3. A segunda, **1**. Pedir o blog junto fez sumir os posts dos blogs escondidos.
+
+E a primeira também é um problema: mostrou posts de outro cliente, porque o filtro está em `Blog`, e não em `Post`. A solução para as duas é a mesma regra no post:
+
+```csharp
+modelBuilder.Entity<Post>()
+    .HasQueryFilter(ShopDb.SoftDelete, post => !post.Blog.IsDeleted)
+    .HasQueryFilter(ShopDb.Tenant, post => post.Blog.TenantId == _tenantId);
+```
+
+### O que o filtro não cobre
+
+| | É filtrado? |
+|---|---|
+| `db.Blogs`, `FindAsync`, `ExecuteUpdateAsync` | Sim |
+| `db.Blogs.FromSql(...)` | Sim |
+| `db.Database.SqlQuery<T>(...)` | **Não**: vieram os 3 |
+| `db.Database.ExecuteSqlAsync(...)` | **Não** |
+| Gravar | **Não**: gravei um blog para outro cliente |
+
+O filtro é para **ler** pelo EF Core. Ao gravar, preencha o cliente você mesmo, em um lugar só, como um [interceptor](ef-core-interceptors-events-and-auditing).
+
+### Um item apagado ainda ocupa o nome
+
+Apaguei um blog (marquei) e tentei criar outro com o mesmo nome:
+
+```text
+23505: duplicate key value violates unique constraint
+```
+
+Para o banco, ele ainda está lá. Faça o índice olhar só os vivos:
 
 ```csharp
 modelBuilder.Entity<Blog>()
-    .HasQueryFilter("SoftDeletionFilter", b => !b.IsDeleted)
-    .HasQueryFilter("TenantFilter", b => b.TenantId == tenantId);
-
-db.Blogs                                            // WHERE NOT ("b"."IsDeleted") AND "b"."TenantId" = @ef_filter__tenantId
-db.Blogs.IgnoreQueryFilters(["SoftDeletionFilter"]) // WHERE "b"."TenantId" = @ef_filter__tenantId
-db.Blogs.IgnoreQueryFilters(["TenantFilter"])       // WHERE NOT ("b"."IsDeleted")
-db.Blogs.IgnoreQueryFilters()                       // sem WHERE: todos os filtros desligados
+    .HasIndex(blog => blog.Name)
+    .IsUnique()
+    .HasFilter("\"IsDeleted\" = false");
 ```
 
-Os resultados sobre os mesmos dados foram `fish-t1`, depois
-`fish-t1, fish-t1-deleted`, depois `fish-t1, cats-t2`, depois as três linhas.
-Duas regras para lembrar:
+### Antes do EF Core 10
 
-- Um nome que não existe é aceito em silêncio. `IgnoreQueryFilters(["Typo"])`
-  devolveu o resultado filtrado normal, sem exceção, então um nome escrito errado
-  mantém o filtro ligado. Coloque os nomes em constantes compartilhadas entre o
-  modelo e as queries.
-- Não dá para misturar os estilos na mesma entidade. Um `HasQueryFilter` sem nome
-  junto com um nomeado lançou `InvalidOperationException: Both anonymous and
-  named query filters cannot be applied simultaneously. Specify either an
-  anonymous filter or one or more named filters.` na construção do modelo.
-
-### Uma regra para várias entidades
-
-Uma regra de soft delete pertence a toda entidade que tem o flag. Percorra o
-modelo e defina o mesmo filtro nomeado em cada uma. `SetQueryFilter(string,
-LambdaExpression)` no tipo de entidade mutável é o equivalente em nível de
-metadados da chamada fluente, e `GetDeclaredQueryFilters()` permite inspecionar
-o resultado:
-
-```csharp
-foreach (var et in b.Model.GetEntityTypes().Where(t => typeof(ISoftDelete).IsAssignableFrom(t.ClrType)))
-{
-    var p = Expression.Parameter(et.ClrType, "e");
-    var body = Expression.Equal(Expression.Property(p, nameof(ISoftDelete.IsDeleted)), Expression.Constant(false));
-    et.SetQueryFilter("SoftDeletionFilter", Expression.Lambda(body, p));
-}
-// Comments.ToQueryString():  WHERE NOT ("c"."IsDeleted")
-// model: key=SoftDeletionFilter  expr=e => (e.IsDeleted == False)
-```
-
-O lado da escrita é separado: o filtro esconde linhas mas não impede um delete.
-Sobrescrever o `SaveChanges` para transformar `Deleted` em `Modified` com o flag
-ligado faz do `Remove` um soft delete. Na execução, a entidade estava `Deleted`
-antes do save e `Unchanged` com `IsDeleted=True` depois; a query padrão passou a
-devolver só `a`, e `IgnoreQueryFilters()` devolveu `a, b`.
-
-### A armadilha da navegação obrigatória
-
-Se `Post` tem um relacionamento obrigatório com `Blog` e `Blog` tem filtro, uma
-query que inclui o blog faz `INNER JOIN` com os blogs filtrados, então os posts
-cujo blog está escondido somem também. Com um blog vivo e um apagado, cada um com
-um post:
-
-```csharp
-db.Posts.ToList()                      // on-alive, on-deleted
-db.Posts.Include(p => p.Blog).ToList() // on-alive            <- menos linhas que a primeira query
-// FROM "Posts" AS "p"
-// INNER JOIN (SELECT ... FROM "Blogs" AS "b" WHERE NOT ("b"."IsDeleted")) AS "b0" ON "p"."BlogId" = "b0"."Id"
-```
-
-O EF Core avisa disso quando o modelo é criado
-(`Model.Validation[10622]: Entity 'Blog' has a global query filter defined and is the
-required end of a relationship with the entity 'Post'...`). Há duas correções,
-ambas conferidas na execução. Tornar a navegação opcional (`IsRequired(false)`),
-e o join vira `LEFT JOIN`: `on-alive/alive, on-deleted/null`. Ou dar ao `Post` o
-filtro correspondente (`!p.Blog.IsDeleted`), e as duas queries devolvem só
-`on-alive`. Se você adiciona `IgnoreQueryFilters()` à query com o `Include`, ele
-desliga o filtro da entidade incluída também (`on-alive/alive,
-on-deleted/deleted`), porque o flag pertence à query inteira. Um detalhe a mais:
-quando o resultado é projetado (`.Select(p => p.Title)`), o EF descarta o
-`Include`, então o sintoma de linhas faltando só aparece quando as entidades são
-realmente materializadas.
+Havia só um filtro para cada classe, sem nome. Chamar `HasQueryFilter` duas vezes não somava: **o segundo apagava o primeiro**. Se você atualiza um projeto antigo, procure por isso.
 
 ## Trade-offs
 
-- **Um filtro esconde dados em silêncio.** Uma linha faltando parece bug em
-  outro lugar, e quem consulta pelo mesmo contexto nunca vê linhas apagadas ou de
-  outro tenant. Logue o SQL ao depurar e dê ao código de administração um
-  caminho explícito com `IgnoreQueryFilters`.
-  ```csharp
-  var withDeleted = await db.Blogs.IgnoreQueryFilters(["SoftDeletionFilter"]).ToListAsync(ct);
-  ```
-- **É conveniência, não fronteira de segurança.** `IgnoreQueryFilters()` está a
-  uma chamada de distância, e o SQL que você executa por conta própria
-  (`ExecuteSql`, ADO.NET) não é uma query LINQ, então nenhum filtro é
-  adicionado. Para isolamento forte entre tenants, adicione também um controle no
-  nível do banco.
-- **Erro de digitação no nome deixa o filtro ligado.** Um nome errado em
-  `IgnoreQueryFilters([...])` mantém o filtro e não lança nada, o que aparece
-  como "restaurar não encontra nada". Use constantes compartilhadas e cubra com
-  um teste.
-- **Soft delete deixa o dado na tabela.** Índices únicos ainda enxergam a linha
-  apagada, então recriar um registro com o mesmo valor único falha, e a tabela
-  cresce. No SQLite, um índice único com `HasFilter` resolveu (o segundo insert
-  de `dup` lançou `UNIQUE constraint failed: Blogs.Name` sem ele e funcionou com
-  ele). A string do filtro é SQL bruto do seu provider, então confira suporte e
-  sintaxe.
-  ```csharp
-  b.Entity<Blog>().HasIndex(x => x.Name).IsUnique().HasFilter("\"IsDeleted\" = 0");
-  ```
-- **Soft delete não é cascade.** Só entidades rastreadas são convertidas pelo
-  override de `SaveChanges`, então filhos que não foram carregados continuam
-  vivos sob um pai apagado.
-- **Toda query paga pelo predicado.** Pense em índices que cubram as colunas
-  filtradas (`IsDeleted`, `TenantId`) e meça no seu banco.
-- **O conjunto de filtros é fixo por tipo de contexto.** Formas de filtro
-  diferentes por tenant ou por requisição pedem tipos de contexto diferentes ou
-  uma model cache key customizada, não um flag de construtor.
-- **Filtros são fáceis de esquecer nos testes.** Teste o resultado filtrado e o
-  de `IgnoreQueryFilters` para cada regra, com dados que mudariam a resposta
-  (uma linha apagada, uma linha de outro tenant).
+- **É uma ajuda, não uma tranca.** Qualquer pessoa da equipe pode desligá-lo. Para separar clientes com segurança, ponha uma regra também no banco: veja [multi-tenancy](multi-tenancy-discriminator-vs-database-per-tenant).
+- **Apagar de verdade às vezes é obrigatório.** Leis de privacidade podem exigir apagar os dados. Marcar não é apagar.
+- **Pense no índice.** Essas colunas entram em **toda** consulta.
+- **Teste com dois clientes e um item apagado.** Com só um de cada, o erro não aparece.
 
 ## Lab
 

@@ -1,218 +1,125 @@
 ---
-version: 1.0
-updatedAt: 2026-10-15
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-A global query filter is a predicate that EF Core adds to every query on an
-entity type, as if you had written one more `Where`. It is how soft delete and
-multi-tenancy are usually done: you state the rule once in the model instead of
-remembering it in every query. The feature is simple to use and easy to get
-subtly wrong, so this concept covers what the filter really becomes in SQL,
-the EF Core 10 addition of named filters (several filters on one entity, each
-switched off on its own), how to apply one rule to many entities, and the
-required-navigation trap that silently drops rows.
+My system has two rules for the blogs: hide the **deleted** ones, and show only those of the **current customer**. For a recycle bin screen, I needed to see the deleted ones:
+
+```csharp
+db.Blogs.IgnoreQueryFilters()
+```
+
+| | What came |
+|---|---|
+| Normal | alive |
+| With `IgnoreQueryFilters()` | alive, deleted, **somebody else's** |
+
+It turned off **all** the filters. One customer saw the data of another.
+
+A query filter is like tinted glasses: you put them on once, and everything you look at has the color. It is a great help. The danger is forgetting that you are wearing them, or taking them off without wanting to.
 
 ## Use Cases
 
-- Hiding soft-deleted rows everywhere, and showing them in an admin screen.
-- Keeping each tenant of a shared table away from the other tenants' rows.
-- Combining both rules, then disabling only the soft-delete rule in an
-  "undelete" or audit query while the tenant rule stays on.
-- Adding a rule such as "only published articles" without touching existing
-  queries.
+- Soft delete: marking as deleted, without erasing.
+- A system with several customers in the same database.
+- Turning off one rule without turning off the other.
 
 ## Deep Dive
 
-The snippets ran on EF Core 10.0.13 with SQLite. Query text is what
-`ToQueryString()` printed; see the logging concept for how to see it.
+I ran everything on .NET 10.0.16 and 11.0.1, with PostgreSQL 18.
 
-### What a filter becomes in SQL
-
-`HasQueryFilter` takes a lambda over the entity. Every query that starts from
-that entity type gets it, and `IgnoreQueryFilters()` removes it for one query:
+### Two rules, with names
 
 ```csharp
-modelBuilder.Entity<Blog>().HasQueryFilter(b => !b.IsDeleted);
+public class ShopDb(DbContextOptions<ShopDb> options, ICurrentTenant tenant)
+    : DbContext(options)
+{
+    public const string SoftDelete = "SoftDelete";
+    public const string Tenant = "Tenant";
 
-db.Blogs.ToQueryString();
-// SELECT "b"."Id", "b"."IsDeleted", "b"."Name", "b"."TenantId"
-// FROM "Blogs" AS "b"
-// WHERE NOT ("b"."IsDeleted")
+    private readonly string _tenantId = tenant.Id;
 
-db.Blogs.IgnoreQueryFilters().ToQueryString(); // same SELECT, no WHERE
-```
+    public DbSet<Blog> Blogs => Set<Blog>();
 
-The filter also applies when the entity is reached some other way. Composing
-over raw SQL wraps your text and adds the filter outside it, `Count` and
-`SingleOrDefault` carry it, and so do `ExecuteUpdate` and `ExecuteDelete`:
-
-```csharp
-db.Blogs.FromSql($"SELECT * FROM Blogs") // ... FROM (SELECT * FROM Blogs) AS "b" WHERE NOT ("b"."IsDeleted")
-db.Blogs.ExecuteUpdate(s => s.SetProperty(b => b.Name, b => b.Name + "!"));
-// UPDATE "Blogs" AS "b" SET "Name" = "b"."Name" || '!' WHERE NOT ("b"."IsDeleted")   -> 1 row (2 exist)
-```
-
-`Find` on a key that is not already tracked also ran a query with the filter
-and returned `null` for a soft-deleted row, so do not use it to look at deleted
-data.
-
-### The filter can read the context, but the model is built once
-
-Multi-tenancy needs the current tenant. The filter may refer to a field or
-property of the `DbContext`, and EF Core turns that value into a parameter, so
-the same compiled model serves different tenants:
-
-```csharp
-class NamedDb(string file, string tenantId) : DbContext { /* ... */
-    protected override void OnModelCreating(ModelBuilder b) =>
-        b.Entity<Blog>().HasQueryFilter(x => x.TenantId == tenantId);
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Blog>()
+            .HasQueryFilter(SoftDelete, blog => !blog.IsDeleted)
+            .HasQueryFilter(Tenant, blog => blog.TenantId == _tenantId);
+    }
 }
-// tenant "t1": .param set @ef_filter__tenantId 't1'   WHERE "b"."TenantId" = @ef_filter__tenantId  -> fish-t1
-// tenant "t2": .param set @ef_filter__tenantId 't2'   same SQL text                                -> cats-t2
 ```
 
-The catch: `OnModelCreating` runs once per context type and the model is cached.
-In a test run, a context of the same type created without filters came first,
-and every later context of that type had no filter at all. The
-*shape* of the model, which filters exist, cannot depend on a constructor
-argument. Only values read inside the filter lambda can vary per instance. A
-related rule applies to pooled contexts, which must not keep per-request state
-in their own fields (see the DbContext lifetime concept): resolve the tenant
-from a scoped service instead.
-
-### One filter per entity, before EF Core 10
-
-Until EF Core 9, an entity had a single filter. Calling `HasQueryFilter` a
-second time did not add a rule, it replaced the first one:
+Since EF Core 10, each filter can have a name. From now on, `db.Blogs` already comes filtered, in any query. And you can turn off **only one**:
 
 ```csharp
-b.Entity<Blog>().HasQueryFilter(x => !x.IsDeleted);
-b.Entity<Blog>().HasQueryFilter(x => x.TenantId == tenantId); // replaces it
-// WHERE "b"."TenantId" = @ef_filter__tenantId   -> fish-t1, fish-t1-deleted  (deleted row is back)
+db.Blogs.IgnoreQueryFilters([ShopDb.SoftDelete])
 ```
 
-The workaround was to write one lambda with `&&`, which cannot be taken apart
-later: ignoring the filter ignored both rules.
+The result: `alive, deleted`. The rule of the customer continued on.
 
-### Named filters (EF Core 10)
+Use the constants. I wrote the name wrong on purpose, and there was no error: the filter simply continued on.
 
-EF Core 10 adds an overload that takes a name. Each name is a separate filter,
-and `IgnoreQueryFilters` has an overload that takes the names to turn off.
-The documentation lists these on the "What's new in EF Core 10" and "Global
-query filters" pages. Output is from a run with two named filters and tenant `t1`:
+### Posts that disappear
+
+There are 3 posts in the table. Look:
+
+```csharp
+await db.Posts.ToListAsync();
+
+await db.Posts.Include(post => post.Blog).ToListAsync();
+```
+
+The first one brought 3. The second, **1**. Asking for the blog together made the posts of the hidden blogs disappear.
+
+And the first is also a problem: it showed posts of another customer, because the filter is on `Blog`, and not on `Post`. The solution for both is the same rule on the post:
+
+```csharp
+modelBuilder.Entity<Post>()
+    .HasQueryFilter(ShopDb.SoftDelete, post => !post.Blog.IsDeleted)
+    .HasQueryFilter(ShopDb.Tenant, post => post.Blog.TenantId == _tenantId);
+```
+
+### What the filter does not cover
+
+| | Is it filtered? |
+|---|---|
+| `db.Blogs`, `FindAsync`, `ExecuteUpdateAsync` | Yes |
+| `db.Blogs.FromSql(...)` | Yes |
+| `db.Database.SqlQuery<T>(...)` | **No**: the 3 came |
+| `db.Database.ExecuteSqlAsync(...)` | **No** |
+| Writing | **No**: I recorded a blog for another customer |
+
+The filter is for **reading** through EF Core. When writing, fill in the customer yourself, in a single place, such as an [interceptor](ef-core-interceptors-events-and-auditing).
+
+### A deleted item still occupies the name
+
+I deleted a blog (marked it) and tried to create another with the same name:
+
+```text
+23505: duplicate key value violates unique constraint
+```
+
+For the database, it is still there. Make the index look only at the live ones:
 
 ```csharp
 modelBuilder.Entity<Blog>()
-    .HasQueryFilter("SoftDeletionFilter", b => !b.IsDeleted)
-    .HasQueryFilter("TenantFilter", b => b.TenantId == tenantId);
-
-db.Blogs                                       // WHERE NOT ("b"."IsDeleted") AND "b"."TenantId" = @ef_filter__tenantId
-db.Blogs.IgnoreQueryFilters(["SoftDeletionFilter"]) // WHERE "b"."TenantId" = @ef_filter__tenantId
-db.Blogs.IgnoreQueryFilters(["TenantFilter"])       // WHERE NOT ("b"."IsDeleted")
-db.Blogs.IgnoreQueryFilters()                       // no WHERE: every filter off
+    .HasIndex(blog => blog.Name)
+    .IsUnique()
+    .HasFilter("\"IsDeleted\" = false");
 ```
 
-Results over the same data were `fish-t1`, then `fish-t1, fish-t1-deleted`,
-then `fish-t1, cats-t2`, then all three rows. Two rules to remember:
+### Before EF Core 10
 
-- A name that does not exist is silently accepted. `IgnoreQueryFilters(["Typo"])`
-  returned the normal filtered result with no exception, so a misspelled name
-  keeps the filter on. Put the names in constants shared by the model and the
-  queries.
-- You cannot mix styles on one entity. An unnamed `HasQueryFilter` plus a named
-  one threw `InvalidOperationException: Both anonymous and named query filters
-  cannot be applied simultaneously. Specify either an anonymous filter or one or
-  more named filters.` at model-building time.
-
-### One rule for many entities
-
-A soft-delete rule belongs to every entity that has the flag. Loop over the
-model and set the same named filter on each. `SetQueryFilter(string,
-LambdaExpression)` on the mutable entity type is the metadata-level equivalent
-of the fluent call, and `GetDeclaredQueryFilters()` lets you inspect the result:
-
-```csharp
-foreach (var et in b.Model.GetEntityTypes().Where(t => typeof(ISoftDelete).IsAssignableFrom(t.ClrType)))
-{
-    var p = Expression.Parameter(et.ClrType, "e");
-    var body = Expression.Equal(Expression.Property(p, nameof(ISoftDelete.IsDeleted)), Expression.Constant(false));
-    et.SetQueryFilter("SoftDeletionFilter", Expression.Lambda(body, p));
-}
-// Comments.ToQueryString():  WHERE NOT ("c"."IsDeleted")
-// model: key=SoftDeletionFilter  expr=e => (e.IsDeleted == False)
-```
-
-The write side is separate: the filter hides rows but does not stop a delete.
-Overriding `SaveChanges` to turn `Deleted` into `Modified` with the flag set
-makes `Remove` a soft delete. In the run, the entity was `Deleted` before the
-save and `Unchanged` with `IsDeleted=True` after; the default query then
-returned only `a`, and `IgnoreQueryFilters()` returned `a, b`.
-
-### The required-navigation trap
-
-If `Post` has a required relationship to `Blog` and `Blog` has a filter, a
-query that includes the blog joins to the filtered blogs with an `INNER JOIN`,
-so posts whose blog is hidden disappear too. With one alive and one deleted
-blog, each with a post:
-
-```csharp
-db.Posts.ToList()                      // on-alive, on-deleted
-db.Posts.Include(p => p.Blog).ToList() // on-alive            <- fewer rows than the first query
-// FROM "Posts" AS "p"
-// INNER JOIN (SELECT ... FROM "Blogs" AS "b" WHERE NOT ("b"."IsDeleted")) AS "b0" ON "p"."BlogId" = "b0"."Id"
-```
-
-EF Core warns about this when the model is created
-(`Model.Validation[10622]: Entity 'Blog' has a global query filter defined and is the
-required end of a relationship with the entity 'Post'...`). There are two fixes,
-both checked in the run. Make the navigation optional (`IsRequired(false)`), and
-the join becomes a `LEFT JOIN`: `on-alive/alive, on-deleted/null`. Or give
-`Post` the matching filter (`!p.Blog.IsDeleted`), and both queries return just
-`on-alive`. If you add `IgnoreQueryFilters()` to the query with the `Include`,
-it turns off the filter on the included entity too (`on-alive/alive,
-on-deleted/deleted`), because the flag belongs to the whole query. One more
-detail: when the result is projected (`.Select(p => p.Title)`), EF drops the
-`Include`, so the missing-rows symptom only appears when entities are really
-materialized.
+There was only one filter for each class, without a name. Calling `HasQueryFilter` twice did not add up: **the second erased the first**. If you update an old project, look for this.
 
 ## Trade-offs
 
-- **A filter hides data silently.** A missing row looks like a bug elsewhere,
-  and a support engineer querying through the same context never sees deleted
-  or foreign rows. Log the SQL while debugging, and give admin code an explicit
-  `IgnoreQueryFilters` path.
-  ```csharp
-  var withDeleted = await db.Blogs.IgnoreQueryFilters(["SoftDeletionFilter"]).ToListAsync(ct);
-  ```
-- **It is a convenience, not a security boundary.** `IgnoreQueryFilters()` is one
-  call away, and SQL you execute yourself (`ExecuteSql`, ADO.NET) is not a LINQ
-  query, so no filter is added. For strong tenant isolation, add a database-level
-  control as well.
-- **Name typos fail open for the filter.** A wrong name in
-  `IgnoreQueryFilters([...])` keeps the filter on and raises nothing, which
-  shows up as "undelete finds nothing". Use shared constants and cover it with
-  a test.
-- **Soft delete leaves the data in the table.** Unique indexes still see the
-  deleted row, so re-creating a record with the same unique value fails, and the
-  table grows. On SQLite, a unique index with `HasFilter` fixed it (the second
-  insert of `dup` threw `UNIQUE constraint failed: Blogs.Name` without it and
-  succeeded with it). The filter string is raw SQL for your provider, so check
-  its support and syntax.
-  ```csharp
-  b.Entity<Blog>().HasIndex(x => x.Name).IsUnique().HasFilter("\"IsDeleted\" = 0");
-  ```
-- **Soft delete is not cascade.** Only tracked entities are converted by the
-  `SaveChanges` override, so children that were not loaded stay alive under a
-  deleted parent.
-- **Every query pays for the predicate.** Think about indexes that cover the
-  filtered columns (`IsDeleted`, `TenantId`) and measure on your database.
-- **The filter set is fixed per context type.** Different filter shapes per
-  tenant or per request need different context types or a custom model cache
-  key, not a constructor flag.
-- **Filters are easy to forget in tests.** Test the filtered and the
-  `IgnoreQueryFilters` result for each rule, with data that would change the
-  answer (one deleted row, one row of another tenant).
+- **It is a help, not a lock.** Anybody on the team can turn it off. To separate customers with safety, add a rule in the database too: see [multi-tenancy](multi-tenancy-discriminator-vs-database-per-tenant).
+- **Deleting for real is sometimes mandatory.** Privacy laws may require erasing the data. Marking is not erasing.
+- **Think about the index.** These columns enter **every** query.
+- **Test with two customers and one deleted item.** With only one of each, the error does not appear.
 
 ## Lab
 

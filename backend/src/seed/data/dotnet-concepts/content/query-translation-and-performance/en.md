@@ -1,186 +1,129 @@
 ---
-version: 1.1
-updatedAt: 2026-11-12
+version: 1.2
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-A LINQ query in EF Core is an expression tree that the provider translates into
-SQL. What you write is not what runs: part of it becomes SQL, part may run in
-.NET, and some of it cannot be translated at all. Performance problems come
-from the gap between the two, from per-query overhead, and from using the
-change tracker for work the database can do in one statement. This concept
-covers where translation stops, how to cut overhead, how to update and delete in
-bulk, how to write raw SQL without opening an injection hole, and how to page
-without the cost of a growing offset.
+These two searches give the same 60 orders, among 300,000:
+
+```csharp
+db.Orders.Where(o => o.Customer == name).ToList();
+
+db.Orders.AsEnumerable().Where(o => o.Customer == name).ToList();
+```
+
+| | Time | Memory used |
+|---|---|---|
+| The first | 17 ms | 0.1 MB |
+| The second | **320 ms** | **224 MB** |
+
+In the first one, you ask the librarian: "bring me the books by this author". In the second, you ask for **all** the books, and look for them at home.
+
+EF Core translates your C# to SQL. This lesson shows where the translation ends, and how to help the database.
 
 ## Use Cases
 
-- A `Where` that calls a custom C# method and throws "could not be translated"
-  in production, not in the unit test.
-- A hot endpoint that runs the same query thousands of times per second.
-- Closing every expired session with one statement instead of loading and
-  deleting them one by one.
-- A search screen that needs a query EF Core cannot express, so it uses raw SQL.
-- An infinite-scroll feed that gets slower the further the user scrolls.
+- A list that gets slow when the table grows.
+- Understanding the error "could not be translated".
+- Making a page that shows results in parts.
 
 ## Deep Dive
 
-### Where translation stops
+I ran everything on .NET 10.0.16 and 11.0.1, with PostgreSQL 18. The numbers are from .NET 10.
 
-Operators EF Core knows become SQL. Anything else in the filter or ordering
-throws, instead of silently loading the table and filtering in memory (the old
-behavior before EF Core 3.0). The one place client evaluation is still allowed is the
-final projection:
+### What can be translated
 
 ```csharp
-// Translated: StartsWith, Length, Contains on a parameter list.
-var ok = await db.Customers.Where(c => c.Name.StartsWith("A")).ToListAsync(ct);
+await db.Orders.Where(o => o.Customer.StartsWith("A")).ToListAsync();
 
-// Throws: IsVip is a C# method the provider cannot turn into SQL.
-var bad = await db.Customers.Where(c => IsVip(c)).ToListAsync(ct);
-
-// Allowed: the projection runs in .NET after the rows arrive.
-var names = await db.Customers.Select(c => Format(c.Name)).ToListAsync(ct);
+await db.Orders.Where(o => IsVip(o)).ToListAsync();
 ```
 
-If you must run something in memory, cross the boundary explicitly with
-`AsEnumerable` after you have filtered in SQL, so you know exactly how many rows
-cross it:
+The first one works. The second gives an error, because `IsVip` is a method of yours, and the database does not know it:
+
+```text
+The LINQ expression '...' could not be translated.
+```
+
+This error is good. The alternative would be to bring the whole table without telling you.
+
+The ways out, in order:
+
+1. write the rule inside the `Where`, with simple comparisons;
+2. filter what you can in the database, and only then use `AsEnumerable()` for the rest.
+
+### See the SQL
 
 ```csharp
-var vips = db.Customers
-    .Where(c => c.CreatedAt > cutoff) // SQL
-    .AsEnumerable()                   // boundary: rows are streamed to .NET from here
-    .Where(IsVip)                     // in memory
-    .ToList();
+Console.WriteLine(query.ToQueryString());
 ```
 
-### Leaner SQL in EF Core 11
+It shows the SQL without running it. Do this before and after updating EF Core, because the SQL for the same C# can change.
 
-Upgrading the package changes the SQL for the same LINQ, so compare `ToQueryString()`
-before and after. Running the same queries against EF Core 10 and 11.0.0 (SQL Server
-SQL generated offline, plus SQLite) showed:
+### Ask for little
 
-```sql
--- Include(b => b.Owner).Include(b => b.Posts): the reference key left ORDER BY
--- EF Core 10: ORDER BY [b].[Id], [p].[PersonId]
--- EF Core 11: ORDER BY [b].[Id]
+- `Select` with only the columns of the screen;
+- `Take` always, even when "there are few";
+- `AnyAsync()` to know if something exists. It took 1 ms, and `CountAsync() > 0` took 18 ms, because it counts them all.
 
--- GroupBy with MAX over a reference navigation: a join, not a correlated subquery
-SELECT [p].[BlogId] AS [Key], MAX([b].[Name]) AS [Top]
-FROM [Posts] AS [p]
-INNER JOIN [Blogs] AS [b] ON [p].[BlogId] = [b].[Id]
-GROUP BY [p].[BlogId]
+### Pages: the problem of `Skip`
 
--- value-converted column with EF.Functions.Like: the no-op CAST is gone
--- EF Core 10: WHERE CAST([u].[Name] AS nvarchar(max)) LIKE N'Name%'
--- EF Core 11: WHERE [u].[Name] LIKE N'Name%'
-```
+To show page 10,000 with `Skip`, the database walks through 199,980 orders, and throws them away. It is like opening a book at page 500 by turning one by one.
 
-The second command of a split query also stopped joining reference navigations it
-does not need. Some LINQ that threw `could not be translated` on EF Core 10 now runs in
-the database: `FullJoin` (`FULL JOIN`), `MaxBy`/`MinBy`, `List<T>.Exists` (`EXISTS`)
-and `byte[].Any()` (`DATALENGTH(...) > 0` on SQL Server). On SQL Server, `Math.Max` and
-`Math.Min` become `GREATEST`/`LEAST` because the provider now assumes compatibility
-level 160.
+The other way is a **bookmark**: keep the last order shown, and ask for the next ones after it.
 
-### Compiled queries
-
-EF Core caches the translation of each query shape, but every execution still
-walks the expression tree to find parameters and the cache entry. For a hot
-path, `EF.CompileAsyncQuery` does that work once:
+But the way of writing it matters a lot. This is the form that you find in most examples, and that this lesson also taught before:
 
 ```csharp
-private static readonly Func<OrdersDbContext, int, CancellationToken, Task<Order?>> GetByNumber =
-    EF.CompileAsyncQuery((OrdersDbContext db, int number, CancellationToken ct) =>
-        db.Orders.SingleOrDefault(o => o.Number == number));
-
-var order = await GetByNumber(db, number, ct);
+.Where(o => o.CreatedAt < last.CreatedAt
+         || (o.CreatedAt == last.CreatedAt && o.Number < last.Number))
 ```
 
-Measure first. The gain is real only for very frequent, simple queries, the
-documentation limits compiled-query parameters to simple scalars (which is why
-the parameter here is an `int` and not a strongly-typed ID), and it
-makes the code harder to read.
+I measured it, with an index on the two columns:
 
-### Bulk updates and deletes
-
-`ExecuteUpdateAsync` and `ExecuteDeleteAsync` send one `UPDATE` or `DELETE` with
-the filter in the `WHERE`, without loading entities or tracking anything:
-
-```csharp
-await db.Sessions
-    .Where(s => s.ExpiresAt < now)
-    .ExecuteDeleteAsync(ct);
-
-await db.Products
-    .Where(p => p.CategoryId == categoryId)
-    .ExecuteUpdateAsync(s => s.SetProperty(p => p.Price, p => p.Price * 1.1m), ct);
-```
-
-They run immediately, each in its own transaction unless you opened one, and
-they bypass the change tracker, so a tracked entity already in memory keeps its
-old values. EF Core 10 lets the update take an ordinary lambda, which makes
-conditional `SetProperty` calls much easier to compose than building an
-expression tree by hand.
-
-### Raw SQL, safely
-
-`FromSql` takes an interpolated string and turns every interpolated value into a
-parameter, so it is safe. `FromSqlRaw` takes a plain string and runs it as given,
-so concatenating user input into it is SQL injection:
-
-```csharp
-// Safe: {term} becomes a parameter.
-var rows = await db.Products
-    .FromSql($"SELECT * FROM products WHERE name ILIKE {term}")
-    .ToListAsync(ct);
-
-// Dangerous: the string is concatenated before EF Core sees it.
-var evil = await db.Products
-    .FromSqlRaw("SELECT * FROM products WHERE name ILIKE '" + term + "'")
-    .ToListAsync(ct);
-```
-
-Since EF Core 10, an analyzer warns when you concatenate strings inside a raw SQL
-method like `FromSqlRaw`.
-
-### Keyset pagination
-
-`Skip(n)` makes the database read and discard `n` rows, so page 500 costs far
-more than page 1. Keyset pagination remembers the last key seen (here the pair `CreatedAt` and a unique `Number`) and asks for
-what comes after it, which an index can answer directly:
+| Page 10,000 | Time |
+|---|---|
+| `Skip` | 16 ms |
+| Bookmark with "or" (above) | 15 ms |
+| Bookmark with "and" (below) | **1 ms** |
 
 ```csharp
 var page = await db.Orders
-    .Where(o => o.CreatedAt < lastCreatedAt
-             || (o.CreatedAt == lastCreatedAt && o.Number < lastNumber))
+    .Where(o => o.CreatedAt <= last.CreatedAt
+             && (o.CreatedAt < last.CreatedAt || o.Number < last.Number))
     .OrderByDescending(o => o.CreatedAt).ThenByDescending(o => o.Number)
     .Take(20)
-    .ToListAsync(ct);
+    .ToListAsync();
 ```
+
+The results are the same. The difference is that `CreatedAt <= last.CreatedAt`, alone, tells the database where to start in the index. With the "or", PostgreSQL did not manage to discover it.
+
+Two more advantages of the bookmark: it does not repeat an item when somebody creates a new one between the pages (with `Skip`, I saw this happen). But it does not let you jump to page 37. It is ideal for "load more".
+
+### A query that runs all the time
+
+EF Core has to understand your C# at each call. For a small query that runs thousands of times, you can leave it ready:
+
+```csharp
+public static class Queries
+{
+    public static readonly Func<ShopDb, int, Task<Order?>> OrderById =
+        EF.CompileAsyncQuery((ShopDb db, int id) =>
+            db.Orders.AsNoTracking().SingleOrDefault(o => o.Id == id));
+}
+```
+
+It went from 607 to 399 microseconds. It is a small gain. Use it only if you measured it and it makes a difference.
+
+### Changing many lines
+
+Do not load 10,000 lines to change a column. [`ExecuteUpdateAsync`](ef-core-crud-operations-and-seeding) does it inside the database.
 
 ## Trade-offs
 
-- **`AsEnumerable` too early loads the table.** Putting it before the `Where`
-  streams every row to .NET and filters there.
-  ```csharp
-  db.Customers.AsEnumerable().Where(c => c.Name.StartsWith("A")); // every row crosses the wire
-  ```
-- **Bulk operations skip the domain model.** `ExecuteUpdate` does not run
-  aggregate methods, interceptors that look at tracked entities, or concurrency
-  checks, so rules that live in the aggregate are not applied.
-- **Bulk operations leave stale tracked entities.** An entity loaded before the
-  call still shows the old value, and a later `SaveChanges` can write it back.
-- **Offset paging is simple and gets slower.** It supports "jump to page 37",
-  which keyset paging cannot, so keyset fits feeds and exports, not numbered
-  pagination.
-- **Raw SQL ties the query to one database.** Composing LINQ over it also needs
-  a composable `SELECT`: EF Core wraps your SQL as a subquery, so a stored
-  procedure call, a trailing semicolon, or (on SQL Server) an `ORDER BY` without
-  `TOP` or `OFFSET` breaks the composed query. After a stored procedure, call
-  `AsEnumerable` or `AsAsyncEnumerable` right after `FromSql`. Keep raw SQL for
-  the cases LINQ cannot express.
+- **First the index, then the rest.** No trick in C# compensates for a search without an index.
+- **`AsEnumerable` is not forbidden.** It is right after the filter, with few lines.
+- **Measure with a lot of data.** With 10 lines, all the ways are fast.
 
 ## Documentation Links
 
