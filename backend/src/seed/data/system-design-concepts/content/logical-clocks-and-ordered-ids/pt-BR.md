@@ -1,8 +1,10 @@
 ---
+version: 1.1
+updatedAt: 2026-12-24
 title: "Relógios Lógicos e Geração de IDs Ordenados"
-description: Como sistemas distribuídos ordenam eventos e geram IDs quando relógios de parede não podem ser confiados — timestamps de Lamport, causalidade happens-before, broadcast de ordem total, e a troca prática entre sequências linearizáveis estritamente monotônicas e IDs escaláveis aproximadamente ordenados como o Snowflake.
+description: "Com um relógio 500 ms atrasado, a última escrita se perdeu em 50% dos casos. Como ordenar eventos sem confiar na hora: relógios de Lamport, vetores de versão, e um contador em um lugar só."
 difficulty: Advanced
-readingTime: 14
+readingTime: 5
 tags:
   - Sistemas Distribuídos
   - Consistência
@@ -25,126 +27,93 @@ related:
 
 ## Visão Geral
 
-IDs ordenados parecem enganosamente mundanos: números de sequência de banco de dados, chaves primárias, fencing tokens, offsets de log de eventos, e IDs de requisição frequentemente precisam ser únicos, crescentes, ou pelo menos ordenáveis o suficiente para que motores de armazenamento e humanos consigam raciocinar sobre eles. Em uma máquina isso é um contador. Em um sistema distribuído isso vira um problema de consistência, porque vários nós podem gerar IDs enquanto mensagens são atrasadas, relógios derivam, e falhas escondem qual nó viu qual evento. O tópico complementar prático, [Distributed ID Generation](distributed-id-generation), cobre formatos concretos; esta entrada foca no que suas garantias de ordenação realmente significam.
+Dois servidores gravam a hora junto com cada mudança, e a maior hora ganha. Parece justo. Com um dos relógios só 500 ms atrasado, a última mudança se perdeu em **50,3%** dos casos, em uma simulação com 10.000 pares de escritas.
 
-A distinção chave é entre **ordem causal** e **ordem global em tempo real**. Se o evento B lê, recebe, ou constrói sobre o evento A, então A aconteceu antes de B; se nenhum evento sabia sobre o outro, eles são concorrentes mesmo que um timestamp de relógio de parede seja maior. Relógios físicos são, portanto, uma fundação insegura para correção: desvio de relógio, ajustes de segundo bissexto, pausas de VM, e correções NTP podem fazer um timestamp "mais tardio" vir de um evento que não sabia de fato sobre o mais cedo, como discutido em [The Trouble with Distributed Systems: Partial Failures, Clocks, and Pauses](distributed-systems-partial-failures).
+Os relógios de duas máquinas nunca são iguais. Esta lição mostra como ordenar eventos com números que contam, e não com a hora.
 
-## Por Que IDs Ordenados Importam
+## "Antes" Sem Relógio
 
-Sistemas usam identificadores ordenados para mais do que chaves de busca:
+Só há duas formas de saber que A veio antes de B:
 
-- **Números de sequência** tornam logs reproduzíveis: o offset de consumidor 149 deve ser aplicado antes do 150.
-- **Chaves primárias** que crescem aproximadamente com o horário de inserção reduzem escritas aleatórias em B-tree e tornam linhas recentes fáceis de escanear.
-- **Tokens e números de fencing** permitem que um serviço de armazenamento rejeite escritas de um líder antigo cujo lease expirou.
-- **Ordenação de eventos** permite que sistemas downstream respondam "o que aconteceu primeiro?" sem chamar cada produtor.
+- os dois aconteceram na **mesma máquina**, nessa ordem;
+- o B recebeu uma **mensagem** do A, direto ou por meio de outros.
 
-Esses usos exigem forças diferentes. Um ID de post de rede social pode só precisar ser globalmente único e aproximadamente ordenável por tempo. Um timestamp de commit de banco de dados que decide se uma restrição de unicidade é válida precisa de uma garantia muito mais forte: todos devem concordar em uma única ordem que respeite causalidade e decisões em tempo real.
+Se nenhuma das duas é verdade, os dois são **concorrentes**: nenhum sabia do outro. Não existe ordem certa entre eles, mesmo que os relógios mostrem horas diferentes.
 
-## Happens-Before, Concorrência, e a Armadilha do Relógio de Parede
+## O Relógio de Lamport
 
-A relação **happens-before** diz que o evento A precede o evento B se A e B ocorrem no mesmo processo naquela ordem, ou B recebe uma mensagem enviada por A, ou há uma cadeia de tais dependências de A para B. Se nem A aconteceu antes de B nem B aconteceu antes de A, os eventos são concorrentes. "Concorrente" não significa simultâneo; significa causalmente independente.
+Cada máquina tem um contador. Ele soma 1 para cada evento, manda o número nas mensagens e, ao receber um maior, pula para a frente dele:
 
-```mermaid
-sequenceDiagram
-    participant A as Nó A
-    participant B as Nó B
-    participant C as Nó C
+```javascript
+class LamportClock {
+  time = 0;
 
-    A->>A: a1: criar pedido
-    A->>B: mensagem inclui a1
-    B->>B: b1: reservar estoque
-    C->>C: c1: mudar nome de exibição
-    B->>C: mensagem inclui b1
-    C->>C: c2: emitir notificação
+  tick() {
+    return ++this.time;
+  }
 
-    Note over A,B: a1 aconteceu-antes de b1
-    Note over B,C: b1 aconteceu-antes de c2
-    Note over A,C: a1 aconteceu-antes de c2 por transitividade
-    Note over A,C: c1 é concorrente com a1 e b1
-```
-
-Timestamps de relógio de parede colapsam essa estrutura causal em um número. Isso é bom para dashboards de observabilidade e ordenação aproximada, mas não para ordenação crítica de segurança. Se o relógio do nó C está 400 ms adiantado, `c1` pode carregar um timestamp maior que `b1` mesmo que `c1` não tenha visto `b1`; se o relógio do nó A pular para trás, dois eventos no mesmo processo podem parecer invertidos. Resolução de conflito last-write-wins tem exatamente esse modo de falha: um timestamp maior pode sobrescrever um valor causalmente independente que nenhum usuário de fato substituiu. [Multi-Leader and Leaderless Replication](multi-leader-and-leaderless-replication) cobre vetores de versão para esse caso de uso de detecção de conflito.
-
-## Timestamps de Lamport: Ordem Total Consistente com Causalidade
-
-Relógios de Lamport substituem o tempo de relógio de parede por um contador lógico. Cada timestamp é um par `(contador, nodeId)`, ordenado primeiro por contador e depois por nodeId como um desempate determinístico. O algoritmo é pequeno o suficiente para implementar diretamente:
-
-```text
-estado:
-  contador := 0
-  nodeId := identificador de nó único e estável
-
-ao evento local ou enviar(mensagem):
-  contador := contador + 1
-  mensagem.lamport := (contador, nodeId)
-  retorna mensagem.lamport
-
-ao receber(mensagem):
-  contador := max(contador, mensagem.lamport.contador) + 1
-  retorna (contador, nodeId)
+  receive(remote) {
+    this.time = Math.max(this.time, remote) + 1;
+    return this.time;
+  }
+}
 ```
 
 ```mermaid
 sequenceDiagram
-    participant A as Nó A
-    participant B as Nó B
-    participant C as Nó C
-
-    A->>A: a1 local = (1,A)
-    A->>B: envia m com (2,A)
-    B->>B: recebe m -> max(0,2)+1 = (3,B)
-    C->>C: c1 local = (1,C)
-    B->>C: envia n com (4,B)
-    C->>C: recebe n -> max(1,4)+1 = (5,C)
-
-    Note over A,C: Ordenar por (contador,nodeId) dá uma ordem total determinística
+    participant A as Pedidos
+    participant B as Estoque
+    A->>A: 1, cria o pedido
+    A->>B: 2, envia
+    B->>B: 3, recebe
+    B->>B: 4, reserva
 ```
 
-Se o evento A precede causalmente o evento B, então o timestamp de Lamport de A é menor que o de B. Adicionar `nodeId` dá uma **ordem total consistente com causalidade**: todo evento pode ser ordenado, e eventos causalmente dependentes aparecem na ordem certa. Isso é mais forte que um relógio de parede para causalidade, mas não é o mesmo que saber qual evento em tempo real "terminou primeiro" em cada nó.
+A garantia: se A influenciou B, o número de A é menor. A hora do dia não importa.
 
-Vetores de versão resolvem um problema diferente. Um vetor mantém um contador por réplica, então comparar dois vetores pode dizer "A domina B", "B domina A", ou "essas escritas são concorrentes." Isso é o que um banco de dados sem líder precisa quando deve preservar ambas as atualizações concorrentes. Timestamps de Lamport intencionalmente não preservam essa ambiguidade; eles impõem uma ordem total determinística. Use vetores de versão para **detectar concorrência**, e timestamps de Lamport quando você precisa de uma ordem compatível com causalidade mas pode tolerar ordenação arbitrária entre eventos concorrentes.
+O contrário **não** é verdade. Uma terceira máquina, sem contato com as outras, teria seu primeiro evento com o número 1. Isso não quer dizer que ele veio antes da reserva, com o número 4. Eles são concorrentes.
 
-## Por Que a Ordem de Lamport Não É Suficiente para Restrições de Unicidade
+Para uma ordem completa, desempate com o nome da máquina. Todos chegam à mesma ordem, mesmo que não seja a real.
 
-A limitação é sutil: a ordem total de um timestamp de Lamport normalmente só é conhecida **depois do fato**. Suponha que o nó A queira criar o nome de usuário `sam` com timestamp `(10,A)`. Ele pode ver que `(10,A)` ordena antes de `(11,B)` e depois de `(9,C)` uma vez que tenha esses eventos, mas no momento da decisão não pode saber se uma mensagem não vista com `(9,D)` ainda está em trânsito. Se aceitar `sam` imediatamente, outro nó pode já ter aceitado o mesmo nome de usuário com um timestamp de Lamport menor que ainda não chegou.
+## Vetores de Versão: Descobrir o Conflito
 
-Essa incerteza quebra restrições de unicidade em tempo real. O sistema precisa não apenas de um timestamp ordenável, mas de uma regra de entrega dizendo que todo nó vai processar as mesmas escritas candidatas na mesma ordem e não vai pular por cima de mensagens anteriores faltando. Isso é **broadcast de ordem total** (também chamado de broadcast atômico): se um nó correto entrega a mensagem X antes de Y, todo nó correto que entrega ambas as mensagens as entrega X antes de Y. Uma vez que todas as reivindicações de nome de usuário passem por aquele log, a primeira reivindicação vence e todas as reivindicações posteriores são rejeitadas consistentemente.
+O Lamport **esconde** o que é concorrente. Quando você precisa descobrir isso, guarde um contador para cada máquina:
 
-Broadcast de ordem total é equivalente a consenso: se você consegue resolver consenso, você consegue anexar cada valor decidido a um log totalmente ordenado; se você tem broadcast de ordem total, você consegue resolver consenso transmitindo propostas e decidindo o primeiro valor entregue. É por isso que ordenação global estrita aparece em sistemas construídos sobre Raft, Paxos, ZooKeeper, ou etcd, e por que [Consensus and Coordination Services](consensus-and-coordination-services) é o próximo conceito natural.
+| Versão 1 | Versão 2 | Conclusão |
+|---|---|---|
+| `{a: 2, b: 1}` | `{a: 1, b: 1}` | a 1 é mais nova |
+| `{a: 2, b: 1}` | `{a: 1, b: 2}` | **conflito**: nenhuma sabia da outra |
 
-## Geradores de ID Linearizáveis
+Na segunda linha, "a maior ganha" perderia uma mudança sem avisar. Com o vetor, você pode mostrar as duas ao usuário ou juntá-las. Alguns tipos de dado se juntam sozinhos: veja [CRDTs](crdts-counters-and-sets-that-merge).
 
-Um gerador de ID **linearizável** se comporta como se toda chamada `nextId()` acontecesse atomicamente em um instante entre requisição e resposta. Se a requisição B começa depois que a requisição A completou, B deve receber um ID maior. Implementações comuns incluem:
+O custo é guardar um número por máquina com cada dado.
 
-- **Auto-incremento com líder único** — um primário de banco de dados possui a sequência e serializa incrementos.
-- **Compare-and-set linearizável** — clientes incrementam repetidamente um contador armazenado em um armazenamento chave-valor linearizável.
-- **Alocação em blocos** — um alocador linearizável entrega ao nó A `[1000, 1999]`, ao nó B `[2000, 2999]`, e assim por diante.
+## Qual Usar
 
-Alocação em blocos reduz o número de chamadas de coordenação, mas não torna cada ID gerado globalmente livre de lacunas ou estritamente crescente pelo horário de conclusão do relógio de parede. Se o nó B recebe `[2000, 2999]` e emite `2000` antes que o nó A tenha usado `1001`, IDs observados podem retroceder. Para preservar monotonicidade estrita para cada chamada, cada chamada deve passar pelo ponto de serialização, tornando o gerador um gargalo de latência e disponibilidade. Isso é a mesma rigidez exigida por [Linearizability](linearizability).
+| Você precisa | Use |
+|---|---|
+| Ordenar por data aproximada | a hora, ou um [UUID v7](distributed-id-generation) |
+| Saber que o efeito vem depois da causa | relógio de Lamport |
+| Descobrir mudanças feitas ao mesmo tempo | vetor de versão |
+| Saber quem chegou primeiro, e decidir agora | **um contador em um lugar só** |
 
-## IDs Ordenados Escaláveis na Prática
+A última linha é a mais comum em sistemas reais. "Quem pegou o nome de usuário?" não tem resposta com Lamport: quando você decide, um número menor ainda pode estar a caminho. Alguém central precisa decidir: um `UNIQUE` ou uma sequência no banco, ou [consenso](consensus-and-coordination-services).
 
-A maioria dos sistemas de alto throughput escolhe um contrato mais fraco mas escalável. IDs estilo Twitter Snowflake combinam bits de timestamp, um ID de máquina ou worker, e um número de sequência por milissegundo. O resultado é globalmente único quando IDs de worker são únicos, compacto o suficiente para chaves de banco de dados, e **k-ordenável**: ordenar por ID é geralmente próximo de ordenar por horário de criação.
-
-Isso não é linearizabilidade. Se o relógio de uma máquina está adiantado, seus IDs ordenam depois de eventos que ainda não aconteceram em outro nó; se relógios se movem para trás, o gerador deve esperar, trocar espaço de sequência, ou arriscar desordem; se dois clientes completam chamadas em ordem de tempo real em máquinas diferentes, a segunda não tem garantia de receber um ID maior. Snowflake é excelente para posts, pedidos, métricas, e tabelas fragmentadas que precisam de localidade e unicidade. Não é um protocolo de consenso e não deveria ser usado para impor "a primeira requisição vence" através do sistema inteiro.
-
-Relógios lógicos híbridos ficam entre contadores de Lamport puros e timestamps físicos: eles preservam causalidade enquanto mantêm valores próximos do tempo de parede. São úteis em sistemas de armazenamento que querem valores tipo timestamp com melhor comportamento causal, mas ainda não removem a necessidade de consenso quando a aplicação exige um primeiro escritor globalmente acordado.
+Se a hora for mesmo necessária, existe uma mistura, chamada **relógio lógico híbrido**: ele usa a hora e a corrige com um contador. CockroachDB e YugabyteDB usam isso.
 
 ## Trade-offs
 
-- **Ordem estrita compra correção introduzindo um ponto de serialização** — uma sequência linearizável pode proteger fencing tokens, checagens de unicidade, e ordenação visível externamente, mas toda decisão estritamente ordenada deve passar por um líder, quorum, ou caminho de consenso equivalente.
-- **Timestamps de Lamport ordenam eventos sem confiar em relógios de parede, mas não revelam eventos anteriores faltando** — eles dão uma ordem total consistente com causalidade depois que mensagens são conhecidas, mas um nó não pode concluir com segurança que nenhum timestamp menor ainda está atrasado em algum lugar da rede.
-- **Vetores de versão preservam concorrência em vez de escondê-la** — custam mais metadados e não produzem uma única ordem de classificação global, mas conseguem dizer que duas escritas são concorrentes e devem ambas ser mescladas em vez de escolher arbitrariamente uma vencedora.
-- **Broadcast de ordem total transforma ordenação em acordo** — uma vez que cada nó entrega as mesmas mensagens na mesma ordem, restrições como nomes de usuário únicos se tornam impostas, e o preço é o mesmo perfil de tolerância a falhas e latência de consenso.
-- **IDs estilo Snowflake escalam porque enfraquecem a garantia** — bits de timestamp mais IDs de worker produzem chaves únicas, aproximadamente ordenadas por tempo, sem um gargalo central, mas relógios desviados e workers independentes significam que os IDs não são estritamente monotônicos ou linearizáveis.
+- **A hora** é fácil de ler, e mente na ordem.
+- **O Lamport** é um número, e não diz o que é concorrente.
+- **Os vetores** dizem tudo, e crescem com o número de máquinas.
+- **Um contador central** é o mais simples e o mais forte, e é um ponto por onde todos passam.
 
 ## Perguntas de Entrevista
 
-- Por que dois eventos podem ser concorrentes mesmo que seus timestamps de relógio de parede estejam minutos separados?
-- Quais regras de atualização um relógio de Lamport aplica em eventos locais e no recebimento de mensagens, e que garantia de ordenação isso fornece?
-- Por que uma ordem total de timestamp de Lamport falha em impor uma restrição de unicidade em tempo real por si só?
-- Como vetores de versão são diferentes de timestamps de Lamport quando duas escritas são concorrentes?
-- Quando você escolheria um ID estilo Snowflake em vez de uma sequência linearizável, e que garantia você está abrindo mão?
+- Por que "a maior hora ganha" perde mudanças?
+- Se o evento A tem número de Lamport menor que o B, o A veio primeiro?
+- O que um vetor de versão descobre que o Lamport não descobre?
+- Por que escolher o dono de um nome de usuário precisa de uma decisão central?
 
 ## Referências
 

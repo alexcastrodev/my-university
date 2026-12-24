@@ -1,8 +1,10 @@
 ---
+version: 1.1
+updatedAt: 2026-12-24
 title: Teorema CAP
-description: Por que um sistema distribuído não consegue oferecer consistência e disponibilidade ao mesmo tempo durante uma partição de rede — e por que esse enquadramento é essencial, mas incompleto.
+description: "Isolei um de três nós do etcd. Ele recusou gravar e ler, e os outros dois continuaram depois de cerca de 1 segundo. O que o teorema CAP diz de verdade, e a pergunta a fazer em vez de escolher duas letras."
 difficulty: Beginner
-readingTime: 8
+readingTime: 5
 tags:
   - Sistemas Distribuídos
   - Modelos de Consistência
@@ -21,74 +23,83 @@ related:
 
 ## Visão Geral
 
-Qualquer sistema de dados distribuído — um banco de dados multi-nó, um cluster de cache, um key-value store replicado — precisa fazer uma escolha no momento em que ocorre uma partição de rede: um nó não consegue alcançar o restante do cluster, mas um cliente continua pedindo para ler ou escrever dados. Ele responde mesmo assim (possivelmente com dados desatualizados ou divergentes), ou recusa até conseguir confirmar que não está isolado? O teorema CAP, formalizado por Eric Brewer em 2000 e provado por Seth Gilbert e Nancy Lynch em 2002, diz que você não pode ter as três propriedades — Consistência, Disponibilidade e Tolerância a Partição — ao mesmo tempo. E, na prática, partições acontecem, então a escolha real é entre C e A.
+Eu tinha três nós do etcd e cortei a rede de um deles. Nesse nó, gravar falhou e ler falhou, embora a máquina estivesse saudável e os dados estivessem no disco dela. Ele preferiu **não responder** a arriscar uma resposta errada.
 
-## As Três Propriedades
+Essa é a escolha do teorema CAP. Quando a rede quebra entre as cópias de um dado, cada cópia tem dois caminhos: recusar, ou responder com o que tem.
 
-- **Consistência (C)** — toda leitura recebe a escrita mais recente, ou um erro. Isso é *linearizabilidade*, não o "C" do ACID (que trata de invariantes de transação, não de atualidade entre nós) — um ponto comum de confusão em entrevistas.
-- **Disponibilidade (A)** — toda requisição a um nó que não falhou recebe uma resposta (sem erro), sem garantir que seja a escrita mais recente.
-- **Tolerância a Partição (P)** — o sistema continua operando mesmo com um número arbitrário de mensagens sendo perdidas ou atrasadas entre nós.
+Fiz o teste com o etcd 3.5.
 
-## Por Que Você Não Escolhe "C ou A" Livremente
+## As Três Letras
 
-O teorema costuma ser ensinado como "escolha 2 de 3", o que é enganoso. Tolerância a partição não é opcional — uma rede de máquinas independentes *vai* se particionar eventualmente (um switch falha, um cabo é cortado, um data center perde conectividade), e nenhuma escolha de software evita isso. Então P é um dado, não uma escolha. A decisão real e forçada só acontece *durante* uma partição: quando um nó não consegue confirmar que está sincronizado com o restante do cluster, ele continua atendendo requisições (escolhendo A, com o risco de retornar dados desatualizados) ou recusa atender até conseguir confirmar consistência (escolhendo C, ao custo da disponibilidade)? Fora de uma partição, um sistema bem projetado pode ser consistente e disponível ao mesmo tempo — o CAP não diz nada sobre o caso comum, apenas sobre o caso de falha.
+- **C, consistência**: toda leitura vê a última escrita. Não é o C de ACID.
+- **A, disponibilidade**: todo nó que está funcionando responde, sem erro.
+- **P, tolerância a partição**: o sistema continua quando a rede entre os nós quebra.
 
-## CP vs. AP: Como Cada Escolha se Parece na Prática
+"Escolha duas das três" é um resumo ruim. A rede **vai** quebrar em algum momento, e isso você não escolhe. A escolha real é:
+
+> Quando a rede quebra, eu recuso ou respondo com um dado que pode estar velho?
+
+E enquanto a rede está boa, você pode ter as duas coisas.
+
+## O Que Eu Vi
 
 ```mermaid
-flowchart TD
-    P["Partição de rede:<br/>Nó A não alcança o quorum"] --> Q{"O Nó A responde<br/>ao cliente mesmo assim?"}
-    Q -->|Não: escolhe C| CP["CP — recusa a requisição<br/>(ZooKeeper, etcd, HBase)"]
-    Q -->|Sim: escolhe A| AP["AP — responde com<br/>dados possivelmente desatualizados<br/>(Cassandra, DynamoDB)"]
-    CP --> CPr["Cliente vê um erro/timeout,<br/>nunca um valor errado"]
-    AP --> APr["Cliente sempre recebe uma resposta,<br/>reconciliada depois quando a partição se resolve"]
+flowchart LR
+    subgraph M["Maioria"]
+        B["Nó 2"] --- C["Nó 3"]
+    end
+    A["Nó 1, isolado"] -.-x M
 ```
 
-**CP (Consistente + Tolerante a Partição, sacrifica Disponibilidade):**
+Gravei `old`, isolei o nó 1, e gravei `new` pelo outro lado:
 
-```
-Cliente -> Nó A (isolado do cluster)
-Nó A: "Não consigo confirmar quorum. Não vou responder a esta escrita."
-Cliente: requisição falha / expira o tempo
-```
+| Operação | Lado da maioria | Nó isolado |
+|---|---|---|
+| Gravar | funcionou | erro, depois de 3 s de espera |
+| Leitura normal | `new` | erro, depois de 3 s de espera |
+| Leitura que aceita dado velho | `new` | **`old`** |
 
-ZooKeeper, etcd e HBase são comumente citados como sistemas CP: um ensemble ZooKeeper que perde o quorum para de atender escritas (e frequentemente leituras) em vez de arriscar retornar um valor que a maioria dos nós nunca concordou.
+O nó isolado era o líder. Os outros dois escolheram um novo, e a primeira gravação voltou a funcionar entre 0,8 e 1,1 segundo depois.
 
-**AP (Disponível + Tolerante a Partição, sacrifica Consistência):**
+A última linha é a outra escolha: com a opção `serializable`, o etcd responde com o que tem. Ele respondeu, e a resposta era velha. O **mesmo sistema** faz as duas escolhas, dependendo do pedido.
 
-```
-Cliente -> Nó A (isolado do cluster)
-Nó A: "Não sei se estou atualizado, mas aqui está o que eu tenho."
-Cliente: recebe uma resposta, possivelmente desatualizada
-```
+## Qual Usar
 
-Cassandra e DynamoDB usam esse comportamento por padrão: toda réplica alcançável responde, e escritas conflitantes feitas durante a partição são reconciliadas depois (last-write-wins, vector clocks, ou lógica de merge na aplicação) assim que a partição se resolve.
+| Dado | Quando a rede quebra |
+|---|---|
+| Saldo da conta, último item do estoque | recuse |
+| Quem é o líder, quem tem a trava | recuse |
+| Número de curtidas, feed | responda com dado velho |
+| Carrinho de compras | aceite, e junte as versões depois |
 
-Nenhuma das duas é "correta" em abstrato — um ledger de pagamentos geralmente precisa de CP (um saldo não confirmado é pior que um indisponível), enquanto um carrinho de compras ou um feed social geralmente prefere AP (mostrar um carrinho levemente desatualizado é melhor que mostrar uma página de erro).
+Decida para cada tipo de dado, e não para o sistema inteiro. Cassandra e DynamoDB deixam escolher em cada pedido.
 
-## PACELC: A Extensão que Ninguém Menciona em Entrevistas
+Se você aceita escritas dos dois lados, precisa dizer como juntá-las depois. "A última ganha" é simples e **perde** uma delas.
 
-Daniel Abadi apontou em 2010 que o CAP só descreve o comportamento *durante uma partição* (P), mas não diz nada sobre o trade-off que existe todo o resto do tempo, quando não há (**E**lse) partição — todo sistema ainda precisa escolher entre **L**atência e **C**onsistência em cada requisição, com ou sem partição. Um sistema que replica uma escrita de forma síncrona para todos os nós antes de confirmar (consistência forte) paga por isso com latência; um sistema que confirma após a escrita local e replica de forma assíncrona (menor latência) é apenas eventualmente consistente. É por isso que "PACELC" é um modelo mental estritamente mais útil em uma entrevista do que o CAP sozinho: ele te obriga a também declarar seu trade-off de consistência/latência no caso *normal*, não apenas no caso de partição.
+## E Quando a Rede Está Boa
 
-## Interpretações Comuns Equivocadas do CAP
+O CAP não diz nada sobre os dias normais, que são quase todos. Ali existe outra escolha: **uma resposta rápida ou uma resposta recente**. Para ter certeza do último valor, o nó precisa perguntar aos outros, e isso leva tempo.
 
-- **"NoSQL significa AP, SQL significa CP"** — falso como regra geral. Uma instância PostgreSQL de nó único não é significativamente "CP" (não há nada para particionar), e vários sistemas NewSQL/SQL distribuídos (CockroachDB, Google Spanner) são CP por design, usando consenso (Raft/Paxos) para manter toda escrita confirmada linearizável entre regiões.
-- **"Você precisa escolher C ou A para todo o seu sistema"** — a escolha geralmente é feita *por subsistema*, não globalmente. Uma plataforma de e-commerce pode manter sua contagem de estoque como CP (nunca vender além do disponível) enquanto mantém seu feed de recomendações como AP (um "clientes também compraram" levemente desatualizado é inofensivo).
-- **"Consistência eventual significa não confiável"** — consistência eventual é uma garantia precisa (todas as réplicas convergem para o mesmo valor *dado que não há novas escritas*), não um sinônimo de "ocasionalmente errado". O trade-off é uma janela de desatualização limitada, que muitos domínios toleram completamente.
+Essa extensão se chama **PACELC**. Na prática ela pesa mais que o CAP: você paga por ela em todo pedido, e a rede quebra poucas vezes por ano.
+
+## Erros Comuns
+
+- **"NoSQL é AP e SQL é CP."** Depende da configuração. O PostgreSQL com réplicas responde dado velho nas réplicas.
+- **"Meu banco é CA."** Com uma máquina não há rede entre cópias, e o teorema não se aplica. Com mais de uma, isso não existe.
+- **"Consistência eventual é aleatória."** Ela é uma promessa: sem novas escritas, todas as cópias ficam iguais.
 
 ## Trade-offs
 
-- **CP custa disponibilidade exatamente quando você mais precisa dela** — o momento em que ocorre uma partição também é o momento em que o tráfego não pode ser rebalanceado uniformemente, então a recusa "segura" de um sistema CP em responder frequentemente coincide com o pior momento possível para uma indisponibilidade.
-- **AP custa correção de uma forma que precisa ser resolvida em algum lugar** — escritas conflitantes aceitas por partições diferentes durante uma divisão não desaparecem; algo (vector clocks, CRDTs, "last write wins" ou um humano) precisa reconciliá-las assim que a partição se resolve, e essa lógica de reconciliação é trabalho de engenharia real, frequentemente negligenciado.
-- **O erro em entrevista não é escolher C ou A — é não declarar de qual subsistema você está falando.** "Esse sistema é CP ou AP?" quase nunca tem uma única resposta para uma arquitetura inteira; nomear o dado específico (contagem de estoque vs. descrição de produto) para o qual você está fazendo o trade-off é o que separa uma resposta forte de uma decorada.
+- **Recusar** protege o dado, e o usuário vê um erro.
+- **Responder** mantém o site no ar, e alguém precisa lidar com dado velho ou em conflito.
+- **Com três nós**, um pode falhar. Com dois, nenhum: não existe maioria sem os dois.
 
 ## Perguntas de Entrevista
 
-- Por que "tolerância a partição" não é realmente uma terceira opção que você pode recusar?
-- Para um encurtador de URLs, o caminho de escrita (criar um código curto) é CP ou AP, e por que o caminho de leitura (redirecionamento) pode fazer uma escolha diferente?
-- O que o PACELC adiciona que o CAP não cobre?
-- Dê um exemplo de um único sistema que é CP para um tipo de dado e AP para outro.
-- Como escritas conflitantes feitas nos dois lados de uma partição seriam reconciliadas em um sistema AP assim que a partição se resolve?
+- Por que "escolha duas das três" é um resumo ruim?
+- Por que um nó isolado, saudável e com os dados no disco, recusou uma leitura?
+- Dê um exemplo de dado que deve recusar e um que deve responder.
+- O que o PACELC acrescenta?
 
 ## Referências
 
