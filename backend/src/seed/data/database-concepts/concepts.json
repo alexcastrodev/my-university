@@ -917,7 +917,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Use LEAD and LAG to read or shift a neighboring row's value, and RANK, DENSE_RANK, and ROW_NUMBER to assign ordinal positions with three different tie-handling rules.",
+    "summary": "Two people with the same points: who is in second place? Three functions give three answers. And how to compare each row with the previous one, without joining the table with itself.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -1192,7 +1192,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "A whole family of \"which rows, and how many\" problems past a plain LIMIT — paginating through results, sampling every Nth row, handling ties in a top-N query, and finding the highest/lowest value per group.",
+    "summary": "With 2 million orders, one of the last pages took 79 ms with OFFSET and 0.2 ms remembering the last row. And finding the last order of each customer with max() returned 3 rows too many.",
     "publishedAt": "2026-08-06",
     "references": [
       {
