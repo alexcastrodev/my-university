@@ -1,104 +1,118 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-`Behavior-driven development` (BDD), originated by Dan North, extends TDD by writing the specification in business-readable language rather than test code. `Cucumber` is the most common BDD tool on the JVM: scenarios are written in `Gherkin` (plain-English `Given`/`When`/`Then` steps) in `.feature` files that stakeholders can read, and each step is bound to a Java `step definition` method (`@Given`/`@When`/`@Then`). Cucumber runs the feature, executes the matching steps, and reports each scenario's pass/fail — turning acceptance criteria into living, executable specifications.
+In BDD, the team agrees on the behavior with **examples** before programming. Cucumber transforms these examples, written in common language, into tests. This lesson shows how to assemble it with JUnit 6, what happens when something is wrong and when it is **not** worth using.
 
 ## Use Cases
 
-- Capturing acceptance criteria as scenarios that non-technical stakeholders (product owners, testers) can read and even help write.
-- Turning the `Given`/`When`/`Then` structure you already use to label unit tests into first-class, executable specifications.
-- Keeping requirements permanently in sync with the code, because an out-of-date scenario fails the build.
-- Driving development of a feature top-down from its business behavior, complementing bottom-up TDD unit tests.
-- Providing a shared, ubiquitous language between business and engineering so acceptance tests become a communication instrument.
+- Agree on a rule with whoever knows the business.
+- Have examples that people who do not program can read.
+- Decide between Cucumber and a common test.
 
 ## Deep Dive
 
-### The Gherkin feature file
+I ran everything with Cucumber 8.1 and JUnit 6.1.
 
-Scenarios live in a `.feature` file under `src/test/resources`. Each step begins with a keyword; the text is plain English:
+### The conversation comes first
+
+The most useful part of BDD does not need a tool. Before programming, ask for examples: "what if the coupon has expired?", "what if there are two?". The questions without an answer appear now, and not in production.
+
+### The example becomes a file
+
+In `src/test/resources/features/coupons.feature`:
 
 ```gherkin
-Feature: Passengers Policy
-  The company follows a policy of adding and removing passengers,
-  depending on the passenger type and the flight type
+Feature: Coupons
 
-  Scenario: Economy flight, regular passenger
-    Given there is an economy flight
-    When we have a regular passenger
-    Then you can add and remove him from an economy flight
-    And you cannot add a regular passenger to an economy flight more than once
+  Scenario: A valid coupon gives 10% off
+    Given a cart with 1000 cents
+    When the customer uses the coupon "TEN"
+    Then the total is 900 cents
 ```
 
-### Binding steps to Java code
+`Given` is the situation, `When` is the action, `Then` is the result.
 
-Each Gherkin step is matched to a step-definition method annotated with `@Given`/`@When`/`@Then`. The method holds the actual JUnit assertions:
+### Each sentence calls a method
 
 ```java
-public class PassengerPolicy {
-    private Flight economyFlight;
-    private Passenger regularPassenger;
+public class CouponSteps {
+  private int total;
 
-    @Given("there is an economy flight")
-    public void thereIsAnEconomyFlight() {
-        economyFlight = new EconomyFlight("1");
-    }
+  @Given("a cart with {int} cents")
+  public void aCart(int cents) {
+    total = cents;
+  }
 
-    @When("we have a regular passenger")
-    public void weHaveARegularPassenger() {
-        regularPassenger = new Passenger("Mike", false);
-    }
+  @When("the customer uses the coupon {string}")
+  public void usesTheCoupon(String coupon) {
+    total = Coupons.apply(coupon, total);
+  }
 
-    @Then("you can add and remove him from an economy flight")
-    public void youCanAddAndRemoveHimFromAnEconomyFlight() {
-        assertTrue(economyFlight.addPassenger(regularPassenger));
-        assertTrue(economyFlight.removePassenger(regularPassenger));
-    }
+  @Then("the total is {int} cents")
+  public void theTotalIs(int expected) {
+    assertEquals(expected, total);
+  }
 }
 ```
 
-Cucumber matches each Gherkin line to the annotation text, injects any captured parameters, and runs the steps in order for every scenario.
-
-### Book vs. today: this chapter's tooling is the most dated in the book
-
-> The BDD chapter (2020) uses a **long-obsolete Cucumber**, so almost none of its wiring compiles today. Three concrete changes:
-
-> **1. `info.cukes` → `io.cucumber`.** The book depends on `info.cukes:cucumber-java:1.2.5`. That groupId was abandoned years ago; modern Cucumber (7.x) is `io.cucumber`, and the step-definition imports moved from `cucumber.api.java.en.*` to `io.cucumber.java.en.*`:
-
-```xml
-<!-- book (dead) -->            <!-- today -->
-<groupId>info.cukes</groupId>   <groupId>io.cucumber</groupId>
-<artifactId>cucumber-java</artifactId>  <!-- + cucumber-junit-platform-engine -->
-```
-
-> **2. `@RunWith(Cucumber.class)` → the JUnit 5 Platform.** The book literally says "there is no Cucumber JUnit 5 extension at the moment of writing" and uses the JUnit 4 runner. That's no longer true — `cucumber-junit-platform-engine` plus `junit-platform-suite` run features natively on JUnit 5:
+`{int}` and `{string}` take the values from the sentence. The class that runs everything stays in the same package:
 
 ```java
-// book (JUnit 4)                          // today (JUnit 5 Platform Suite)
-@RunWith(Cucumber.class)                    @Suite
-@CucumberOptions(features="classpath:features")   @IncludeEngines("cucumber")
-public class CucumberTest { }               @SelectClasspathResource("features")
-                                            public class RunCucumberTest { }
+@Suite
+@IncludeEngines("cucumber")
+@SelectPackages("features")
+class CucumberTest {}
 ```
 
-> **3. Anchored regex → Cucumber Expressions.** The book writes step patterns as anchored regex (`@Given("^there is an economy flight$")`). Modern Cucumber defaults to Cucumber Expressions, so the plain string (`@Given("there is an economy flight")`) is enough — with typed placeholders like `{int}`/`{string}` when you need to capture values.
+Dependencies: `cucumber-java`, `cucumber-junit-platform-engine` and `junit-platform-suite`.
 
-> **JBehave (Ch. 21.3) is a niche alternative.** The book also covers JBehave as a second BDD tool; today Cucumber dominates the JVM BDD space, so JBehave is worth knowing exists but rarely the default choice for a new project.
+### Several examples of the same rule
+
+```gherkin
+  Scenario Outline: Coupons
+    Given a cart with <before> cents
+    When the customer uses the coupon "<coupon>"
+    Then the total is <after> cents
+
+    Examples:
+      | before | coupon | after |
+      | 1000   | TEN    | 900   |
+      | 1000   | WRONG  | 1000  |
+```
+
+### What happens when something is wrong
+
+| Situation | Result |
+|---|---|
+| a sentence without a method (`the client` in the place of `the customer`) | fails, and shows the code of the method that is missing |
+| a method that throws `PendingException` | fails |
+| wrong folder in `@SelectPackages` | fails: `NoTestsDiscoveredException` |
+| a `static` field in the class of the steps | **the value passes from one scenario to another** |
+
+Cucumber creates a new object for each scenario, so common fields start clean. `static` does not.
+
+### Write behavior, not clicks
+
+```gherkin
+# bad: it breaks when the screen changes
+When I click on the field "coupon" and type "TEN" and click on "Apply"
+
+# good
+When the customer uses the coupon "TEN"
+```
+
+### When not to use it
+
+If only programmers read the files, a test with JUnit and a good name says the same thing, with one file fewer and with the help of the IDE. Use Cucumber when somebody from the business reads or writes the examples **for real**.
 
 ## Trade-offs
 
-- **A readable spec layer costs an extra indirection** — every scenario needs feature text *and* glue code, and a typo mismatch between the Gherkin line and the `@Given` string yields an "undefined step" instead of a clear failure:
-
-```java
-@Given("there is an economy flight")     // step text
-// feature says "Given there is a economy flight" → undefined step, scenario skipped
-```
-
-- **BDD pays off only when non-developers actually read the scenarios** — if engineers write and read the feature files alone, Gherkin is pure overhead over plain JUnit tests; the value is the shared language with stakeholders, not the syntax.
-- **Step reuse can create hidden coupling** — sharing step definitions across features keeps them DRY but means one step's state/setup can leak between scenarios, making failures hard to localize.
-- **Feature files are another artifact to keep current** — they're executable, so they can't silently rot, but a large scenario suite is real maintenance, and over-specifying trivial behavior in Gherkin is slower to change than a unit test.
+- **It is one more layer to maintain:** the sentence and the method. Few scenarios, of the important rules.
+- **The combinations stay in unit tests.** 40 lines of `Examples` with a complete application are slow.
+- **You can have the examples without the tool.** A table in the task and a `@ParameterizedTest` solve many cases.
 
 ## Documentation Links
 

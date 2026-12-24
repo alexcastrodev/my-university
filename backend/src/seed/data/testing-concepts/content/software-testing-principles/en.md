@@ -1,96 +1,98 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Beyond "does JUnit run this test," the book lays out the vocabulary teams use to talk about testing scope and technique: **unit**, **integration**, **system**, and **acceptance** tests differ in how much of the application they exercise, while **black-box** and **white-box** testing differ in whether the test relies on implementation knowledge at all. Neither axis is JUnit-specific, but both shape how a JUnit test suite should be organized.
+A test is code that runs your code and compares the result with what you expected. This lesson presents the basic ideas: the types of test, how to choose the values and what makes a test reliable. It is the starting point of this track.
 
 ## Use Cases
 
-- Deciding whether a failing scenario belongs in a unit test (one class, collaborators replaced), an integration test (several real, collaborating objects), or a system test (the whole integrated application).
-- Writing acceptance tests as Given/When/Then scenarios that a non-developer stakeholder can read and confirm matches the business requirement.
-- Choosing black-box tools (Selenium, an HTTP client hitting an endpoint) when only the functional specification is available and the implementation isn't finished yet.
-- Choosing white-box tests when covering specific execution paths (a particular branch, a particular exception) that only someone who knows the implementation would think to target.
-- Explaining to a team why "100% unit test coverage" doesn't by itself prove the system works end to end — that's what integration/system/acceptance tests are for.
+- Write the first tests of a project.
+- Choose which values to test, without testing all of them.
+- Understand the names that the team uses: unit, integration, acceptance.
 
 ## Deep Dive
 
-### Unit, integration, system, and acceptance tests
+### What a test looks like
 
-The book scopes each test type by how much of the real system participates:
-
-```java
-// Unit test: one class, one collaborator replaced by a double
-@Test
-void transferMovesBalanceBetweenAccounts() {
-    AccountService service = new AccountService();
-    service.setAccountManager(mockAccountManager); // double, not the real thing
-    service.transfer("1", "2", 50);
-    assertEquals(150, sender.getBalance());
-}
-```
-
-```java
-// Integration test: real, collaborating objects, no doubles
-@Test
-void customerIsAssignedToOfferOnce() {
-    Customer customer = new Customer("1");
-    Offer offer = new Offer("economy");
-    offer.addCustomer(customer);           // real Offer, real Customer
-    assertTrue(customer.getOffers().contains(offer));
-}
-```
-
-**System** testing runs the complete, integrated application to check it meets its specified requirements as a whole — closer to end-to-end than to any single class. **Acceptance** testing is the broadest: it checks the application does the right thing from the business's point of view, often phrased with `Given`/`When`/`Then`:
-
-```
-Given that there is an economy offer,
-When we have a regular customer,
-Then we can add them to and remove them from the offer.
-
-Given that there is an economy offer,
-When we have a VIP customer,
-Then we can add them to the offer but not remove them from it.
-```
-
-### Black-box testing
-
-A black-box test has no knowledge of the system's internals — it treats the system as a sealed box with a known input/output contract, verified purely through the external interface. It only needs the functional specification, which typically exists early in a project, so black-box testing can start before implementation details are settled. Tools like Selenium drive a web UI exactly the way a user would, without knowing what's behind it:
+The rule: orders **from** 100.00 have free shipping. The others pay 15.00. The values are in cents.
 
 ```java
 @Test
-void loginFormAcceptsValidCredentials() {
-    driver.get("https://app.example.com/login");
-    driver.findElement(By.id("username")).sendKeys("alice");
-    driver.findElement(By.id("password")).sendKeys("secret");
-    driver.findElement(By.id("submit")).click();
-    assertEquals("Welcome, alice", driver.findElement(By.id("greeting")).getText());
+void smallOrderPaysShipping() {
+  int price = shipping(5_000);
+
+  assertEquals(1_500, price);
 }
 ```
 
-### White-box testing
+It prepares, executes and compares. If somebody breaks the rule tomorrow, the test fails and tells you before the customer does.
 
-White-box (or glass-box) testing uses knowledge of the implementation to target specific execution paths, so the same Given/When/Then scenario above becomes a test written against the actual API by someone who knows `Customer`/`Offer` cooperate through `addCustomer`/`removeCustomer`:
+### Choose the values at the limit
+
+This code has an error:
 
 ```java
-@Test
-void vipCustomerCannotBeRemovedFromOffer() {
-    Offer offer = new Offer("economy");
-    Customer vip = new Customer("2", CustomerType.VIP);
-    offer.addCustomer(vip);
-    assertThrows(UnsupportedOperationException.class, () -> offer.removeCustomer(vip));
+static int shipping(int cents) {
+  return cents > 10_000 ? 0 : 1_500;   // should be >=
 }
 ```
 
-White-box tests can be written earlier than black-box GUI tests (no UI needed) and can cover many more execution paths, but they require the implementer's knowledge of the API to write in the first place.
+An order of exactly 100.00 pays shipping. I tried to find the error in two ways:
+
+| Values | Found the error |
+|---|---|
+| 100 random values, from 0 to 200.00 | in **6** of 1,000 attempts |
+| 3 values: 99.99, 100.00 and 100.01 | **always** |
+
+Errors live at the limits: `>` in the place of `>=`, an empty list, the last day of the month. For each rule, test **just before, exactly at and just after**:
+
+```java
+@ParameterizedTest
+@CsvSource({
+    " 9999, 1500",
+    "10000,    0",
+    "10001,    0"
+})
+void ordersFrom100HaveFreeShipping(int total, int expected) {
+  assertEquals(expected, shipping(total));
+}
+```
+
+And for the rest, one example of each group is enough: a small order, a large order, a negative value.
+
+### Two ways to look for cases
+
+- **From the outside (black box):** you read the rule and do not look at the code. It finds what is **missing** in the code.
+- **From the inside (white box):** you look at the code and test each path. It finds errors in cases that the rule did not mention.
+
+Start from the outside. Then see in the coverage which paths were left without a test (see `test-coverage-and-its-limits`).
+
+### The types of test
+
+| Type | What runs | Question |
+|---|---|---|
+| **unit** | a small part, in memory | is this rule correct? |
+| **integration** | your code with a real database or another system | do the parts fit together? |
+| **system** | the whole application | does the complete path work? |
+| **acceptance** | the whole application, from the point of view of the customer | is this what was requested? |
+
+How many of each one to have is the subject of `test-pyramid-strategy`.
+
+### What makes a test reliable
+
+- **It gives the same result every time.** It does not depend on the time, on the order or on the internet.
+- **It is independent.** It runs alone and does not need another one before it.
+- **It fails when the code is wrong.** Break the code on purpose and see if the test notices.
+
+A test that fails once in a while is worse than none: the team learns to ignore it.
 
 ## Trade-offs
 
-- **Broader scope means slower, flakier tests** — a unit test with doubles runs in milliseconds and fails for one reason; a system or acceptance test exercises real infrastructure and can fail for reasons unrelated to the feature being tested (network hiccup, shared test data).
-- **Black-box tests need a finished-enough UI, white-box tests don't** — a black-box Selenium test can't run until there's a page to drive, while a white-box test against the service layer can start as soon as the API exists, independent of the GUI.
-- **White-box coverage requires implementation knowledge that goes stale** — a white-box test written against today's internal API structure can break on a refactor that doesn't change any externally visible behavior, which a black-box test of the same scenario would not.
-- **Acceptance tests read like documentation, but aren't free** — Given/When/Then scenarios communicate intent well to non-developers, yet still need real step implementations wired to the actual system to be more than prose.
+- **Tests show errors, but do not prove that there are none.** They only prove the cases that you thought of.
+- **Each test is code to maintain.** Start with what would cost the most if it broke: money, access, data.
+- **The names change from team to team.** What matters is to agree on what each one runs, and how long it can take.
 
 ## Documentation Links
 
