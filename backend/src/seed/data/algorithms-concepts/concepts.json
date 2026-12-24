@@ -362,7 +362,7 @@
     "session": "Data Structures",
     "category": "Data Structures",
     "title": "Red-Black Trees: Guaranteed O(log n) Height",
-    "summary": "The five red-black properties, CLRS's insert-fixup cases (recolor and rotate) traced by hand and verified, and why TreeMap/TreeSet use this instead of a plain BST.",
+    "summary": "With 1 million keys in order, a simple tree would have 1 million levels. TreeMap has 37. The rules of colors that guarantee this, how a rotation works, and the code of an insertion.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -381,7 +381,7 @@
     "slug": "union-find-disjoint-sets",
     "category": "Data Structures",
     "title": "Union-Find: From Quick-Find to Near-Constant-Time with Path Compression",
-    "summary": "Traces the union-find data structure through quick-find, quick-union, weighted quick-union, and path compression — the classic dynamic-connectivity problem solved with progressively faster array-backed forests, ending at amortized O(α(n)), effectively constant time in practice.",
+    "summary": "Joining groups 100 thousand times took 4.4 seconds the obvious way and 1.4 ms with union-find. How to know if two things are connected, and the two small ideas that make almost any path have 1 or 2 steps.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -402,7 +402,7 @@
     "slug": "binary-heaps-and-heapsort",
     "category": "Data Structures",
     "title": "Binary Heaps and Heapsort: Array-Backed Priority Order",
-    "summary": "How a binary heap packs a complete binary tree into a plain array with no pointers, using swim/sink to maintain heap order in O(log n), and how that same array-based heap powers heapsort — an in-place sort with a guaranteed O(n log n) worst case.",
+    "summary": "Taking the smallest of 100 thousand items, one by one, took 2.5 seconds scanning a list and 15 ms with a heap. How a tree fits in an array, why building it at once is cheaper, and the traps of PriorityQueue.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -485,7 +485,7 @@
     "slug": "avl-trees",
     "category": "Data Structures",
     "title": "AVL Trees: Height-Balanced Search Trees via Rotation",
-    "summary": "AVL trees are the first self-balancing binary search tree ever published (1962), fixing a plain BST's worst weakness — height, and every operation's cost, depending on insertion order and degrading to O(n) — by capping every node's balance factor at {-1, 0, 1} and restoring it via single or double rotations after each insert/delete, guaranteeing O(log n) height unconditionally.",
+    "summary": "A tree that never lets one side be more than 1 level taller than the other. With 1 million keys in order, it has 20 levels, and TreeMap, 37. How to measure the imbalance, the four rotations, and what it costs.",
     "publishedAt": "2026-08-18",
     "references": [
       {
@@ -501,7 +501,7 @@
     "slug": "skip-lists",
     "category": "Data Structures",
     "title": "Skip Lists: A Probabilistic Alternative to Balanced Trees",
-    "summary": "A sorted linked list augmented with randomized \"express lane\" levels, where each element is independently promoted to level i+1 with probability 1/d; unlike AVL/red-black trees, which guarantee O(log n) height via deterministic rotations/recoloring, a skip list gets O(log n) expected time from randomness alone, with no rebalancing logic at all.",
+    "summary": "With 4 threads, a TreeMap with a lock made 1.2 million operations per second, and a skip list, 5.8 million. With 1 thread, TreeMap wins. How a coin replaces the rotations of a tree.",
     "publishedAt": "2026-08-18",
     "references": [
       {
@@ -527,7 +527,7 @@
     "slug": "bloom-filters",
     "category": "Data Structures",
     "title": "Bloom Filters: Probabilistic Set Membership",
-    "summary": "A Bloom filter answers \"could this key be in the set?\" using a fixed-size bit array and k independent hash functions instead of storing any keys, guaranteeing zero false negatives while accepting a small, precisely tunable false-positive rate — trading exactness for O(k) lookups and O(m) space that never depends on key size or type.",
+    "summary": "One million emails took 107 MB in a HashSet and 1.2 MB in a Bloom filter, which was wrong in 1% of the answers, and always to the same side. How it works, how to choose the size, and what happens when it gets too full.",
     "publishedAt": "2026-08-18",
     "references": [
       {
@@ -553,7 +553,7 @@
     "slug": "monotonic-stack",
     "category": "Data Structures",
     "title": "Monotonic Stack: Nearest Greater/Smaller in O(n)",
-    "summary": "A stack kept strictly increasing or decreasing by popping violators before every push — turns \"nearest larger/smaller element\" from an O(n²) backward scan per element into O(n) total, using the exact aggregate-analysis argument CLRS proves for a stack with a MULTIPOP operation.",
+    "summary": "In how many days will it be warmer? For 200 thousand days getting colder, two loops took 2.5 seconds, and a stack, 0.16 ms. How to store only who is still waiting, and the same idea for the largest rectangle.",
     "publishedAt": "2026-09-01",
     "references": [
       {
