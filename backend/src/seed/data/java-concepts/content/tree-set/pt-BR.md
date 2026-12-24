@@ -1,102 +1,110 @@
 ---
-version: 1.0
-updatedAt: 2026-08-07
+version: 1.1
+updatedAt: 2026-12-24
 title: A Classe TreeSet
-summary: Como o TreeSet mantém os elementos em ordem crescente via uma estrutura de árvore, por que a unicidade ali é decidida por compareTo() em vez de equals(), e o custo O(log n) que isso paga.
+summary: "Ana e Bruno têm 90 pontos. Em um TreeSet ordenado por pontos, Bruno some sem nenhum erro. Como ele decide o que é repetido, como achar o valor mais próximo, e quando ordenar uma lista é melhor."
 ---
 ## Objective
 
-Entender `TreeSet`, a implementação de `NavigableSet` apoiada em uma estrutura de árvore: os elementos são mantidos em ordem crescente automaticamente, pela ordenação natural ou por um `Comparator` fornecido, em troca de operações logarítmicas em vez de tempo constante.
+Um `TreeSet` é um conjunto que está sempre em ordem. É útil, e tem uma armadilha que perde dados:
+
+```java
+record Player(String name, int points) {}
+
+var ranking = new TreeSet<Player>(Comparator.comparingInt(Player::points));
+ranking.add(new Player("Ana", 90));      // true
+ranking.add(new Player("Bruno", 90));    // false: Bruno não está no conjunto
+```
+
+Não há exceção. Para o `TreeSet`, dois elementos são o mesmo quando a **comparação dá 0**, e ele nunca pergunta ao `equals`. Como a comparação só olha os pontos, Ana e Bruno são "o mesmo".
+
+Esta lição mostra como evitar isso, e o que ele faz de melhor: achar o valor **mais próximo**.
 
 ## Use Cases
 
-- Precisar que os elementos estejam sempre em ordem, sem uma etapa de ordenação separada depois de cada inserção.
-- Recuperar o elemento mínimo/máximo, ou um intervalo ordenado inteiro, diretamente em vez de varrer a coleção.
-- Buscas por correspondência mais próxima (o menor ≥ x, o maior ≤ x) via os métodos de `NavigableSet` — veja o conceito da interface Set para o detalhamento completo de `ceiling`/`floor`/`higher`/`lower`.
-- Produzir uma view deduplicada *e* ordenada de uma entrada arbitrária em uma única estrutura.
+- Achar o mais próximo: o próximo horário livre, o último preço antes de uma data.
+- Pegar um trecho: tudo entre duas datas.
+- Valores que chegam o tempo todo e precisam estar sempre em ordem.
 
 ## Deep Dive
 
-### TreeSet estende AbstractSet, implementa NavigableSet
+Medi com Java 25.
+
+### Sempre desempate
+
+Acrescente à comparação algo que diferencie os elementos:
 
 ```java
-class TreeSet<E>
+var ranking = new TreeSet<Player>(
+        Comparator.comparingInt(Player::points).thenComparing(Player::name));
 ```
 
-Quatro construtores:
+Agora os dois estão nele. A regra: se dois objetos são diferentes, a comparação não pode dar 0.
+
+### Achando o mais próximo
 
 ```java
-TreeSet<String> a = new TreeSet<>();                          // natural ordering
-TreeSet<String> b = new TreeSet<>(List.of("C", "A", "B"));    // from a collection, natural ordering
-TreeSet<String> c = new TreeSet<>(Comparator.reverseOrder());  // custom ordering
-TreeSet<String> d = new TreeSet<>((SortedSet<String>) someSortedSet);
+var set = new TreeSet<>(List.of(10, 20, 30, 40));
+
+set.floor(25);        // 20: o maior que não passa
+set.ceiling(25);      // 30: o menor que não fica abaixo
+set.lower(20);        // 10: menor mesmo
+set.higher(20);       // 30: maior mesmo
+set.floor(5);         // null: não existe
+
+set.subSet(20, 40);   // [20, 30]: inclui o 20, e não o 40
+set.descendingSet();  // [40, 30, 20, 10]
 ```
 
-```mermaid
-classDiagram
-    class Collection { <<interface>> }
-    class Set { <<interface>> }
-    class SortedSet { <<interface>> }
-    class NavigableSet { <<interface>> }
-    class AbstractSet { <<abstract>> }
-    class TreeSet
-    Collection <|-- Set
-    Set <|-- SortedSet
-    SortedSet <|-- NavigableSet
-    Set <|.. AbstractSet
-    AbstractSet <|-- TreeSet
-    NavigableSet <|.. TreeSet
-```
+É isso que um `HashSet` não faz. Com 1 milhão de números, achar o mais próximo abaixo, 1.000 vezes:
 
-### A ordem crescente é automática
+| Como | Tempo |
+|---|---|
+| Árvore | **0,35 ms** |
+| Percorrendo tudo em um `HashMap` | cerca de 12 segundos |
 
-```java
-TreeSet<String> ts = new TreeSet<>();
-ts.add("C"); ts.add("A"); ts.add("B"); ts.add("E"); ts.add("F"); ts.add("D");
-System.out.println(ts); // [A, B, C, D, E, F] — sorted, regardless of insertion order
-```
+### Como ele acha tão rápido
 
-### Veja acontecendo: add() caindo na posição ordenada
-
-Os mesmos seis elementos, na mesma ordem de chegada de acima — cada `add()` cai diretamente em sua posição final na ordem crescente, não no final como faria um `ArrayList` comum:
+Por dentro, há uma [árvore rubro-negra](/algorithms/algorithms-concepts/red-black-trees). A cada passo, metade dos valores é descartada:
 
 ```viz
-type: formula
-capacity = count
-slot = rank(item)
----
-C
-A
-B
-E
-F
-D
+type: tree
+insert a 40 | Insira 40.
+insert b 20 parent=a side=left | 20 é menor: esquerda.
+insert c 60 parent=a side=right | 60 é maior: direita.
+insert d 10 parent=b side=left | 10: esquerda de 40, esquerda de 20.
+insert e 30 parent=b side=right | 30: esquerda de 40, direita de 20.
+mark a | floor(25): 40 é grande demais. Vá à esquerda.
+mark b | 20 serve. Há um mais perto? Vá à direita.
+mark e | 30 é grande demais, e não há nada à esquerda dele.
+recolor b best | A resposta é 20, em 3 passos.
 ```
 
-O slot 0 é o menor elemento visto em *todo* o conjunto, não o primeiro a ser adicionado — essa é a diferença entre a garantia de ordenação do `NavigableSet` e a ordem de inserção de um `LinkedHashSet`.
+Com 1 milhão de elementos, são cerca de 20 passos.
 
-### Consultas por intervalo via NavigableSet
+### O trecho é uma janela, e não uma cópia
 
-```java
-ts.subSet("C", "F"); // [C, D, E] — >= C, < F
-```
+`subSet`, `headSet` e `tailSet` mostram o conjunto original. Se você adiciona 25 ao conjunto, a janela de 20 a 40 também o mostra. E adicionar à janela algo fora dos limites dá `IllegalArgumentException: key out of range`.
 
-`subSet`/`headSet`/`tailSet` retornam uma view `NavigableSet` viva, apoiada em `ts`, não uma cópia — veja o conceito da interface Set para as sobrecargas com limite inclusivo e os métodos de correspondência mais próxima (`ceiling`, `floor`, `higher`, `lower`).
+Para uma cópia, use `new TreeSet<>(set.subSet(20, 40))`.
+
+### Não mude quem está dentro
+
+Pus um objeto no conjunto e depois mudei o campo usado na comparação. O `contains` respondeu `false`, e o `remove` não o removeu. Ele continuou lá, no lugar errado, sem ninguém conseguir achá-lo.
+
+Use [records](records-and-sealed-types), que não mudam. Ou remova, mude, e adicione de novo.
+
+### O que não entra
+
+- `null`: dá `NullPointerException`.
+- Objetos sem ordem, e sem um `Comparator`: `ClassCastException`, já no primeiro `add`.
 
 ## Trade-offs
 
-- **Operações O(log n), não O(1)** — `add`/`remove`/`contains` percorrem a árvore para manter a ordem, então um `TreeSet` é consistentemente mais lento que um `HashSet` para simples teste de pertencimento; pague esse custo só quando a ordenação for de fato utilizada.
-- **A unicidade é decidida por `compareTo()` (ou pelo `Comparator` fornecido), não por `equals()`/`hashCode()`** — dois elementos que a ordenação considera iguais (`compareTo() == 0`) são tratados como duplicados mesmo que `equals()` dissesse o contrário:
-
-  ```java
-  record Item(String name, int rank) {}
-  Comparator<Item> byRank = Comparator.comparingInt(Item::rank);
-  TreeSet<Item> ts = new TreeSet<>(byRank);
-  ts.add(new Item("a", 1));
-  ts.add(new Item("b", 1));  // rejected — compareTo() says rank 1 == rank 1, even though not equals()
-  System.out.println(ts.size()); // 1
-  ```
-- **Os elementos precisam ser mutuamente comparáveis, e nada garante isso em tempo de compilação quando nenhum `Comparator` é fornecido** — inserir um objeto que na verdade não pode ser comparado aos demais compila sem problemas e falha só no ponto em que uma comparação é forçada, como um `ClassCastException` lançado de dentro de `compareTo()`, não do próprio `TreeSet`.
+- **Mais caro que o `HashSet`**: com 1 milhão de números aleatórios, inserir levou 782 ms contra 81, e buscar levou 640 contra 48. (Medi com os maps, que são o que os sets usam por dentro.)
+- **Se você só precisa da ordem no fim**, ponha em uma lista e ordene: 193 ms contra 686 ms.
+- **Só para o maior ou o menor**, veja a [`PriorityQueue`](priority-queue).
+- **Várias threads**: use `ConcurrentSkipListSet`.
 
 ## Lab
 

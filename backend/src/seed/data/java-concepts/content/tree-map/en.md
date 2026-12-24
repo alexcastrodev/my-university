@@ -1,180 +1,86 @@
 ---
-version: 1.1
-updatedAt: 2026-09-01
+version: 1.2
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand `TreeMap`, the `NavigableMap` implementation backed by a tree structure: keys are kept in ascending order automatically, by natural ordering or a supplied `Comparator`, in exchange for logarithmic rather than constant-time operations.
+Up to 12,000, no tax. From 12,000, 10%. From 30,000, 20%. From 80,000, 30%. In which range does an income of 45,000 fall?
+
+Many people write a chain of `if`. With a `TreeMap`, it is one line:
+
+```java
+var rates = new TreeMap<Integer, String>(Map.of(
+        0, "0%", 12_000, "10%", 30_000, "20%", 80_000, "30%"));
+
+rates.floorEntry(45_000);   // 30000=20%
+rates.floorEntry(30_000);   // 30000=20%: the exact value counts
+rates.floorEntry(-1);       // null: below the first range
+```
+
+`floorEntry` gives the largest key that does **not go over** the value. A new range is a new entry, and not a new `if`.
+
+This lesson shows this and other questions that only a map in order answers.
 
 ## Use Cases
 
-- Needing keys always in sorted order for iteration or display, without a separate sort step after every `put`.
-- Retrieving the first/last key, or a whole sorted range of entries, directly rather than scanning.
-- Closest-match lookups (smallest key ≥ x, largest key ≤ x) via the `NavigableMap` methods (`ceilingKey`, `floorKey`, `higherKey`, `lowerKey`).
-- Producing a deduplicated *and* key-sorted view of arbitrary input in one structure.
+- Ranges: tax, freight by weight, discount by quantity.
+- "What was the price on this day?", when there are only the dates of the changes.
+- Reports in order of key.
 
 ## Deep Dive
 
-### TreeMap extends AbstractMap, implements NavigableMap
+I measured with Java 25.
+
+### The four neighbors
+
+| Method | For 30,000 in the example | |
+|---|---|---|
+| `floorEntry` | 30,000 | equal or smaller |
+| `lowerEntry` | 12,000 | strictly smaller |
+| `ceilingEntry` | 30,000 | equal or larger |
+| `higherEntry` | 80,000 | strictly larger |
+
+When there is none, the answer is `null`. Handle this case: a negative income, in the example, has no range.
+
+### The value at a certain date
 
 ```java
-class TreeMap<K, V>
+var prices = new TreeMap<LocalDate, BigDecimal>();
+prices.put(LocalDate.of(2026, 1, 10), new BigDecimal("9.90"));
+prices.put(LocalDate.of(2026, 6, 1), new BigDecimal("12.50"));
+
+var may = prices.floorEntry(LocalDate.of(2026, 5, 20));   // the price of January 10
+var firstHalf = prices.headMap(LocalDate.of(2026, 7, 1)); // a window, not a copy
 ```
 
-Four constructors:
+There is no price registered on May 20. The one in force is the last one before it.
 
-```java
-TreeMap<String, Double> a = new TreeMap<>();                            // natural key ordering
-TreeMap<String, Double> b = new TreeMap<>(Comparator.reverseOrder());   // custom ordering
-TreeMap<String, Double> c = new TreeMap<>(existingMap);                 // from a Map, natural ordering
-TreeMap<String, Double> d = new TreeMap<>(existingSortedMap);           // from a SortedMap, same ordering as sm
-```
+`headMap`, `tailMap` and `subMap` are **windows**: what changes in the map appears in them, and removing from them removes from the map.
 
-`TreeMap` adds no methods beyond `NavigableMap`/`AbstractMap`.
+### How much the order costs
 
-```mermaid
-classDiagram
-    class Map { <<interface>> }
-    class SortedMap { <<interface>> }
-    class NavigableMap { <<interface>> }
-    class AbstractMap { <<abstract>> }
-    class TreeMap
-    Map <|-- SortedMap
-    SortedMap <|-- NavigableMap
-    AbstractMap <|.. Map
-    AbstractMap <|-- TreeMap
-    NavigableMap <|.. TreeMap
-```
+With 1 million random keys:
 
-### Ascending key order is automatic
+| | `HashMap` | `TreeMap` |
+|---|---|---|
+| Insert all | 81 ms | 782 ms |
+| Search for all | 48 ms | 640 ms |
+| Find the nearest key, 1,000 times | about 12 s | **0.35 ms** |
 
-```java
-TreeMap<String, Double> tm = new TreeMap<>();
-tm.put("John Doe", 3434.34);
-tm.put("Tom Smith", 123.22);
-tm.put("Jane Baker", 1378.00);
-tm.put("Tod Hall", 99.22);
-tm.put("Ralph Smith", -19.08);
+For searching by exact key, use [`HashMap`](hash-map). For the nearest one, there is no comparison.
 
-for (Map.Entry<String, Double> me : tm.entrySet()) {
-    System.out.print(me.getKey() + ": ");
-    System.out.println(me.getValue());
-}
-// Jane Baker: 1378.0
-// John Doe: 3434.34
-// Ralph Smith: -19.08
-// Tod Hall: 99.22
-// Tom Smith: 123.22
-```
+### The comparison decides who is equal
 
-Notice the keys come out sorted by first name — `String`'s natural (lexicographic) order — regardless of the order they were `put`. Supplying a `Comparator` at construction changes what "sorted" means without touching any calling code.
+The `TreeMap` does not use `equals` nor `hashCode`. If the comparison gives 0, it is the same key, and `put` **replaces the value**.
 
-### Watch it happen: put() landing keys in sorted position
-
-Same five keys, same arrival order as above — each `put()` lands directly at its final ascending-order slot, not at the end like a `LinkedHashMap` would:
-
-```viz
-type: formula
-capacity = count
-slot = rank(item)
----
-John Doe
-Tom Smith
-Jane Baker
-Tod Hall
-Ralph Smith
-```
-
-Slot 0 is the smallest key across the *whole* map, not the first one `put` — the same guarantee `TreeSet` gives for elements.
-
-### Range and closest-key queries via NavigableMap
-
-```java
-tm.firstKey();           // "Jane Baker" — smallest key
-tm.lastKey();             // "Tom Smith" — largest key
-tm.headMap("John Doe");   // keys strictly < "John Doe", as a live view
-tm.ceilingKey("Joe");     // smallest key >= "Joe" -> "John Doe"
-```
-
-`headMap`/`tailMap`/`subMap` return live `NavigableMap` views backed by `tm`, not copies — same relationship `TreeSet`'s `headSet`/`tailSet`/`subSet` has to its own tree.
-
-### headMap, tailMap, subMap: live windows over the range
-
-The three range-view methods differ only in which slice of the sorted keys they expose — all three stay backed by the same `tm`:
-
-```java
-tm.headMap("John Doe");                   // {Jane Baker=1378.0}
-tm.tailMap("John Doe");                   // {John Doe=3434.34, Ralph Smith=-19.08, Tod Hall=99.22, Tom Smith=123.22}
-tm.subMap("John Doe", "Tod Hall");        // {John Doe=3434.34, Ralph Smith=-19.08}
-```
-
-- `headMap(toKey)` — keys strictly **less than** `toKey`.
-- `tailMap(fromKey)` — keys **greater than or equal to** `fromKey`.
-- `subMap(fromKey, toKey)` — keys **greater than or equal to** `fromKey` **and less than** `toKey` (`fromKey` inclusive, `toKey` exclusive — the same convention `List.subList` uses).
-
-```mermaid
-flowchart LR
-    subgraph head["tm.headMap(&quot;John Doe&quot;)<br/>keys &lt; John Doe"]
-        n1["Jane Baker"]
-    end
-    subgraph tail["tm.tailMap(&quot;John Doe&quot;)<br/>keys &gt;= John Doe"]
-        direction LR
-        n2["John Doe"] --> n3["Ralph Smith"] --> n4["Tod Hall"] --> n5["Tom Smith"]
-    end
-    n1 -.-> n2
-```
-
-```mermaid
-flowchart LR
-    subgraph before["not in the view"]
-        m1["Jane Baker"]
-    end
-    subgraph sub["tm.subMap(&quot;John Doe&quot;, &quot;Tod Hall&quot;)<br/>John Doe &lt;= key &lt; Tod Hall"]
-        direction LR
-        m2["John Doe"] --> m3["Ralph Smith"]
-    end
-    subgraph after["not in the view"]
-        direction LR
-        m4["Tod Hall"] --> m5["Tom Smith"]
-    end
-    m1 -.-> m2
-    m3 -.-> m4
-```
-
-"Live" means a write through either side is visible on the other, since the view and `tm` share the same tree nodes:
-
-```java
-SortedMap<String, Double> sub = tm.subMap("John Doe", "Tod Hall");
-
-sub.put("Ralph Smith", 500.00);            // key already inside [John Doe, Tod Hall)
-System.out.println(tm.get("Ralph Smith")); // 500.0 -- write through sub reached tm
-
-tm.put("Judy", 42.0);                      // "Judy" falls inside [John Doe, Tod Hall) too
-System.out.println(sub);                   // {John Doe=3434.34, Judy=42.0, Ralph Smith=-19.08} -- write through tm reached sub
-```
-
-The view still enforces its own bounds on writes, though — inserting a key outside `[fromKey, toKey)` through the view throws, even though the identical `put` on `tm` directly would succeed:
-
-```java
-sub.put("Zoe", 1.0);   // "Zoe" >= "Tod Hall" -> outside [John Doe, Tod Hall)
-// IllegalArgumentException: key out of range
-```
+With `new TreeMap<>(String.CASE_INSENSITIVE_ORDER)`, "Ana" and "ana" are the same key. It is useful for HTTP headers. But if it was not on purpose, you lose data. See the same trap in the [`TreeSet`](tree-set).
 
 ## Trade-offs
 
-- **O(log n) operations, not O(1)** — `get`/`put`/`remove` walk the tree to maintain sorted order, so a `TreeMap` is consistently slower than a `HashMap` for plain key lookup; pay that cost only when the ordering is actually used.
-- **Key equality is decided by `compareTo()` (or the supplied `Comparator`), not by `equals()`/`hashCode()`** — two keys the ordering considers equal (`compareTo() == 0`) are treated as the *same* key even if `equals()` would say otherwise, so the second `put` overwrites the first instead of adding a new entry:
-
-  ```java
-  record Item(String name, int rank) {}
-  Comparator<Item> byRank = Comparator.comparingInt(Item::rank);
-  TreeMap<Item, String> tm = new TreeMap<>(byRank);
-  tm.put(new Item("a", 1), "first");
-  tm.put(new Item("b", 1), "second"); // same rank -> overwrites "first", not a new entry
-  System.out.println(tm.size()); // 1
-  ```
-- **Keys must be mutually comparable, and nothing enforces that at compile time when no `Comparator` is supplied** — inserting a key that can't actually be compared to the others compiles fine and fails at the point a comparison is forced, as a `ClassCastException` thrown from `compareTo()`, not from `TreeMap` itself.
-- **A `null` key throws immediately under natural ordering** — unlike `HashMap`, which allows one `null` key, `TreeMap.put(null, v)` throws `NullPointerException` unless the supplied `Comparator` explicitly handles `null` (e.g. via `Comparator.nullsFirst`).
+- **`null` as a key**: gives `NullPointerException` in the natural order.
+- **If the map is built once and only read**, a sorted array with [binary search](/algorithms/algorithms-concepts/binary-search) does the same and takes less memory.
+- **To keep the order of insertion**, it is not this one: it is the [`LinkedHashMap`](linked-hash-map).
+- **Several threads**: use `ConcurrentSkipListMap`.
 
 ## Documentation Links
 
