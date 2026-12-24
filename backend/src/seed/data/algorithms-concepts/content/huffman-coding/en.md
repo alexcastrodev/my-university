@@ -1,179 +1,112 @@
 ---
-version: 1.0
-updatedAt: 2026-08-14
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand Huffman coding — the greedy algorithm that builds an optimal *prefix-free* binary code for a set of characters from their frequencies, merging the two least-frequent symbols bottom-up with a min-priority queue until a single trie remains — and why that greedy trie-building process is provably optimal, not just a good heuristic.
+In a common text file, each letter takes 8 bits. The `e`, which appears all the time, takes the same as the `z`. It is a waste.
+
+**Huffman** coding gives short codes to common letters, and long codes to rare ones. I used it on the English text of the algorithm lessons on this site, in Java 25:
+
+| Content | Size |
+|---|---|
+| Original text | 861 KB |
+| With Huffman | **538 KB** (63%) |
+| With `Deflater`, the method of zip | 298 KB (35%) |
+
+The space received the code `111`, with 3 bits. The `e`, `1100`. And the `z`, `1010100110`, with 10.
+
+This lesson shows how to build these codes, and what zip does beyond this.
 
 ## Use Cases
 
-- Compacting a data file by giving frequent characters short binary codewords and infrequent characters long ones, instead of spending the same fixed number of bits on every character.
-- General-purpose lossless compression of *any* bytestream (text, genomic data, bitmaps) — Sedgewick and Wayne note it is effective well beyond natural-language files because it only depends on the frequency distribution of the input's byte values, not on what those bytes mean.
-- As one clear worked example (alongside activity-selection) of proving a greedy algorithm correct via the greedy-choice property and optimal substructure, rather than trusting the "seems right" intuition — Huffman's algorithm needs both an exchange-argument proof (Lemma 15.2) and an optimal-substructure argument (Lemma 15.3) before it can be trusted.
+- It is a part of the formats ZIP, gzip, PNG and JPEG.
+- HTTP/2 uses a fixed Huffman table to reduce headers.
 
 ## Deep Dive
 
-### Prefix-free codes: why "no codeword is a prefix of another" matters
+### Codes without separation
 
-Cormen, Leiserson, Rivest, and Stein's running example: a 100,000-character file over a 6-character alphabet `a–f`, with frequencies (in thousands) `a:45 b:13 c:12 d:16 e:9 f:5`. A fixed-length code needs `⌈lg 6⌉ = 3` bits per character (`a=000, b=001, c=010, d=011, e=100, f=101`), costing `300,000` bits total. A variable-length code that gives short codewords to frequent characters and long codewords to rare ones — `a=0, b=101, c=100, d=111, e=1101, f=1100` — costs only
+If `a` is `0` and `b` is `01`, what is `01`? It could be `b`, or `a` followed by something else. The rule that avoids this: **no code is the beginning of another**. Then you can write everything together, without separators.
 
+It is easy to guarantee this with a tree. Each letter stays at the end of a branch. Left is `0`, right is `1`. As no letter is in the middle of the path to another, no code starts another.
+
+### Join the two rarest
+
+1. Count how many times each letter appears.
+2. Take the two rarest, and join them in a new node, with the sum.
+3. Put the node back, and repeat until there is only one.
+
+The rare ones are joined first, and stay at the bottom, with long codes.
+
+For `abracadabra`: a appears 5 times, b 2, r 2, c 1 and d 1.
+
+```mermaid
+graph TD
+  R["11"] -->|0| A["a: 5"]
+  R -->|1| N1["6"]
+  N1 -->|0| B["b: 2"]
+  N1 -->|1| N2["4"]
+  N2 -->|0| RR["r: 2"]
+  N2 -->|1| N3["2"]
+  N3 -->|0| C["c: 1"]
+  N3 -->|1| D["d: 1"]
 ```
-(45·1 + 13·3 + 12·3 + 16·3 + 9·4 + 5·4) · 1,000 = 224,000 bits
-```
 
-a savings of about 25%, and (per Cormen) this is in fact the optimal character code for this file.
+The codes: a `0`, b `10`, r `110`, c `1110`, d `1111`. The word takes **23 bits**, instead of 88.
 
-A code with this property — no codeword is a prefix of any other codeword — is called **prefix-free**. Sedgewick and Wayne motivate the same idea from the decoding side: encode `A B R A C A D A B R A !` by assigning `A=0, B=1, R=00, C=01, D=10, !=11`. Dropping the delimiting blanks, `0` (A's code) is a prefix of `00` (R's code), so the bitstring `01000010100100011` can be decoded as `C R R D D C R C B` or several other strings — it is genuinely ambiguous. Switch to a prefix-free assignment instead — `A=0, B=11111, C=110, D=100, R=1110, !=101` — and the 30-bit string `011111110011001000111111100101` decodes only one way: `A B R A C A D A B R A !`. No delimiters are ever needed, because the codeword that begins an encoded file is always unambiguous: identify it, translate it, and repeat on the remainder. Cormen's own decoding example works the same way — the string `100011001101` parses uniquely as `100 · 0 · 1100 · 1101`, decoding to `cafe`.
-
-A binary tree whose leaves are the characters represents a prefix-free code directly: interpret a character's codeword as the root-to-leaf path, `0` for "go left" and `1` for "go right." An optimal code's tree is always a *full* binary tree (every non-leaf has exactly two children) — a tree with `|C|` leaves has exactly `|C| - 1` internal nodes. For a tree `T`, the number of bits needed to encode the file is its cost
-
-```
-B(T) = Σ (c.freq · dT(c))   over all characters c
-```
-
-where `dT(c)` is the depth of `c`'s leaf — also the length of `c`'s codeword.
-
-### The trie in code: building it, encoding with it, decoding with it (Sedgewick)
-
-Sedgewick and Wayne represent the code as a trie, using this node type (`freq` drives construction; `ch` is meaningful only at leaves):
+### The code
 
 ```java
-private static class Node implements Comparable<Node>
-{ // Huffman trie node
-   private char ch;   // unused for internal nodes
-   private int freq; // unused for expand
-   private final Node left, right;
+sealed interface Node { long count(); }
+record Leaf(char letter, long count) implements Node {}
+record Pair(Node left, Node right, long count) implements Node {}
 
-    Node(char ch, int freq, Node left, Node right)
-    {
-       this.ch    = ch;
-       this.freq = freq;
-       this.left = left;
-       this.right = right;
+static Map<Character, String> codes(String text) {
+    var counts = new TreeMap<Character, Long>();
+    for (char c : text.toCharArray()) counts.merge(c, 1L, Long::sum);
+
+    var queue = new PriorityQueue<Node>(Comparator.comparingLong(Node::count));
+    counts.forEach((letter, count) -> queue.add(new Leaf(letter, count)));
+    while (queue.size() > 1) {                     // join the two rarest
+        Node a = queue.remove(), b = queue.remove();
+        queue.add(new Pair(a, b, a.count() + b.count()));
     }
-    public boolean isLeaf()
-    { return left == null && right == null; }
-    public int compareTo(Node that)
-    { return this.freq - that.freq; }
+    var codes = new TreeMap<Character, String>();
+    if (!queue.isEmpty()) walk(queue.remove(), "", codes);
+    return codes;
 }
-```
 
-Building the coding table from a finished trie is a simple recursive walk, appending `'0'` going left and `'1'` going right until a leaf is reached:
-
-```java
-private static void buildCode(String[] st, Node x, String s)
-{ // Make a lookup table from trie (recursive).
-   if (x.isLeaf())
-   { st[x.ch] = s; return; }
-   buildCode(st, x.left, s + '0');
-   buildCode(st, x.right, s + '1');
-}
-```
-
-Expansion (decoding) is symmetric and needs no lookup table at all — just walk the trie bit by bit from the root, moving right on a `1` bit and left on a `0` bit, and output the character whenever a leaf is reached, then restart at the root:
-
-```java
-Node x = root;
-while (!x.isLeaf())
-    if (BinaryStdIn.readBoolean()) x = x.right;
-    else x = x.left;
-BinaryStdOut.write(x.ch);
-```
-
-Sedgewick and Wayne call this simplicity of expansion "one reason for the popularity of prefix-free codes in general and Huffman compression in particular."
-
-### Huffman's greedy algorithm: merging the two least-frequent nodes with a min-priority queue
-
-Huffman's algorithm builds the trie bottom-up: start with `|C|` leaves (one per character), and repeatedly extract the two lowest-frequency nodes from a min-priority queue, merge them under a new internal node whose frequency is their sum, and reinsert that node — until one node (the root) remains. Cormen's pseudocode:
-
-```
-HUFFMAN(C)
- 1  n = |C|
- 2  Q = C
- 3  for i = 1 to n - 1
- 4      allocate a new node z
- 5      x = EXTRACT-MIN(Q)
- 6      y = EXTRACT-MIN(Q)
- 7      z.left = x
- 8      z.right = y
- 9      z.freq = x.freq + y.freq
-10      INSERT(Q, z)
-11  return EXTRACT-MIN(Q)   // the root of the tree is the only node left
-```
-
-Sedgewick and Wayne's `buildTrie()` is the same algorithm using a `MinPQ<Node>` (ordered by `compareTo`, i.e. by `freq`):
-
-```java
-private static Node buildTrie(int[] freq)
-{
-    // Initialize priority queue with singleton trees.
-    MinPQ<Node> pq = new MinPQ<Node>();
-    for (char c = 0; c < R; c++)
-       if (freq[c] > 0)
-          pq.insert(new Node(c, freq[c], null, null));
-
-    while (pq.size() > 1)
-    { // Merge two smallest trees.
-       Node x = pq.delMin();
-       Node y = pq.delMin();
-       Node parent = new Node('\0', x.freq + y.freq, x, y);
-       pq.insert(parent);
+static void walk(Node node, String path, Map<Character, String> codes) {
+    switch (node) {
+        case Leaf leaf -> codes.put(leaf.letter(), path.isEmpty() ? "0" : path);
+        case Pair pair -> { walk(pair.left(), path + "0", codes); walk(pair.right(), path + "1", codes); }
     }
-    return pq.delMin();
 }
 ```
 
-With `Q` implemented as a binary min-heap (see the binary-heaps-and-heapsort concept), `BUILD-MIN-HEAP` initializes `Q` in `O(n)`, and each of the `n - 1` loop iterations does `O(1)` heap operations at `O(lg n)` each, so `HUFFMAN` runs in `O(n lg n)` total on `n` characters.
+The [heap](binary-heaps-and-heapsort) says which are the two rarest. If the text has only one different letter, its code would be empty, so the program uses `0`.
 
-Working through Cormen's `a:45 b:13 c:12 d:16 e:9 f:5` example, the five merges (each step combining the two lowest-frequency nodes currently in the queue) are: `f:5 + e:9 = 14`, then `c:12 + b:13 = 25`, then `14 + d:16 = 30`, then `25 + 30 = 55`, then `a:45 + 55 = 100`. The resulting tree is exactly the optimal tree from Figure 15.5(b), giving codewords `a=0, b=101, c=100, d=111, e=1101, f=1100`:
+### Why it is the best
 
-```viz
-type: tree
-insert root 100 | Root — total frequency 100 (all 100,000 characters, in thousands). Formed by the final merge.
-insert a a:45 parent=root side=left | Merged last (a:45 + 55 = 100) -- shortest codeword, "0".
-insert r55 55 parent=root side=right | Merges the 25-node and the 30-node (55 = 25 + 30).
-insert r25 25 parent=r55 side=left | Merges c and b (25 = c:12 + b:13).
-insert r30 30 parent=r55 side=right | Merges the 14-node and d (30 = 14 + d:16).
-insert c c:12 parent=r25 side=left | Codeword "100".
-insert b b:13 parent=r25 side=right | Codeword "101".
-insert r14 14 parent=r30 side=left | The very first merge -- f and e are the two lowest-frequency leaves (14 = f:5 + e:9).
-insert d d:16 parent=r30 side=right | Codeword "111".
-insert f f:5 parent=r14 side=left | Codeword "1100" -- longest codeword, tied with e.
-insert e e:9 parent=r14 side=right | Codeword "1101".
-```
+It is a [greedy](greedy-algorithms-activity-selection) algorithm that can be proved. In a best tree, the two rarest letters can be at the bottom, side by side: if a more common one were there, exchanging them would not make the text longer. So joining them first does no harm.
 
-### Proving optimality: greedy-choice property, optimal substructure, and an inductive proof
+No other code that gives a fixed code to each letter makes the text smaller.
 
-Cormen splits the correctness proof into two lemmas. **Lemma 15.2 (greedy-choice property)**: if `x` and `y` are the two lowest-frequency characters in `C`, there is an optimal prefix-free code in which `x` and `y` are sibling leaves of the same, maximum depth. The proof is an exchange argument: take any optimal tree `T`, let `a` and `b` be its two sibling leaves of maximum depth, and swap `x` into `a`'s position and `y` into `b`'s position. Each swap cannot increase cost — `(a.freq - x.freq)(dT(a) - dT(x)) ≥ 0` because `x` has minimum frequency and `a` has maximum depth — so the resulting tree `T''` is still optimal, and now has `x` and `y` as sibling leaves.
+### What zip does beyond this
 
-**Lemma 15.3 (optimal substructure)**: let `C'` be `C` with `x` and `y` replaced by a single merged character `z` (`z.freq = x.freq + y.freq`), and let `T'` be an optimal tree for `C'`. Then the tree `T` obtained by expanding `z` back into an internal node with children `x` and `y` is optimal for `C`. This follows because `B(T) = B(T') + x.freq + y.freq` — merging/unmerging a pair of sibling leaves changes the total cost by exactly the fixed amount `x.freq + y.freq`, so an optimal `T'` cannot fail to produce an optimal `T`. **Theorem 15.4**, that `HUFFMAN` produces an optimal prefix-free code, follows immediately from the two lemmas.
+Huffman looks at each letter alone. It does not see that the word `algorithm` appears 658 times. The `Deflater` first exchanges repetitions for "copy 9 letters from 200 positions back", and **then** uses Huffman. That is where the 35% comes from.
 
-Sedgewick and Wayne give the same result as an induction (**Proposition U**), on the number of symbols `r`: assuming Huffman's algorithm is optimal for fewer than `r` symbols, let `(si, fi)` and `(sj, fj)` be the first two symbols merged into `(s*, fi + fj)` at depth `d`. Because merging changes weighted path length by exactly `fi + fj` regardless of which optimal tree it's done in (`W(TH) = W(TH*) + (fi + fj)` and `W(T) = W(T*) + (fi + fj)`), and `TH*` is optimal by the inductive hypothesis, it follows that `W(TH) ≤ W(T)` for any tree `T` — so `TH` is optimal. This rests on **Proposition T**: for any prefix-free code, the length of the encoded bitstring equals the tree's *weighted external path length* — frequency times depth, summed over all leaves. Sedgewick and Wayne verify this directly on the `it was the best of times it was the worst of times` example: one leaf at distance 2 (`SP`, frequency 11), three at distance 3 (`e s t`, total frequency 19), three at distance 4 (`w o i`, total frequency 10), five at distance 5 (`r f h m a`, total frequency 9), two at distance 6 (`LF b`, total frequency 2):
+### What does not compress
 
-```
-2·11 + 3·19 + 4·10 + 5·9 + 6·2 = 176 bits
-```
-
-exactly the length of the Huffman-encoded bitstring for that input.
-
-### Compression ratios in practice
-
-Because a compressed file cannot be decoded without the trie, Sedgewick and Wayne write the trie itself onto the bitstream (a preorder traversal: `0` for an internal node, `1` followed by the 8-bit character for a leaf), which the decoder reads back with a matching recursive `readTrie()`. That overhead matters most on small inputs:
-
-- `ABRACADABRA!` (12 characters, 96 bits as 8-bit ASCII): the Huffman-compressed output is **120 bits** — a compression *ratio of 125%*, i.e. larger than the original, because 59 bits go to encoding the trie and 32 bits to the character count.
-- `it was the best of times it was the worst of times` (51 characters, 408 bits as 8-bit ASCII): compressed to **352 bits**, ratio 86%, even after 137 bits of trie and 32 bits of count.
-- A virus genome file (50,000 bits): Huffman compression uses 12,576 bits, just 40 bits more than a custom fixed 2-bit code (12,536 bits) — because the four genomic letters occur with nearly equal frequency, Huffman's trie ends up balanced and effectively rediscovers the 2-bit code on its own.
-- A bitmap (1,536 bits): Huffman uses 816 bits versus 1,144 bits for run-length encoding, 29% fewer bits; on a higher-resolution bitmap (6,144 bits) the gap narrows to 11% (2,032 vs. 2,296 bits).
-- The entire text of *Tale of Two Cities* (5,812,552 bits): compresses to 3,043,928 bits, a ratio of 52%.
+One million random bytes, after Huffman, still had one million. If all appear the same number of times, there is no common letter to benefit. The same happens with files that are already compressed, such as JPEG and MP4.
 
 ## Trade-offs
 
-- **Prefix-free doesn't happen by accident.** Assigning the shortest codewords to the most frequent characters is not automatically prefix-free — Sedgewick and Wayne's naive attempt (`A=0, R=00, ...`) fails because `0` is a prefix of `00`, making the encoded bitstring genuinely ambiguous without delimiters. Only an explicit trie construction, where every character sits at a leaf, guarantees the property.
-- **Two-pass, not streaming.** Building the trie requires knowing every character's frequency in advance, so the input must be read once to tabulate frequencies and a second time to compress — Sedgewick and Wayne call this out explicitly: "Huffman encoding is a two-pass algorithm."
-- **The code has to be paid for too.** A Huffman-compressed file must also carry its own trie, or it can't be decoded. For small inputs that overhead can outweigh the savings entirely — `ABRACADABRA!` compresses to 125% of its original size — while for large inputs (*Tale of Two Cities*, 52%) the trie's fixed cost is amortized away. The real savings figure is only accurate once the trie's encoding cost is counted alongside the compressed bitstring.
-- **Optimal, but not unique.** Huffman's method doesn't specify how to break ties between nodes of equal frequency, nor which merged child goes left versus right; Cormen notes that swapping a node's children "yields a different code of the same cost." Different implementations can produce different Huffman codes for the same input, all equally optimal in total bit count.
-- **"Optimal prefix-free code" is a narrower guarantee than "best possible compression."** On the genomic-data example, Huffman needs 40 more bits than a hand-built fixed 2-bit code, because Huffman's guarantee only covers prefix-free codes built with its own self-describing trie overhead — a domain-specific fixed scheme that doesn't need to transmit any code description at all can still edge it out.
+- **The table goes along**: whoever reads needs the codes. In small texts, it can take more than what you saved. The sizes above do not count it.
+- **Two passes**: one to count, another to write. For continuous data, use a fixed table or blocks.
+- **Whole bits**: a letter that appears 99% of the time would deserve less than 1 bit. Arithmetic coding and ANS, used by Zstandard, can do this.
+- **Do not write your own**: use `java.util.zip`, or a library with Zstandard. This lesson is for understanding what they do.
 
 ## Documentation Links
 
