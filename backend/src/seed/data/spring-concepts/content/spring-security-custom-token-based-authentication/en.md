@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -115,10 +115,10 @@ sequenceDiagram
     B->>A: POST /otp/check {username, code}
     A-->>B: 200 OK (valid) / 403 Forbidden
     B->>B: sign a JWT with the username claim
-    B-->>C: Authorization: eyJhbGciOi...
+    B-->>C: Authorization: Bearer eyJhbGciOi...
 
     Note over C,A: Step 3 — every subsequent request
-    C->>B: GET /test<br/>Authorization: <jwt>
+    C->>B: GET /test<br/>Authorization: Bearer <jwt>
     B->>B: verify signature locally,<br/>build Authentication, set SecurityContext
     B-->>C: 200 OK "Test"
 ```
@@ -143,17 +143,18 @@ otherwise wide open:
 
 ```java
 @Configuration
-public class ProjectConfig extends WebSecurityConfigurerAdapter {
+public class ProjectConfig {
 
     @Bean
-    public PasswordEncoder passwordEncoder() {
+    PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
     }
 
-    @Override
-    protected void configure(HttpSecurity http) throws Exception {
-        http.csrf().disable();
-        http.authorizeRequests().anyRequest().permitAll();
+    @Bean
+    SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+        http.csrf(AbstractHttpConfigurer::disable)
+            .authorizeHttpRequests(requests -> requests.anyRequest().permitAll());
+        return http.build();
     }
 }
 ```
@@ -184,59 +185,48 @@ The OTP itself comes from `SecureRandom.getInstanceStrong()` — not
 `Math.random()`, not `new Random()` — because it is a credential:
 
 ```java
+private static final SecureRandom RANDOM = new SecureRandom();
+
 public static String generateCode() {
-    try {
-        SecureRandom random = SecureRandom.getInstanceStrong();
-        int c = random.nextInt(9000) + 1000;   // 1000..9999
-        return String.valueOf(c);
-    } catch (NoSuchAlgorithmException e) {
-        throw new RuntimeException("Problem when generating the random code.");
-    }
+    return String.valueOf(RANDOM.nextInt(9000) + 1000);   // 1000..9999
 }
 ```
 
-`/otp/check` answers with a *status code*, not a body — `200 OK` when the stored
-code matches, `403 Forbidden` otherwise. That choice is what makes the proxy on
-the other side trivial.
+**A four-digit code needs a limit of attempts.** The book has no limit. On my computer, a program tried the 9000 codes in 1.7 seconds and found the right one. The book also accepts the same code more than once. In `/otp/check`:
+
+- block the code after 5 wrong attempts, and ask for the password again;
+- make the code expire in a few minutes;
+- delete the code when it is used.
+
+`/otp/check` answers only with a status: `200` when the code is right and `403` when it is not.
 
 ### The proxy: how the business server asks the authentication server
 
-Before any `AuthenticationProvider` can be written, the business logic server
-needs a way to reach the other application. That's a `RestTemplate` bean plus a
-thin component, with the base URL injected from properties:
+The business logic server calls the other one with `RestClient`. `exchange` returns `false` for a 403. With the `RestTemplate` of the book, the 403 throws an exception, and the line that treats a wrong code never runs:
 
 ```java
 @Component
 public class AuthenticationServerProxy {
 
-    @Autowired
-    private RestTemplate rest;
+    private final RestClient client;
 
-    @Value("${auth.server.base.url}")
-    private String baseUrl;
+    public AuthenticationServerProxy(
+            RestClient.Builder builder,
+            @Value("${auth.server.base.url}") String baseUrl) {
+        this.client = builder.baseUrl(baseUrl).build();
+    }
 
-    public void sendAuth(String username, String password) {
-        String url = baseUrl + "/user/auth";
-
-        var body = new User();
-        body.setUsername(username);
-        body.setPassword(password);
-
-        var request = new HttpEntity<>(body);
-        rest.postForEntity(url, request, Void.class);
+    public boolean sendAuth(String username, String password) {
+        return accepted("/user/auth", Map.of("username", username, "password", password));
     }
 
     public boolean sendOTP(String username, String code) {
-        String url = baseUrl + "/otp/check";
+        return accepted("/otp/check", Map.of("username", username, "code", code));
+    }
 
-        var body = new User();
-        body.setUsername(username);
-        body.setCode(code);
-
-        var request = new HttpEntity<>(body);
-        var response = rest.postForEntity(url, request, Void.class);
-
-        return response.getStatusCode().equals(HttpStatus.OK);
+    private boolean accepted(String path, Map<String, String> body) {
+        return client.post().uri(path).body(body)
+            .exchange((request, response) -> response.getStatusCode().is2xxSuccessful());
     }
 }
 ```
@@ -244,7 +234,7 @@ public class AuthenticationServerProxy {
 ```properties
 server.port=9090
 auth.server.base.url=http://localhost:8080
-jwt.signing.key=ymLTU8rq83...
+jwt.signing.key=${JWT_SIGNING_KEY}
 ```
 
 ### Two `Authentication` types, two providers — and why the two-arg constructor matters
@@ -282,12 +272,14 @@ between them. The username/password provider does not finish authentication — 
 only triggers the OTP, so it returns an unauthenticated token:
 
 ```java
-@Component
 public class UsernamePasswordAuthenticationProvider
     implements AuthenticationProvider {
 
-    @Autowired
-    private AuthenticationServerProxy proxy;
+    private final AuthenticationServerProxy proxy;
+
+    public UsernamePasswordAuthenticationProvider(AuthenticationServerProxy proxy) {
+        this.proxy = proxy;
+    }
 
     @Override
     public Authentication authenticate(Authentication authentication)
@@ -296,9 +288,10 @@ public class UsernamePasswordAuthenticationProvider
         String username = authentication.getName();
         String password = String.valueOf(authentication.getCredentials());
 
-        proxy.sendAuth(username, password);
-
-        return new UsernamePasswordAuthenticationToken(username, password);
+        if (!proxy.sendAuth(username, password)) {
+            throw new BadCredentialsException("Bad credentials.");
+        }
+        return new UsernamePasswordAuthenticationToken(username, null);
     }
 
     @Override
@@ -312,11 +305,13 @@ The OTP provider is the one that actually decides — proxy the check, and eithe
 return an `Authentication` or throw:
 
 ```java
-@Component
 public class OtpAuthenticationProvider implements AuthenticationProvider {
 
-    @Autowired
-    private AuthenticationServerProxy proxy;
+    private final AuthenticationServerProxy proxy;
+
+    public OtpAuthenticationProvider(AuthenticationServerProxy proxy) {
+        this.proxy = proxy;
+    }
 
     @Override
     public Authentication authenticate(Authentication authentication)
@@ -328,7 +323,7 @@ public class OtpAuthenticationProvider implements AuthenticationProvider {
         boolean result = proxy.sendOTP(username, code);
 
         if (result) {
-            return new OtpAuthentication(username, code);
+            return new OtpAuthentication(username, null);
         } else {
             throw new BadCredentialsException("Bad credentials.");
         }
@@ -360,44 +355,51 @@ filters and `OncePerRequestFilter.shouldNotFilter()`.
 in by whether a `code` header is present:
 
 ```java
-@Component
 public class InitialAuthenticationFilter extends OncePerRequestFilter {
 
-    @Autowired
-    private AuthenticationManager manager;
+    private final AuthenticationManager manager;
+    private final SecretKey key;
 
-    @Value("${jwt.signing.key}")
-    private String signingKey;
+    public InitialAuthenticationFilter(AuthenticationManager manager, SecretKey key) {
+        this.manager = manager;
+        this.key = key;
+    }
 
     @Override
     protected void doFilterInternal(
             HttpServletRequest request,
             HttpServletResponse response,
-            FilterChain filterChain)
-                throws ServletException, IOException {
+            FilterChain filterChain) {
 
         String username = request.getHeader("username");
         String password = request.getHeader("password");
         String code = request.getHeader("code");
 
-        if (code == null) {
-            Authentication a =
-                new UsernamePasswordAuthentication(username, password);
-            manager.authenticate(a);
-        } else {
-            Authentication a = new OtpAuthentication(username, code);
-            a = manager.authenticate(a);
-
-            SecretKey key = Keys.hmacShaKeyFor(
-                signingKey.getBytes(StandardCharsets.UTF_8));
-
-            String jwt = Jwts.builder()
-                .setClaims(Map.of("username", username))
-                .signWith(key)
-                .compact();
-
-            response.setHeader("Authorization", jwt);
+        if (username == null || (password == null && code == null)) {
+            response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+            return;
         }
+
+        try {
+            if (code == null) {
+                manager.authenticate(new UsernamePasswordAuthentication(username, password));
+                return;
+            }
+            manager.authenticate(new OtpAuthentication(username, code));
+        } catch (AuthenticationException e) {
+            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+            return;
+        }
+
+        Instant now = Instant.now();
+        String jwt = Jwts.builder()
+            .subject(username)
+            .issuedAt(Date.from(now))
+            .expiration(Date.from(now.plus(Duration.ofMinutes(15))))
+            .signWith(key)
+            .compact();
+
+        response.setHeader("Authorization", "Bearer " + jwt);
     }
 
     @Override
@@ -407,16 +409,9 @@ public class InitialAuthenticationFilter extends OncePerRequestFilter {
 }
 ```
 
-Two things to notice. First, neither branch calls
-`filterChain.doFilter(...)` — `/login` is terminal, handled entirely by the
-filter, with no controller behind it. Second, the JWT is only ever built on the
-line *after* `manager.authenticate(a)` returns; since `OtpAuthenticationProvider`
-throws on a bad code, an invalid OTP can never reach the token-minting code.
+The filter does not call `filterChain.doFilter(...)`, because it answers `/login` by itself. The token is only created after `manager.authenticate(...)` returns, so a wrong code never receives one.
 
-The signing key is symmetric and known only to the business logic server — the
-same key signs and later verifies. The book flags, as an exercise, that a
-real system would use a *per-user* key, because then invalidating every token
-for one user is a single key rotation.
+**Treat the exception inside the filter.** This filter comes before the one that translates security errors. Without the `catch`, the exception leaves the chain and becomes a server error.
 
 ### The bearer-token filter: validating without asking anyone
 
@@ -425,11 +420,13 @@ for one user is a single key rotation.
 signature, rebuilds an `Authentication`, and puts it in the `SecurityContext`:
 
 ```java
-@Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
-    @Value("${jwt.signing.key}")
-    private String signingKey;
+    private final SecretKey key;
+
+    public JwtAuthenticationFilter(SecretKey key) {
+        this.key = key;
+    }
 
     @Override
     protected void doFilterInternal(
@@ -438,23 +435,25 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             FilterChain filterChain)
                 throws ServletException, IOException {
 
-        String jwt = request.getHeader("Authorization");
+        String header = request.getHeader("Authorization");
 
-        SecretKey key = Keys.hmacShaKeyFor(
-            signingKey.getBytes(StandardCharsets.UTF_8));
+        if (header != null && header.startsWith("Bearer ")) {
+            try {
+                Claims claims = Jwts.parser()
+                    .verifyWith(key)
+                    .build()
+                    .parseSignedClaims(header.substring(7))
+                    .getPayload();
 
-        Claims claims = Jwts.parserBuilder()
-            .setSigningKey(key)
-            .build()
-            .parseClaimsJws(jwt)
-            .getBody();
-
-        String username = String.valueOf(claims.get("username"));
-
-        GrantedAuthority a = new SimpleGrantedAuthority("user");
-        var auth = new UsernamePasswordAuthentication(username, null, List.of(a));
-
-        SecurityContextHolder.getContext().setAuthentication(auth);
+                var context = SecurityContextHolder.createEmptyContext();
+                context.setAuthentication(new UsernamePasswordAuthentication(
+                    claims.getSubject(), null, List.of(new SimpleGrantedAuthority("user"))));
+                SecurityContextHolder.setContext(context);
+            } catch (JwtException | IllegalArgumentException e) {
+                response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                return;
+            }
+        }
 
         filterChain.doFilter(request, response);
     }
@@ -466,52 +465,51 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 }
 ```
 
-`parseClaimsJws()` both parses and *verifies*: a tampered token throws rather
-than returning bad claims. The three-argument `UsernamePasswordAuthentication`
-constructor is used here on purpose — this instance is finished, authenticated,
-and carries authorities, so no provider is consulted at all. Contrast this with
-HTTP Basic and form login (`spring-security-http-basic-and-form-login`): same
-`SecurityContext` destination, completely different mechanism getting there — no
-`AuthenticationManager`, no credential comparison, no session.
+`parseSignedClaims()` checks the signature and the expiration. I tested the filter with these requests:
+
+| Request to `/test` | Status |
+|---|---|
+| valid token | 200 |
+| no token | 401 |
+| changed token | 401 |
+| expired token | 401 |
+| text that is not a token | 401 |
+
+Without a token, the filter lets the request continue, and the rule `authenticated()` answers.
 
 ### Wiring both filters into the configuration
 
-Five things have to line up: both filters in the chain, CSRF off, both providers
-registered with the `AuthenticationManager`, every request authenticated, and the
-`AuthenticationManager` published as a bean so the filter can inject it.
+The filters are created here, and are not Spring beans. Spring Boot also registers every filter bean outside the security chain. The key must have at least 32 bytes: with a short one, the application does not start (`WeakKeyException`).
 
 ```java
 @Configuration
-public class SecurityConfig extends WebSecurityConfigurerAdapter {
+public class SecurityConfig {
 
-    @Autowired private InitialAuthenticationFilter initialAuthenticationFilter;
-    @Autowired private JwtAuthenticationFilter jwtAuthenticationFilter;
-    @Autowired private OtpAuthenticationProvider otpAuthenticationProvider;
-    @Autowired private UsernamePasswordAuthenticationProvider
-        usernamePasswordAuthenticationProvider;
-
-    @Override
-    protected void configure(AuthenticationManagerBuilder auth) {
-        auth.authenticationProvider(otpAuthenticationProvider)
-            .authenticationProvider(usernamePasswordAuthenticationProvider);
-    }
-
-    @Override
-    protected void configure(HttpSecurity http) throws Exception {
-        http.csrf().disable();
-
-        http.addFilterAt(
-                initialAuthenticationFilter, BasicAuthenticationFilter.class)
-            .addFilterAfter(
-                jwtAuthenticationFilter, BasicAuthenticationFilter.class);
-
-        http.authorizeRequests().anyRequest().authenticated();
-    }
-
-    @Override
     @Bean
-    protected AuthenticationManager authenticationManager() throws Exception {
-        return super.authenticationManager();
+    AuthenticationManager authenticationManager(AuthenticationServerProxy proxy) {
+        return new ProviderManager(
+            new OtpAuthenticationProvider(proxy),
+            new UsernamePasswordAuthenticationProvider(proxy));
+    }
+
+    @Bean
+    SecurityFilterChain filterChain(
+            HttpSecurity http,
+            AuthenticationManager manager,
+            @Value("${jwt.signing.key}") String signingKey) throws Exception {
+
+        SecretKey key = Keys.hmacShaKeyFor(signingKey.getBytes(StandardCharsets.UTF_8));
+
+        http.csrf(AbstractHttpConfigurer::disable)
+            .addFilterAt(
+                new InitialAuthenticationFilter(manager, key), BasicAuthenticationFilter.class)
+            .addFilterAfter(
+                new JwtAuthenticationFilter(key), BasicAuthenticationFilter.class)
+            .authorizeHttpRequests(requests -> requests.anyRequest().authenticated())
+            .exceptionHandling(errors -> errors.authenticationEntryPoint(
+                new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)));
+
+        return http.build();
     }
 }
 ```
@@ -541,10 +539,10 @@ curl -H "username:danielle" -H "password:12345" \
 curl -v -H "username:danielle" -H "code:6271" \
   http://localhost:9090/login
 # < HTTP/1.1 200
-# < Authorization: eyJhbGciOiJIUzI1NiJ9.eyJ1c2VybmFtZSI6ImRhbmllbGxlIn0.wg6LFP...
+# < Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJ1c2VybmFtZSI6ImRhbmllbGxlIn0.wg6LFP...
 
 # 3. the token opens the protected endpoint
-curl -H "Authorization:eyJhbGciOiJIUzI1NiJ9.eyJ1c2VybmFtZSI6ImRhbmllbGxlIn0.wg6LFP..." \
+curl -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJ1c2VybmFtZSI6ImRhbmllbGxlIn0.wg6LFP..." \
   http://localhost:9090/test
 # Test
 ```
@@ -570,56 +568,11 @@ the final Java 7-compatible line — 0.14.0 and later require Java 8+):
 | `.getBody()` | `.getPayload()` |
 | `setSubject`/`setExpiration`/`setIssuedAt` | `subject()`/`expiration()`/`issuedAt()` |
 
-So the same two operations, written against the current library:
+The examples of this lesson use the current names, with jjwt 0.13.0. Besides `jjwt-api`, add `jjwt-impl` and `jjwt-jackson` with `runtime` scope.
 
-```java
-String jwt = Jwts.builder()
-    .claim("username", username)
-    .issuedAt(Date.from(now))
-    .expiration(Date.from(now.plus(Duration.ofMinutes(15))))
-    .signWith(key)
-    .compact();
+### Book vs. today: Spring Security
 
-Claims claims = Jwts.parser()
-    .verifyWith(key)
-    .build()
-    .parseSignedClaims(jwt)
-    .getPayload();
-```
-
-The runtime-scoped `jjwt-impl` and a JSON provider (`jjwt-jackson` or
-`jjwt-gson`) are still required alongside `jjwt-api`. `Keys.hmacShaKeyFor(byte[])`
-still exists and still throws `WeakKeyException` for anything under 256 bits, per
-RFC 7518 §3.2 — so the book's truncated `jwt.signing.key=ymLTU8rq83…` must in
-practice be at least 32 bytes of real entropy, and RFC 8725 §3.5 is explicit that
-a human-memorizable password must never be used directly as an HMAC key. The
-`jakarta.xml.bind` / `jaxb-runtime` dependencies the book adds "if you use Java 10
-or above" are no longer needed for current jjwt on a modern JDK.
-
-### Book vs. today: the Spring Security scaffolding around it
-
-Independent of jjwt, both applications' configuration is written in a style that
-no longer compiles on Spring Security 6+:
-
-- `WebSecurityConfigurerAdapter` was deprecated in 5.7 and removed in 6.0 — a
-  `SecurityFilterChain` `@Bean` taking `HttpSecurity` replaces both `configure()`
-  overrides.
-- `authorizeRequests()` gives way to `authorizeHttpRequests()`, and the Lambda
-  DSL becomes mandatory in Spring Security 7 (no-arg configurer calls and `.and()`
-  chaining are both going away), per the current migration guide. `csrf().disable()`
-  becomes `csrf(AbstractHttpConfigurer::disable)`.
-- Overriding `authenticationManager()` is replaced by either building a
-  `ProviderManager` from your providers directly, or injecting
-  `AuthenticationConfiguration` and returning `config.getAuthenticationManager()`.
-- `javax.servlet.*` became `jakarta.servlet.*`. `OncePerRequestFilter`,
-  `doFilterInternal()`, and `shouldNotFilter()` are otherwise unchanged — verified
-  against the current Spring Framework javadoc — as are `addFilterAt()` /
-  `addFilterAfter()` with `BasicAuthenticationFilter.class` as the anchor.
-- `SecurityContextHolder.getContext().setAuthentication(auth)` — used by
-  `JwtAuthenticationFilter` — is now explicitly discouraged in the reference docs
-  in favor of `SecurityContextHolder.createEmptyContext()`, setting the
-  authentication on that fresh context, then `SecurityContextHolder.setContext(...)`,
-  to avoid races against other threads sharing the context.
+The book extends `WebSecurityConfigurerAdapter`, imports `javax.servlet` and joins the calls with `.and()`. None of this compiles today. The examples above already use a `SecurityFilterChain` bean, `jakarta.servlet` and lambdas.
 
 ### Book vs. today: this is the problem OAuth 2 standardizes
 
@@ -660,12 +613,7 @@ the *standard* version of what was just built by hand. Do not ship these classes
 
 ## Trade-offs
 
-- **A signed JWT with no `exp` claim never expires.** The book's payload is
-  `{"username": "danielle"}` and nothing else, so a leaked token is valid
-  forever — which quietly forfeits two of the five advantages the chapter itself
-  lists for tokens (short lifetime, invalidation). Any real implementation needs
-  at least `exp`, and a parser that enforces it. RFC 8725 additionally pushes for
-  validating `alg` and `aud`; a self-signed, single-audience token skips both.
+- **A signed JWT with no `exp` claim never expires.** The token of the book has only the username, so a stolen one works forever. The example above expires in 15 minutes.
 - **One symmetric signing key for all users is the simplest thing and the least
   revocable.** The book says so outright and leaves per-user keys as an exercise:
   with a shared key, revoking one user's tokens means rotating the key for
@@ -689,10 +637,7 @@ the *standard* version of what was just built by hand. Do not ship these classes
   token that doesn't exist yet, or a protected endpoint runs with no
   authentication filter at all. The condition is also exact string equality on
   `getServletPath()`, so `/login/` or a differently-mapped context slips through.
-- **The filters skip everything a production filter needs.** The book flags this
-  itself: no exception handling, no logging, no auditing of failed attempts, no
-  null-check on a missing `Authorization` header (which raises an exception from
-  deep inside jjwt rather than returning a clean `401`).
+- **These filters are still not ready for production.** There is no log of the failed attempts, no limit of requests per client and no way to cancel a token before it expires.
 - **The simplification of proxying passwords through the business logic server is
   a real anti-pattern, acknowledged as such.** Credentials should be known to as
   few components as possible; here they pass through a second service, and the two
