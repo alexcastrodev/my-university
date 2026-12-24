@@ -1,103 +1,102 @@
 ---
-version: 1.0
-updatedAt: 2026-08-12
+version: 1.1
+updatedAt: 2026-12-24
 title: A Classe ArrayDeque
-summary: Como o armazenamento em array, sem restrição de capacidade, do ArrayDeque o torna a escolha recomendada pelo JDK para pilha/fila em vez do Stack legado ou LinkedList quando elementos nulos não são necessários.
+summary: "Em uma fila de 100 mil itens, o ArrayList levou 852 ms e o ArrayDeque 1,3 ms. Ele é pilha e fila ao mesmo tempo, e substitui Stack e LinkedList. Como funciona, e as duas coisas que ele não aceita."
 ---
 ## Objective
 
-Entender `ArrayDeque`, uma implementação de `Deque` com array redimensionável e sem restrição de capacidade — utilizável como pilha (LIFO, via `push`/`pop`) ou fila (FIFO, via `offer`/`poll`), e geralmente a escolha recomendada pelo JDK em vez da classe legada `Stack` ou de uma `LinkedList` para qualquer um dos dois papéis.
+Você precisa de uma fila: quem chega primeiro sai primeiro. Com uma lista, `remove(0)` funciona, mas cada remoção empurra **todos** uma posição. No Java 25, com a fila sempre do mesmo tamanho e 100 mil pessoas entrando e saindo:
+
+| Tamanho da fila | `ArrayList.remove(0)` | `LinkedList` | `ArrayDeque` |
+|---|---|---|---|
+| 1.000 | 11 ms | 1,3 ms | **0,9 ms** |
+| 100.000 | **852 ms** | 3,0 ms | **1,3 ms** |
+
+O `ArrayDeque` põe e tira nas duas pontas, sempre rápido. Por isso serve como fila e como pilha. Esta lição mostra como usá-lo, e como ele faz isso.
 
 ## Use Cases
 
-- Implementar uma pilha sem recorrer à classe `Stack`, legada e sincronizada.
-- Implementar uma fila FIFO sem a sobrecarga de alocação por nó da `LinkedList`.
-- Cargas de trabalho de duas pontas que adicionam/removem de ambas as extremidades.
-- Um buffer redimensionável sem capacidade fixa, ao contrário de implementações de `Deque` com capacidade limitada.
+- Pilha: desfazer, conferir parênteses, busca em profundidade.
+- Fila: tarefas em ordem, [busca em largura](/algorithms/algorithms-concepts/breadth-first-search).
+- Os últimos N itens: ponha em uma ponta, tire na outra.
 
 ## Deep Dive
 
-### ArrayDeque estende AbstractCollection
+### Uma classe, dois usos
 
 ```java
-class ArrayDeque<E>
+Deque<String> stack = new ArrayDeque<>();
+stack.push("home");
+stack.push("products");
+stack.pop();                      // "products": o último a entrar
+
+Queue<String> queue = new ArrayDeque<>();
+queue.add("Ana");
+queue.add("Bruno");
+queue.poll();                     // "Ana": a primeira a entrar
 ```
 
-Implementa `Deque<E>` e não adiciona métodos próprios — tudo o que oferece vem de `Deque`. Três construtores:
+| Uso | Pôr | Tirar | Olhar |
+|---|---|---|---|
+| Pilha | `push` | `pop` | `peek` |
+| Fila | `add` | `poll` | `peek` |
+
+Declare a variável como `Deque` ou `Queue`. Isso diz como você pretende usá-la.
+
+### Quando está vazio
+
+- `pop()` e `remove()` lançam `NoSuchElementException`.
+- `poll()` e `peek()` devolvem `null`.
+
+Escolha pelo significado: se estar vazio é um erro, use os primeiros. Se é normal, use os outros.
+
+### Como funciona: um array circular
+
+É um array comum, com dois marcadores: onde começa e onde termina. Tirar o primeiro só **move o marcador**. Ninguém muda de lugar.
+
+Quando chega o fim do array, ele volta para o começo, onde já há espaço:
+
+| Posição | 0 | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|---|
+| Chegam Ana, Bruno e Carla | | | Ana | Bruno | Carla |
+| Ana sai, Davi chega | **Davi** | | | Bruno | Carla |
+
+A ordem continua sendo Bruno, Carla, Davi. Quando enche, ele cria um array maior, como o `ArrayList`.
+
+### Por que não `Stack` ou `LinkedList`
+
+10 milhões de operações como pilha:
+
+| Classe | Tempo |
+|---|---|
+| `ArrayDeque` | **14 ms** |
+| `Stack` | 28 ms |
+| `LinkedList` | 71 ms |
+
+- `Stack` é de 1996, trava a cada operação, e aceita `get(3)`, que uma pilha não deveria ter. E percorre os elementos de baixo para cima.
+- `LinkedList` cria um objeto por item, espalhados pela memória.
+
+A própria documentação do Java diz que o `ArrayDeque` costuma ser mais rápido que o `Stack` como pilha, e que o `LinkedList` como fila.
+
+### Padrão: visitar tudo
 
 ```java
-ArrayDeque<String> a = new ArrayDeque<>();          // empty, capacity sufficient for 16 elements
-ArrayDeque<String> b = new ArrayDeque<>(100);        // pre-sized for 100 elements
-ArrayDeque<String> c = new ArrayDeque<>(List.of("x", "y")); // initialized from a collection
-```
-
-A capacidade cresce automaticamente à medida que elementos são adicionados — `Deque` permite implementações com capacidade restrita, mas `ArrayDeque` não é uma delas.
-
-```mermaid
-classDiagram
-    class Collection { <<interface>> }
-    class Queue { <<interface>> }
-    class Deque { <<interface>> }
-    class AbstractCollection { <<abstract>> }
-    class ArrayDeque
-    Collection <|-- Queue
-    Queue <|-- Deque
-    Collection <|.. AbstractCollection
-    AbstractCollection <|-- ArrayDeque
-    Deque <|.. ArrayDeque
-```
-
-### Usando como pilha
-
-```java
-ArrayDeque<String> stack = new ArrayDeque<>();
-stack.push("A"); stack.push("B"); stack.push("D"); stack.push("E"); stack.push("F");
-while (stack.peek() != null) {
-    System.out.print(stack.pop() + " "); // F E D B A — last pushed, first popped
+Queue<Node> toVisit = new ArrayDeque<>();
+toVisit.add(start);
+while (!toVisit.isEmpty()) {
+    Node now = toVisit.poll();
+    if (seen.add(now)) toVisit.addAll(now.neighbors());
 }
 ```
 
-`push`/`pop` são os aliases orientados a pilha do `Deque` para `addFirst`/`removeFirst`.
-
-### Veja acontecendo: push() construindo uma pilha
-
-Cada `push()` cai no início — o slot 0 abaixo é o topo da pilha, o próximo alvo de `pop()`:
-
-```viz
-type: formula
-capacity = count
-slot = capacity - 1 - index
----
-A
-B
-D
-E
-F
-```
-
-Sem colisões aqui, diferente de uma tabela hash — cada push ganha seu próprio slot, e o último a entrar (`F`) fica no slot 0, exatamente de onde `pop()` lê primeiro.
-
-### Usando como fila
-
-```java
-ArrayDeque<String> queue = new ArrayDeque<>();
-queue.offer("A"); queue.offer("B"); queue.offer("C");
-queue.poll(); // "A" — first offered, first polled
-```
-
-`offer`/`poll` aqui funcionam identicamente aos métodos de `Queue` descritos no conceito da interface Queue — `ArrayDeque` satisfaz `Queue` através de `Deque`.
-
 ## Trade-offs
 
-- **Elementos `null` são proibidos** (`NullPointerException` na inserção) — diferente de `LinkedList`, que permite `null` já que não é dedicada exclusivamente ao uso estilo `Deque`:
-
-  ```java
-  ArrayDeque<String> dq = new ArrayDeque<>();
-  dq.add(null); // NullPointerException
-  ```
-- **Sem restrição de capacidade e sem comportamento de bloqueio** — se uma fila limitada, que produz backpressure, é o requisito real, `ArrayDeque` é a ferramenta errada; é para isso que existem implementações com capacidade restrita como `ArrayBlockingQueue`.
-- **Não sincronizada** — mesma ressalva das demais classes cobertas aqui; acesso concorrente de múltiplas threads precisa de sincronização externa ou de uma collection concorrente.
-- **O armazenamento baseado em array evita a alocação por nó da `LinkedList`**, motivo pelo qual a documentação do JDK recomenda `ArrayDeque` em vez de `LinkedList` para uso como pilha/fila quando elementos `null` não são necessários — o trade-off é o mesmo custo de redimensionamento amortizado que `ArrayList` paga, em troca de nenhuma sobrecarga de nó por elemento.
+- **Não aceita `null`**: dá `NullPointerException`. É porque o `poll` usa `null` para dizer "vazio".
+- **Não tem `get(i)`**: se você precisa do item do meio, use [`ArrayList`](array-list).
+- **Dois com os mesmos itens não são `equals`**: ele só compara se é o mesmo objeto. Para comparar, copie para listas.
+- **Não é para várias threads**: use uma [`BlockingQueue`](blocking-queues-and-producer-consumer).
+- **Ele nunca diminui**: se chegou a 1 milhão de itens, o array fica com esse tamanho.
 
 ## Lab
 
