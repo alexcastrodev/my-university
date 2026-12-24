@@ -574,7 +574,7 @@
     "slug": "string-sorts-lsd-msd-radix",
     "category": "Strings",
     "title": "String Sorting: LSD and MSD Radix Sort",
-    "summary": "Explains LSD and MSD radix sort, two character-indexed string-sorting methods built on key-indexed counting that achieve linear time by sidestepping comparisons entirely, plus the insertion-sort cutoff and 3-way radix quicksort as its large-alphabet alternative.",
+    "summary": "Sorting 1 million codes of 7 letters without comparing any two took 172 ms, against 327 for Arrays.sort. With 20 letters, it lost: 593 against 300. How sorting letter by letter works, and when it is worth it.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -595,7 +595,7 @@
     "slug": "tries-and-prefix-search",
     "category": "Strings",
     "title": "Tries: String Keys as Paths, Not Comparisons",
-    "summary": "A trie stores string keys implicitly as the path from root to node, giving search/insert cost proportional to key length rather than key count (unlike a BST, whose cost depends on N via tree height); the ternary search trie (TST) trims the R-way trie space cost by using 3 links per node instead of an R-slot array, and both structures uniquely support prefix queries such as autocomplete and longest-prefix matching.",
+    "summary": "To complete what someone types, a trie with 1 million words used 548 MB. A TreeSet with the same words used 39 MB more than the texts, and was just as fast. How a trie works, and when it is worth it.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -611,7 +611,7 @@
     "slug": "substring-search-kmp",
     "category": "Strings",
     "title": "Substring Search: From Brute Force to Knuth-Morris-Pratt",
-    "summary": "How brute-force substring search's O(NM) worst case on self-repetitive input motivates Knuth-Morris-Pratt's key insight: a mismatch already tells you enough about the text to build a small automaton from the pattern and scan the text once, with no backup, in O(N).",
+    "summary": "Searching for a word in 1 million letters made 1 billion comparisons, and took 299 ms with the indexOf of Java. KMP took 1.5 ms. In common text, indexOf wins. How to never go back in the text.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -632,7 +632,7 @@
     "slug": "boyer-moore-substring-search",
     "category": "Strings",
     "title": "Boyer-Moore: Right-to-Left Scanning and Sublinear Substring Search",
-    "summary": "How scanning the pattern right to left and precomputing a mismatched-character skip table lets Boyer-Moore slide past several text characters on a single mismatch — often sublinear in practice (~N/M compares per Sedgewick and Wayne's Property O) — at the cost of KMP's unconditional O(N+M) worst-case guarantee.",
+    "summary": "To search for a sentence in a text of 861 thousand letters, it looked at only 4% of them. Comparing from the end of the word allows jumping. And why the same algorithm can need almost 1 billion comparisons.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -648,7 +648,7 @@
     "slug": "rabin-karp-rolling-hash",
     "category": "Strings",
     "title": "Rabin-Karp: Rolling Hashes and Fingerprint Search",
-    "summary": "A hashing-based substring search: fingerprint the pattern once, then slide a window across the text updating its hash in O(1) per step via a rolling-hash recurrence, falling back to character comparison only on a hash match — covers the collision subtlety, the Las Vegas/Monte Carlo correctness trade-off, and the multi-pattern plagiarism-detection use case KMP and Boyer-Moore don't generalize to as naturally.",
+    "summary": "To find the pieces of 50 letters that repeat in a text of 861 thousand, 111 ms were enough. The hash of each piece comes from the previous one, in constant time. For a single word, it is the slowest.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -674,7 +674,7 @@
     "slug": "regular-expressions-nfa-simulation",
     "category": "Strings",
     "title": "Regular Expressions via NFA Simulation",
-    "summary": "How Sedgewick and Wayne turn a regular expression into a nondeterministic finite-state automaton and simulate it by tracking the entire set of reachable states rather than backtracking, guaranteeing O(NM) worst-case matching time — a stronger guarantee than the backtracking approach java.util.regex.Pattern actually uses.",
+    "summary": "A regular expression took 6.6 seconds to refuse a text of 51 letters. Another way of executing it refused 1 million in 116 ms. Why this happens, what Java already avoids, and how to protect yourself.",
     "publishedAt": "2026-08-14",
     "references": [
       {
