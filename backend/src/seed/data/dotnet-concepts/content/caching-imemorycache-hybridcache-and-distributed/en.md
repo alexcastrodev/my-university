@@ -109,7 +109,7 @@ If the query fails, the next request tries again. It is what we want, but rememb
 
 - **The data may be old.** Do not keep in cache what decides money, such as the balance at the time of payment.
 - **It uses memory, and does not know when to stop.** `IMemoryCache` has a `SizeLimit`, and with it every entry needs to say its size.
-- **It hides a slow query.** Try first an [index](/database-concepts/postgresql-index-types-and-when-to-use-each) in the database: it solves it for everybody, and does not get old.
+- **It hides a slow query.** Try first an [index](/databases/database-concepts/postgresql-index-types-and-when-to-use-each) in the database: it solves it for everybody, and does not get old.
 
 ## Documentation Links
 
