@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Learning Objectives
 
@@ -57,9 +57,9 @@ sequenceDiagram
     participant P1 as Process 1 (own counter = 5)
     participant P2 as Process 2 (own counter = 12)
     P1->>P2: message: "what's your count?"
-    P2->>P2: reads its OWN counter (12) — no other process touches it
+    P2->>P2: reads its OWN counter (12): no other process touches it
     P2->>P1: message: "12"
-    Note over P1,P2: each process's state is private;<br/>coordination happens only through messages, never shared memory
+    Note over P1,P2: each process's state is private,<br/>coordination happens only through messages, never shared memory
 ```
 
 Message passing does not make concurrency effortless — a task can still get a message it didn't expect, in an order it didn't anticipate, or wait a long time for a reply that never comes — but the *specific* failure mode of two tasks corrupting the same piece of memory simply cannot happen, because no piece of memory is ever shared in the first place.

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Learning Objectives
 
@@ -38,11 +38,11 @@ sequenceDiagram
     participant Asm as Kernel trap-entry assembly
     participant Kernel as Kernel C trap handler
     User->>HW: ecall / interrupt fires / exception occurs
-    HW->>HW: save PC, cause; switch to kernel mode
+    HW->>HW: save PC, cause, switch to kernel mode
     HW->>Asm: jump to fixed trap-entry address
     Asm->>Asm: save remaining registers into trap frame
     Asm->>Kernel: call C trap-dispatch function
-    Kernel->>Kernel: examine cause; handle (syscall / interrupt / exception)
+    Kernel->>Kernel: examine cause, handle (syscall / interrupt / exception)
     Kernel->>Asm: return
     Asm->>Asm: restore registers from trap frame
     Asm->>HW: sret / iret

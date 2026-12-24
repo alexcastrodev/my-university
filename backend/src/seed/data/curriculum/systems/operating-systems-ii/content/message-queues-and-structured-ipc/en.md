@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Learning Objectives
 
@@ -27,9 +27,9 @@ Because the kernel touches and manages every message in the queue — allocating
 
 ```mermaid
 flowchart LR
-    P1["Producer process"] -->|send(msg, priority)| Q["Kernel message queue\n(ordered by arrival + priority)"]
-    Q -->|receive(): returns one\ncomplete message| C1["Consumer process A"]
-    Q -->|receive(type=X): only\nmessages of type X| C2["Consumer process B"]
+    P1["Producer process"] -->|"send(msg, priority)"| Q["Kernel message queue\n(ordered by arrival + priority)"]
+    Q -->|"receive(): returns one\ncomplete message"| C1["Consumer process A"]
+    Q -->|"receive(type=X): only\nmessages of type X"| C2["Consumer process B"]
 ```
 
 ### Priority and selective receipt: capabilities neither pipes nor shared memory offer directly

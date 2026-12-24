@@ -41,6 +41,9 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile && pnpm --dir backend install --frozen-lockfile
 
+      - name: Check the diagrams of the content
+        run: node app/check-diagrams.mjs
+
       - name: Build the backend and check the types of its specs
         working-directory: backend
         run: pnpm run build && pnpm exec tsc --noEmit -p tsconfig.json

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 title: Autômatos Finitos Determinísticos (DFA)
 summary: Uma máquina com um conjunto finito de estados, sem memória além de qual estado ela ocupa, e exatamente uma transição por símbolo, o modelo formal de computação mais simples, e aquele que reconhece exatamente as linguagens regulares.
 ---
@@ -42,11 +42,12 @@ A máquina **aceita** w se e somente se o estado final alcançado, rₙ, for um 
 
 ```mermaid
 stateDiagram-v2
+    state "..." as rest
     [*] --> r0
     r0 --> r1 : w1
     r1 --> r2 : w2
-    r2 --> "..." : w3
-    "..." --> rn : wn
+    r2 --> rest : w3
+    rest --> rn : wn
     rn --> Accept : rn em F
     rn --> Reject : rn não em F
 ```

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Learning Objectives
 
@@ -35,12 +35,12 @@ Tight coupling is expensive in a very specific way: it makes the *unit of change
 ```mermaid
 graph LR
     subgraph "Tightly coupled (before)"
-        A1["OrderProcessor"] -->|reads order._items directly| B1["Order<br/>(internal list exposed)"]
-        A1 -->|writes order._total directly| B1
+        A1["OrderProcessor"] -->|"reads order._items directly"| B1["Order<br/>(internal list exposed)"]
+        A1 -->|"writes order._total directly"| B1
     end
     subgraph "Loosely coupled (after)"
-        A2["OrderProcessor"] -->|calls order.total()| B2["Order<br/>(internals hidden)"]
-        A2 -->|calls order.add_item(x)| B2
+        A2["OrderProcessor"] -->|"calls order.total()"| B2["Order<br/>(internals hidden)"]
+        A2 -->|"calls order.add_item(x)"| B2
     end
 ```
 

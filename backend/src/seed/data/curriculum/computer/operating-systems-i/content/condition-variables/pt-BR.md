@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 title: Variáveis de Condição
 summary: "Um lock sozinho não consegue deixar uma thread esperar que alguma condição se torne verdadeira sem ficar girando ocupada; uma variável de condição acrescenta exatamente isso: uma fila em que uma thread pode dormir, e um sinal que outra thread envia quando a espera acaba."
 ---
@@ -41,11 +41,11 @@ sequenceDiagram
     participant C as Thread consumidora
     P->>L: acquire(lock)
     P->>L: while (buffer cheio) wait(notFull, lock)
-    P->>L: acrescenta item; signal(notEmpty)
+    P->>L: acrescenta item, signal(notEmpty)
     P->>L: release(lock)
     C->>L: acquire(lock)
     C->>L: while (buffer vazio) wait(notEmpty, lock)
-    C->>L: retira item; signal(notFull)
+    C->>L: retira item, signal(notFull)
     C->>L: release(lock)
 ```
 

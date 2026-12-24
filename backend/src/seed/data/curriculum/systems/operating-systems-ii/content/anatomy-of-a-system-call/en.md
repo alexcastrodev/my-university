@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Learning Objectives
 
@@ -41,7 +41,7 @@ sequenceDiagram
     HW->>Kernel: trap to fixed kernel entry, mode = kernel
     Kernel->>Kernel: read a7, index into syscall table
     Kernel->>Kernel: execute sys_write(fd, buf, count)
-    Kernel->>HW: place return value in a0; sret
+    Kernel->>HW: place return value in a0, sret
     HW->>Lib: resume in user mode, at instruction after ecall
     Lib->>App: return a0's value to caller
 ```
