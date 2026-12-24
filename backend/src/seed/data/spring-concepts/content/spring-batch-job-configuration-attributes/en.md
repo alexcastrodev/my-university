@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-31
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -23,125 +23,76 @@ concerns are expressed as method calls on `JobBuilder`.
 
 ## Deep Dive
 
-### Restart behavior: `restartable` attribute → `preventRestart()`
+I tested each case with Spring Batch 6.1.
 
-The book's XML defaults every job to restartable and opts out per job:
-
-```xml
-<batch:job id="importProductsJob" restartable="false">
-  ...
-</batch:job>
-```
-
-The Java equivalent keeps the same default (restartable) and opts out with a single
-builder call — no boolean flag to get backwards:
+### `preventRestart()`: a job that must not continue
 
 ```java
 @Bean
-public Job importProductsJob(JobRepository jobRepository, Step readWrite) {
-    return new JobBuilder("importProductsJob", jobRepository)
-        .preventRestart()
-        .start(readWrite)
-        .build();
+Job importProducts(JobRepository jobRepository, Step readWrite) {
+  return new JobBuilder("importProducts", jobRepository)
+      .preventRestart()
+      .start(readWrite)
+      .build();
 }
 ```
 
-A job built with `.preventRestart()` throws `JobRestartException` on any attempt to
-launch it again, exactly like the XML version — the guarantee is identical, only
-the spelling changed.
+After a failure, starting it again with the same parameters throws `JobRestartException`. **It does not prevent the job from running with other parameters:** in my test, it ran normally. To run a job only once, always use the same parameters.
 
-### Generating fresh parameters: `incrementer` attribute → `.incrementer(...)`
-
-`JobLauncher.run(...)` (or today's `JobOperator.start(...)`) never invents
-parameters on its own — something has to supply them. For jobs launched
-repeatedly with parameters that must differ each time, a `JobParametersIncrementer`
-computes the next value from the last:
-
-```java
-public interface JobParametersIncrementer {
-    JobParameters getNext(JobParameters parameters);
-}
-```
+### `incrementer(...)`: a new parameter for each execution
 
 ```java
 @Bean
-public Job importProductsJob(JobRepository jobRepository, Step readWrite) {
-    return new JobBuilder("importProductsJob", jobRepository)
-        .incrementer(new CustomIncrementer())
-        .start(readWrite)
-        .build();
+Job importProducts(JobRepository jobRepository, Step readWrite) {
+  return new JobBuilder("importProducts", jobRepository)
+      .incrementer(new RunIdIncrementer())
+      .start(readWrite)
+      .build();
 }
 ```
 
-This only matters when the launch mechanism explicitly asks for "the next
-instance" (historically via `JobOperator.startNextInstance`); a caller that always
-supplies its own explicit parameters (e.g., an externally computed `date`) doesn't
-need an incrementer at all.
+`jobOperator.startNextInstance(job)` calculates the next parameter: `run.id=1`, then `run.id=2`.
 
-### Rejecting bad launches up front: `<validator>` → `.validator(...)`
+**Careful: with an incrementer, your parameters are ignored.** I called `start(job, d=9)` in this job, and it ran with only `run.id=3`. The `d` disappeared. Choose one of the two:
+
+- **You pass the parameters** (the date, the file): do not use an incrementer.
+- **You only want to run it again:** use an incrementer and `startNextInstance`.
+
+### `validator(...)`: refuse wrong parameters
 
 ```java
-public interface JobParametersValidator {
-    void validate(JobParameters parameters) throws JobParametersInvalidException;
-}
+DefaultJobParametersValidator validator = new DefaultJobParametersValidator(
+    new String[] {"date"},        // required
+    new String[] {"productId"});  // optional
 ```
 
-```java
-@Bean
-public Job importProductsJob(JobRepository jobRepository, Step readWrite) {
-    return new JobBuilder("importProductsJob", jobRepository)
-        .validator(parametersValidator())
-        .start(readWrite)
-        .build();
-}
+Give it to the job with `.validator(validator)`. Before the first step:
 
-@Bean
-public JobParametersValidator parametersValidator() {
-    var validator = new DefaultJobParametersValidator();
-    validator.setRequiredKeys(new String[]{"date"});
-    validator.setOptionalKeys(new String[]{"productId"});
-    return validator;
-}
-```
+| Parameters | Result |
+|---|---|
+| without `date` | `InvalidJobParametersException` |
+| `date` and an unknown one | runs, with a warning in the log |
+| only `date` | runs |
 
-`DefaultJobParametersValidator` (unchanged from the book's version) covers the
-common case — required vs. optional keys — without writing a custom validator
-class; the job fails with `JobParametersInvalidException` before any step runs if
-a required key is missing.
+The second row deserves care. A name with a typing error in an **optional** parameter does not stop the job. For a strict rule, write your own `JobParametersValidator`.
 
-### Step sequencing and "parent"/"abstract" configuration reuse
+### From the XML of the book
 
-The book's `next` attribute on `<step>` chains steps declaratively; the Java form
-is the same `.next(...)` chain already used to build linear or branching flows
-(see `spring-batch-job-instance-execution-flow`). Where the book's XML `parent`/
-`abstract` attributes let one step or job configuration extend another to avoid
-repetition, Java configuration has no dedicated "abstract job" mechanism — the
-same reuse is achieved with ordinary code reuse (a shared builder method, a base
-`@Configuration` class, or a helper that returns a partially-configured
-`JobBuilder`/`StepBuilder`), which is arguably more natural in a language that
-already has inheritance and methods for exactly that purpose.
+The 2012 book configures this in XML, a format deprecated since version 6.0:
+
+| XML | Java |
+|---|---|
+| `restartable="false"` | `.preventRestart()` |
+| `incrementer="..."` | `.incrementer(...)` |
+| `<validator>` | `.validator(...)` |
+| `next="..."` | `.next(...)` |
+| `parent` and `abstract` | a Java method that you reuse |
 
 ## Trade-offs
 
-- **The XML vocabulary and the `JobBuilder` API express the same configuration
-  surface, but the Java form keeps the identifier and the class it refers to
-  (an incrementer, a validator, a listener) in one compiled, refactor-safe unit.**
-  A typo in an XML `ref` attribute only surfaces at job-startup time; a typo in a
-  Java method call fails to compile.
-- **`preventRestart()`/`incrementer()`/`validator()` all default to "off" when
-  omitted**, matching the book's XML defaults exactly — nothing about their
-  semantics changed, only the configuration surface moved from markup to method
-  calls.
-- **Losing `parent`/`abstract` job inheritance isn't a real loss** — it was XML's
-  workaround for not having language-level reuse in the first place; Java
-  configuration doesn't need an equivalent because ordinary methods and class
-  hierarchies already do the job, usually more legibly.
-- **Book vs. today:** the whole XML vocabulary this chapter documents
-  (`<job>`, `<step>`, `<batch:validator>`, and their attributes) is deprecated
-  since Spring Batch 6.0, with removal planned for 7.0 — already noted in
-  `spring-batch-chunk-processing`. This concept focuses on the specific
-  attributes Chapter 3 adds (restart, incrementer, validator) rather than
-  re-covering the namespace deprecation itself.
+- **`preventRestart()` moves the work to you.** After a failure, somebody has to fix the data by hand. Prefer steps that can be repeated without damage.
+- **`RunIdIncrementer` makes every execution new.** With it, a job never says "already done", and can import the same file twice.
+- **Validate in the job only what you can check quickly.** The validator runs before the steps. It is not the place to read the whole file.
 
 ## Documentation Links
 
