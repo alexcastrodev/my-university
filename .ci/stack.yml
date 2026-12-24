@@ -73,8 +73,10 @@ services:
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
       interval: 5s
-      timeout: 3s
-      retries: 3
+      # Images are built on this same host: under that load a healthy replica missed 3 checks of 3s
+      # and was killed, which reached visitors as a 502.
+      timeout: 10s
+      retries: 5
       start_period: 30s
     deploy:
       replicas: 2
@@ -100,8 +102,10 @@ services:
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4000/healthz"]
       interval: 5s
-      timeout: 3s
-      retries: 3
+      # Images are built on this same host: under that load a healthy replica missed 3 checks of 3s
+      # and was killed, which reached visitors as a 502.
+      timeout: 10s
+      retries: 5
       start_period: 20s
     deploy:
       replicas: 2
