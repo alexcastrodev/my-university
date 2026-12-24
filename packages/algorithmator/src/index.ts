@@ -1,3 +1,6 @@
+// Adds .transition() to the d3 selections. Importing d3 is not enough: a bundler sees that nothing uses the exports
+// of this module and drops it, and the animations fail with "transition is not a function".
+import 'd3-transition';
 import { compileBTree } from './btree';
 import { mountBTree } from './btree-render';
 import { mountViz } from './engine';
