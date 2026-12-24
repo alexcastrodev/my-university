@@ -5261,7 +5261,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How Spring Batch's Job/Step/JobInstance/JobExecution/StepExecution model and chunk-oriented ItemReader/ItemProcessor/ItemWriter processing work, and how Java-based JobBuilder/StepBuilder configuration replaced the now-deprecated XML namespace.",
+    "summary": "How Spring Batch reads items one by one and writes them in chunks, one transaction for each, how a job continues from where it stopped, and which chunk size to use, with measurements.",
     "publishedAt": "2026-07-27",
     "references": [
       {
@@ -5305,7 +5305,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How the JobLauncher and JobRepository infrastructure components work, why persistent vs. in-memory job repositories trade off monitoring and restart against overhead, and how a job is modeled as a sequence of steps with optional non-linear control flow. Note: JobLauncher is now deprecated in favor of JobOperator as of Spring Batch 6.0.",
+    "summary": "What the JobOperator and the JobRepository do, why the Spring Boot 4 batch starter keeps the history only in memory, and how to keep it in the database so that a job can restart.",
     "publishedAt": "2026-07-29",
     "references": [
       {
@@ -5408,7 +5408,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How the book's XML job/step attributes (restartable, incrementer, validator, next, parent/abstract) map onto JobBuilder's preventRestart()/incrementer()/validator()/next() methods, and why Java configuration doesn't need an equivalent to XML's parent/abstract inheritance.",
+    "summary": "How preventRestart(), incrementer() and validator() control when a job can run, with the result of each case, including the parameters that an incrementer ignores.",
     "publishedAt": "2026-07-31",
     "references": [
       {
@@ -5457,7 +5457,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How the book's chunk/tasklet XML attributes (skip-limit, retry-policy, cache-capacity, transaction-attributes, no-rollback-exception-classes) map onto Java configuration — first onto the now-deprecated FaultTolerantStepBuilder, and, as of Spring Batch 6.0, onto ChunkOrientedStepBuilder's policy-object-based retryPolicy()/skipPolicy() built on Spring Framework's own core retry feature instead of the Spring Retry library.",
+    "summary": "How to skip bad items and retry temporary errors in Spring Batch 6, why the retry now happens in the same transaction, and what to do so that it works after a deadlock.",
     "publishedAt": "2026-08-01",
     "references": [
       {
@@ -5472,7 +5472,7 @@
       },
       {
         "label": "Spring Batch API — ChunkOrientedStepBuilder",
-        "url": "https://docs.spring.io/spring-batch/docs/6.0.0-M2/api/org/springframework/batch/core/step/builder/ChunkOrientedStepBuilder.html",
+        "url": "https://docs.spring.io/spring-batch/reference/api/org/springframework/batch/core/step/builder/ChunkOrientedStepBuilder.html",
         "type": "doc"
       },
       {

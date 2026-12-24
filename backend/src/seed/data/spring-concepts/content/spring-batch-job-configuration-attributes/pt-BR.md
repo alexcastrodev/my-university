@@ -1,8 +1,8 @@
 ---
-version: 1.0
-updatedAt: 2026-07-31
+version: 1.1
+updatedAt: 2026-12-24
 title: Configuração de Job no Spring Batch: Restart, Incrementer e Validator
-summary: Como os atributos XML de job/step do livro (restartable, incrementer, validator, next, parent/abstract) correspondem aos métodos preventRestart()/incrementer()/validator()/next() do JobBuilder, e por que a configuração Java não precisa de um equivalente à herança parent/abstract do XML.
+summary: Como preventRestart(), incrementer() e validator() controlam quando um job pode rodar, com o resultado de cada caso, incluindo os parâmetros que um incrementer ignora.
 ---
 ## Objective
 
@@ -29,130 +29,76 @@ hoje as mesmas três preocupações são expressas como chamadas de método no
 
 ## Deep Dive
 
-### Comportamento de restart: atributo `restartable` → `preventRestart()`
+Testei cada caso com o Spring Batch 6.1.
 
-O XML do livro faz todo job ser reiniciável por padrão e desativa isso por
-job:
-
-```xml
-<batch:job id="importProductsJob" restartable="false">
-  ...
-</batch:job>
-```
-
-O equivalente em Java mantém o mesmo padrão (reiniciável) e desativa com uma
-única chamada de builder — sem flag booleana para inverter por engano:
+### `preventRestart()`: um job que não pode continuar
 
 ```java
 @Bean
-public Job importProductsJob(JobRepository jobRepository, Step readWrite) {
-    return new JobBuilder("importProductsJob", jobRepository)
-        .preventRestart()
-        .start(readWrite)
-        .build();
+Job importProducts(JobRepository jobRepository, Step readWrite) {
+  return new JobBuilder("importProducts", jobRepository)
+      .preventRestart()
+      .start(readWrite)
+      .build();
 }
 ```
 
-Um job construído com `.preventRestart()` lança `JobRestartException` em
-qualquer tentativa de executá-lo de novo, exatamente como na versão XML — a
-garantia é idêntica, só a grafia mudou.
+Depois de uma falha, iniciar de novo com os mesmos parâmetros lança `JobRestartException`. **Ele não impede o job de rodar com outros parâmetros:** no meu teste, rodou normalmente. Para rodar um job uma única vez, use sempre os mesmos parâmetros.
 
-### Gerando parâmetros novos: atributo `incrementer` → `.incrementer(...)`
-
-`JobLauncher.run(...)` (ou o atual `JobOperator.start(...)`) nunca inventa
-parâmetros sozinho — algo precisa fornecê-los. Para jobs executados
-repetidamente com parâmetros que precisam ser diferentes a cada vez, um
-`JobParametersIncrementer` calcula o próximo valor a partir do último:
-
-```java
-public interface JobParametersIncrementer {
-    JobParameters getNext(JobParameters parameters);
-}
-```
+### `incrementer(...)`: um parâmetro novo para cada execução
 
 ```java
 @Bean
-public Job importProductsJob(JobRepository jobRepository, Step readWrite) {
-    return new JobBuilder("importProductsJob", jobRepository)
-        .incrementer(new CustomIncrementer())
-        .start(readWrite)
-        .build();
+Job importProducts(JobRepository jobRepository, Step readWrite) {
+  return new JobBuilder("importProducts", jobRepository)
+      .incrementer(new RunIdIncrementer())
+      .start(readWrite)
+      .build();
 }
 ```
 
-Isso só importa quando o mecanismo de execução pede explicitamente "a próxima
-instância" (historicamente via `JobOperator.startNextInstance`); quem sempre
-fornece seus próprios parâmetros explícitos (ex.: uma `date` calculada
-externamente) não precisa de incrementer nenhum.
+O `jobOperator.startNextInstance(job)` calcula o próximo parâmetro: `run.id=1`, depois `run.id=2`.
 
-### Rejeitando execuções ruins de cara: `<validator>` → `.validator(...)`
+**Cuidado: com um incrementer, os seus parâmetros são ignorados.** Chamei `start(job, d=9)` neste job, e ele rodou só com `run.id=3`. O `d` sumiu. Escolha um dos dois:
+
+- **Você passa os parâmetros** (a data, o arquivo): não use um incrementer.
+- **Você só quer rodar de novo:** use um incrementer e o `startNextInstance`.
+
+### `validator(...)`: recusar parâmetros errados
 
 ```java
-public interface JobParametersValidator {
-    void validate(JobParameters parameters) throws JobParametersInvalidException;
-}
+DefaultJobParametersValidator validator = new DefaultJobParametersValidator(
+    new String[] {"date"},        // obrigatório
+    new String[] {"productId"});  // opcional
 ```
 
-```java
-@Bean
-public Job importProductsJob(JobRepository jobRepository, Step readWrite) {
-    return new JobBuilder("importProductsJob", jobRepository)
-        .validator(parametersValidator())
-        .start(readWrite)
-        .build();
-}
+Entregue ao job com `.validator(validator)`. Antes do primeiro step:
 
-@Bean
-public JobParametersValidator parametersValidator() {
-    var validator = new DefaultJobParametersValidator();
-    validator.setRequiredKeys(new String[]{"date"});
-    validator.setOptionalKeys(new String[]{"productId"});
-    return validator;
-}
-```
+| Parâmetros | Resultado |
+|---|---|
+| sem `date` | `InvalidJobParametersException` |
+| `date` e um desconhecido | roda, com um aviso no log |
+| só `date` | roda |
 
-`DefaultJobParametersValidator` (inalterado em relação à versão do livro)
-cobre o caso comum — chaves obrigatórias vs. opcionais — sem precisar
-escrever uma classe validadora customizada; o job falha com
-`JobParametersInvalidException` antes de qualquer step rodar, caso uma chave
-obrigatória esteja ausente.
+A segunda linha merece cuidado. Um nome com erro de digitação em um parâmetro **opcional** não para o job. Para uma regra rígida, escreva o seu próprio `JobParametersValidator`.
 
-### Sequenciamento de steps e reuso de configuração via "parent"/"abstract"
+### Vindo do XML do livro
 
-O atributo `next` do livro em `<step>` encadeia steps declarativamente; a
-forma em Java é a mesma cadeia `.next(...)` já usada para construir fluxos
-lineares ou ramificados (veja `spring-batch-job-instance-execution-flow`).
-Onde os atributos XML `parent`/`abstract` do livro deixam uma configuração de
-step ou job estender outra para evitar repetição, a configuração em Java não
-tem um mecanismo dedicado de "job abstrato" — o mesmo reuso é alcançado com
-reuso de código comum (um método de builder compartilhado, uma classe base
-`@Configuration`, ou um helper que retorna um `JobBuilder`/`StepBuilder`
-parcialmente configurado), o que é, aliás, mais natural numa linguagem que já
-tem herança e métodos exatamente para esse propósito.
+O livro de 2012 configura isto em XML, um formato depreciado desde a versão 6.0:
+
+| XML | Java |
+|---|---|
+| `restartable="false"` | `.preventRestart()` |
+| `incrementer="..."` | `.incrementer(...)` |
+| `<validator>` | `.validator(...)` |
+| `next="..."` | `.next(...)` |
+| `parent` e `abstract` | um método Java que você reutiliza |
 
 ## Trade-offs
 
-- **O vocabulário XML e a API do `JobBuilder` expressam a mesma superfície de
-  configuração, mas a forma em Java mantém o identificador e a classe a que
-  ele se refere (um incrementer, um validator, um listener) numa única
-  unidade compilada e segura para refatoração.** Um typo num atributo `ref`
-  do XML só aparece na hora de subir o job; um typo numa chamada de método
-  Java não compila.
-- **`preventRestart()`/`incrementer()`/`validator()` vêm todos desligados por
-  padrão quando omitidos**, batendo exatamente com os padrões XML do livro —
-  nada na semântica mudou, só a superfície de configuração migrou de markup
-  para chamadas de método.
-- **Perder a herança de job via `parent`/`abstract` não é uma perda real** —
-  era um workaround do XML para a falta de reuso em nível de linguagem; a
-  configuração em Java não precisa de um equivalente porque métodos comuns e
-  hierarquias de classe já fazem esse trabalho, geralmente de forma mais
-  legível.
-- **Book vs. today:** todo o vocabulário XML documentado neste capítulo
-  (`<job>`, `<step>`, `<batch:validator>` e seus atributos) está depreciado
-  desde o Spring Batch 6.0, com remoção planejada para a 7.0 — já observado
-  em `spring-batch-chunk-processing`. Este conceito foca nos atributos
-  específicos que o Capítulo 3 adiciona (restart, incrementer, validator) em
-  vez de recobrir a própria depreciação do namespace.
+- **O `preventRestart()` passa o trabalho para você.** Depois de uma falha, alguém precisa corrigir os dados à mão. Prefira steps que podem ser repetidos sem dano.
+- **O `RunIdIncrementer` torna toda execução nova.** Com ele, um job nunca diz "já foi feito" e pode importar o mesmo arquivo duas vezes.
+- **Valide no job só o que dá para conferir rápido.** O validator roda antes dos steps. Não é o lugar para ler o arquivo inteiro.
 
 ## Documentation Links
 

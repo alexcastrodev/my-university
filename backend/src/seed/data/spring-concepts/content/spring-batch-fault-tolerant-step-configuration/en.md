@@ -1,195 +1,134 @@
 ---
-version: 1.0
-updatedAt: 2026-08-01
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-A chunk-oriented step's basic reader/processor/writer wiring says nothing about
-what happens when an item fails. The book's `chunk` element attributes —
-`skip-limit`, `retry-limit`, `cache-capacity`, plus the tasklet's own
-`transaction-attributes` and `no-rollback-exception-classes` — are what turn a
-step from "fails on the first bad row" into one that tolerates a bounded amount
-of trouble. The Java configuration surface for this has moved twice since the
-book was written: first onto `FaultTolerantStepBuilder`, and, as of Spring
-Batch 6.0, onto `ChunkOrientedStepBuilder`'s policy-object model.
+By default, one bad item makes the whole step fail. This lesson shows how to skip a limited number of bad items and how to try again after a temporary error, such as a deadlock. It also shows a case in which the retry of Spring Batch 6 never works.
 
 ## Use Cases
 
-- Importing a file where a handful of malformed rows shouldn't abort an
-  otherwise-successful load of thousands of good rows — skip up to a bounded
-  number, fail past that.
-- Retrying an item write that failed on a transient condition (a deadlock from
-  a concurrent process) without treating it as a permanent failure the first
-  time.
-- Choosing a transaction isolation level for a chunk's commit that matches how
-  much concurrent write activity the target table sees, instead of leaving it
-  at a database-chosen default that may be wrong for a high-contention import.
-- Telling Spring Batch that a specific validation exception shouldn't roll
-  back the chunk's transaction, because the record was already flagged and
-  skipped, not a database-consistency problem.
+- Import a file with a few bad lines, without losing the thousands of good ones.
+- Try again when another process causes a deadlock.
+- Stop the step when there are too many errors, because the file is probably wrong.
 
 ## Deep Dive
 
-### The book's XML: chunk fault-tolerance attributes
+I tested everything with Spring Batch 6.1, Spring Boot 4.2 and PostgreSQL 17.
 
-```xml
-<batch:step id="readWrite">
-  <batch:tasklet transaction-manager="transactionManager">
-    <batch:chunk reader="productItemReader" processor="productItemProcessor"
-                 writer="productItemWriter" commit-interval="100"
-                 skip-limit="20" retry-limit="3" cache-capacity="100"
-                 chunk-completion-policy="timeoutCompletionPolicy">
-      <batch:skippable-exception-classes>
-        <batch:include class="org.springframework.batch.item.file.FlatFileParseException"/>
-        <batch:exclude class="java.io.FileNotFoundException"/>
-      </batch:skippable-exception-classes>
-      <batch:retryable-exception-classes>
-        <batch:include class="org.springframework.dao.DeadlockLoserDataAccessException"/>
-      </batch:retryable-exception-classes>
-    </batch:chunk>
-    <batch:transaction-attributes isolation="DEFAULT" propagation="REQUIRED" timeout="30"/>
-    <batch:no-rollback-exception-classes>
-      <batch:include class="org.springframework.batch.item.validator.ValidationException"/>
-    </batch:no-rollback-exception-classes>
-  </batch:tasklet>
-</batch:step>
+### Skip and retry
+
+```java
+@Bean
+Step readWrite(JobRepository jobRepository, PlatformTransactionManager transactionManager,
+    ItemReader<Product> reader, ProductWriter writer) {
+  return new StepBuilder("readWrite", jobRepository)
+      .<Product, Product>chunk(100)
+      .transactionManager(transactionManager)
+      .reader(reader)
+      .writer(writer)
+      .faultTolerant()
+      .skip(FlatFileParseException.class)
+      .skipLimit(20)
+      .retryPolicy(RetryPolicy.builder()
+          .maxRetries(3)
+          .delay(Duration.ofMillis(200))
+          .includes(PessimisticLockingFailureException.class)
+          .build())
+      .build();
+}
 ```
 
-`skip-limit` caps how many failed items a step tolerates before failing outright;
-`retry-limit` caps how many times a single item is retried on a transient
-error; `cache-capacity` bounds the retry context cache (items awaiting
-recovery across transactions) as a safeguard against unbounded memory growth
-if items can't be reliably identified between attempts.
+- **`skip`** ignores the item. Above `skipLimit`, the step fails. With a limit of 5 and 6 bad items, the result was `FAILED`.
+- **`retryPolicy`** tries again. `RetryPolicy` is in `org.springframework.core.retry`, from Spring Framework.
+
+I tested this step with 250 lines, 3 of them bad, and one real deadlock. It finished with 247 rows in the database.
 
 ```mermaid
 flowchart TD
-    I["Item fails during read/process/write"] --> R{"Retryable exception?"}
-    R -->|yes, attempts < retry-limit| Rt["retry the item"]
-    Rt --> I
-    R -->|no, or retries exhausted| S{"Skippable exception?"}
-    S -->|yes, skips < skip-limit| Sk["skip item, continue chunk"]
-    S -->|no, or skip-limit reached| F["fail the step"]
+    I["An item fails"] --> R{"Can it be retried?"}
+    R -->|yes, there are retries left| I
+    R -->|no| S{"Can it be skipped?"}
+    S -->|yes, below the limit| Sk["skips the item"]
+    S -->|no| F["the step fails"]
 ```
 
-### Java configuration, era 1: `FaultTolerantStepBuilder` (still common today, but deprecated since 6.0)
+### Always pass the `transactionManager`
+
+In the current API, `.transactionManager(...)` is optional. Without it, **the database is not rolled back.** I tested 300 items in chunks of 100, with an error on item 157:
+
+| Step | Rows in the database |
+|---|---|
+| with `.transactionManager(...)` | 100 (the first chunk) |
+| without it | 156 |
+
+In the second case, a restart reads item 101 again and finds rows that already exist. There is no warning. The same happens with `.tasklet(...)`.
+
+### The retry happens in the same transaction
+
+This is the biggest change in version 6. The old step rolled back and tried again in a new transaction. The current one tries again **inside the same transaction.**
+
+In PostgreSQL, after an error in a statement, the transaction does not accept any other statement. For this reason, the retry fails until the attempts end. With a real deadlock:
+
+| Step | Result |
+|---|---|
+| old, `chunk(5, transactionManager)` | `COMPLETED` |
+| current, `chunk(5)` | `FAILED` after 4 attempts |
+| current, writer with `NESTED` | `COMPLETED` |
+
+`NESTED` creates a savepoint: a point inside the transaction to which the database can go back. The retry starts from there:
 
 ```java
-@Bean
-public Step readWrite(JobRepository jobRepository, PlatformTransactionManager transactionManager,
-                       ItemReader<Product> reader, ItemProcessor<Product, Product> processor,
-                       ItemWriter<Product> writer) {
-    return new StepBuilder("readWrite", jobRepository)
-        .<Product, Product>chunk(100, transactionManager)
-        .reader(reader)
-        .processor(processor)
-        .writer(writer)
-        .faultTolerant()
-        .skip(FlatFileParseException.class)
-        .skipLimit(20)
-        .noSkip(FileNotFoundException.class)
-        .retry(DeadlockLoserDataAccessException.class)
-        .retryLimit(3)
-        .retryContextCache(new MapRetryContextCache(100))   // cache-capacity
-        .noRollback(ValidationException.class)
-        .transactionAttribute(transactionAttribute())        // isolation/propagation/timeout
-        .build();
-}
+@Component
+class ProductWriter implements ItemWriter<Product> {
 
-private TransactionAttribute transactionAttribute() {
-    DefaultTransactionAttribute attr = new DefaultTransactionAttribute();
-    attr.setIsolationLevel(TransactionDefinition.ISOLATION_DEFAULT);
-    attr.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRED);
-    attr.setTimeout(30);
-    return attr;
+  private final JdbcTemplate jdbc;
+
+  ProductWriter(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+
+  @Override
+  @Transactional(propagation = Propagation.NESTED)
+  public void write(Chunk<? extends Product> chunk) {
+    jdbc.batchUpdate("insert into product (id, name, price) values (?, ?, ?)",
+        chunk.getItems(), 100, (ps, p) -> {
+          ps.setString(1, p.id());
+          ps.setString(2, p.name());
+          ps.setBigDecimal(3, p.price());
+        });
+  }
 }
 ```
 
-Every XML attribute has a near-1:1 builder call: `skip-limit`→`.skipLimit()`,
-`retry-limit`→`.retryLimit()`, `cache-capacity`→`.retryContextCache(new
-MapRetryContextCache(n))`, `no-rollback-exception-classes`→`.noRollback(...)`.
-This is the shape most Spring Batch 4.x/5.x codebases use today — and it's
-**exactly** the API the book's own attributes translate to, which is why it's
-worth learning even though it's now deprecated: it's still what you'll read in
-most production code and most tutorials.
+This works with `JdbcTransactionManager`, which I used in the test. MySQL (InnoDB) rolls back the **entire** transaction on a deadlock, so the savepoint is lost. In that case, let the step fail and restart the job.
 
-### Java configuration, era 2: `ChunkOrientedStepBuilder` (Spring Batch 6.0+, the current direction)
+A retry of a call to an external service, which does not use the transaction, works without `NESTED`.
 
-Spring Batch 6.0 deprecated `FaultTolerantStepBuilder` (removal planned for
-7.0) in favor of `ChunkOrientedStepBuilder`, which drops the individual
-`skip(class)`/`skipLimit(n)`/`retry(class)`/`retryLimit(n)` convenience
-methods in favor of supplying policy objects directly:
+### From the old API to the current one
 
-```java
-@Bean
-public Step readWrite(JobRepository jobRepository, PlatformTransactionManager transactionManager,
-                       ItemReader<Product> reader, ItemProcessor<Product, Product> processor,
-                       ItemWriter<Product> writer) {
-    return new StepBuilder("readWrite", jobRepository)
-        .chunk(100)
-        .reader(reader)
-        .processor(processor)
-        .writer(writer)
-        .transactionAttribute(transactionAttribute())
-        .faultTolerant()
-        .skipPolicy(skipPolicy())
-        .retryPolicy(retryPolicy())
-        .build();
-}
+`chunk(100, transactionManager)` has been deprecated since version 6.0, and will be removed.
 
-private SkipPolicy skipPolicy() {
-    Map<Class<? extends Throwable>, Boolean> skippable = Map.of(
-        FlatFileParseException.class, true,
-        FileNotFoundException.class, false);
-    return new LimitCheckingItemSkipPolicy(20, skippable);   // skip-limit + skippable-exception-classes, combined
-}
+| Old step | Current step |
+|---|---|
+| `.chunk(100, tm)` | `.chunk(100).transactionManager(tm)` |
+| `.skip(X)`, `.skipLimit(n)` | the same |
+| `.retry(X)`, `.retryLimit(3)`: 3 calls in total | the same names, but **4** calls: the first and 3 retries |
+| no wait between attempts | waits **1 second** by default |
+| `.noSkip(X)` | `.skipPolicy(...)` |
+| `.noRollback(X)`, `.retryContextCache(...)` | do not exist |
 
-private RetryPolicy retryPolicy() {
-    return RetryPolicy.builder()
-        .maxAttempts(3)                                      // retry-limit
-        .includes(DeadlockLoserDataAccessException.class)
-        .build();
-}
-```
-
-Two things changed, not just the method names: `RetryPolicy` here is
-`org.springframework.core.retry.RetryPolicy` — **Spring Framework's own core
-retry feature**, not the separate Spring Retry library `FaultTolerantStepBuilder`
-depended on — and skip logic is expressed as a single `SkipPolicy` object
-(`LimitCheckingItemSkipPolicy` combines what `skip-limit` +
-`skippable-exception-classes` used to split across two things) rather than a
-limit plus a list of include/exclude calls. `cache-capacity`'s retry-context
-cache and `no-rollback-exception-classes` don't have a direct equivalent in
-this new builder as of Spring Batch 6.0 — the retry cache concern is
-handled internally by the new core-retry integration.
+To change the wait, use `retryPolicy`, as in the example.
 
 ## Trade-offs
 
-- **`FaultTolerantStepBuilder` is deprecated, not gone.** It's still present in
-  Spring Batch 6.x and is what most existing codebases use — don't be
-  surprised to see it in real projects. Removal is planned for 7.0, so
-  existing `.skip()`/`.retry()`/`.retryLimit()` chains need a migration plan,
-  not an urgent rewrite.
-- **The move to explicit `SkipPolicy`/`RetryPolicy` objects is more verbose for
-  the simple case** (a single limit and a couple of exception classes) but
-  scales better for custom logic — a `SkipPolicy` implementation can consult
-  external state (a circuit breaker, a per-item retry count from a database)
-  in a way `skipLimit`/`skip(class)` never could.
-- **`cache-capacity`'s safeguard (throwing when too many items are mid-retry
-  without being skipped/recovered) matters most for large, highly
-  concurrent chunks** — a cache sized too small on a step with a large
-  commit-interval and a flaky downstream dependency will throw
-  `RetryCacheCapacityExceededException` well before the actual `retry-limit`
-  is hit for any single item.
-- **`no-rollback-exception-classes` is specifically for exceptions that mean
-  "this item was already handled" (like a validation failure that's also
-  being skipped), not general error tolerance** — marking the wrong
-  exception as no-rollback can commit a transaction that left the database
-  in a state the step didn't intend.
+- **Skipping loses data.** Record each skipped item with a `SkipListener`. Without this, nobody knows what is missing.
+- **An error in the writer costs more than one in the reader.** The writer receives the whole chunk, and Spring Batch does not know which item failed. It writes the items one by one to find out. In my test, one bad item in a chunk of 100 caused 100 more calls to the writer, and the processor ran again for the 100 items.
+- **The processor can run more than once for the same item.** Do not send an email or charge a card inside it.
+- **Do not retry a permanent error.** A line in the wrong format will still be wrong on the fourth attempt.
 
 ## Documentation Links
 
 - Cogoluègnes, Templier, Gregory, Bazoud, "Spring Batch in Action" (Manning, 2012) — Chapter 3, "Batch configuration", sections 3.2.4-3.2.5, p. 61-71 — doc
 - [Spring Batch API — FaultTolerantStepBuilder (deprecated since 6.0)](https://docs.spring.io/spring-batch/reference/api/org/springframework/batch/core/step/builder/FaultTolerantStepBuilder.html) — doc
-- [Spring Batch API — ChunkOrientedStepBuilder](https://docs.spring.io/spring-batch/docs/6.0.0-M2/api/org/springframework/batch/core/step/builder/ChunkOrientedStepBuilder.html) — doc
+- [Spring Batch API: ChunkOrientedStepBuilder](https://docs.spring.io/spring-batch/reference/api/org/springframework/batch/core/step/builder/ChunkOrientedStepBuilder.html)
 - [Spring Batch API — LimitCheckingItemSkipPolicy](https://docs.spring.io/spring-batch/docs/current/api/org/springframework/batch/core/step/skip/LimitCheckingItemSkipPolicy.html) — doc
 - [Spring Batch 6.0 release announcement](https://spring.io/blog/2025/08/20/spring-batch-6/) — doc

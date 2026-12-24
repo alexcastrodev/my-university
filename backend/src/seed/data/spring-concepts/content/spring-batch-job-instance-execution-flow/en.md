@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-30
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -23,116 +23,69 @@ same run, retried after a failure."
 
 ## Deep Dive
 
-### Non-linear flow with a decision step
+### Choosing the path with a decider
 
-A step's outcome doesn't have to just move to a fixed "next" step — a decider can
-inspect the execution and route the flow based on its status. In Java configuration,
-`JobExecutionDecider` returns a `FlowExecutionStatus`, and `JobBuilder`/`FlowBuilder`
-wire it into the flow:
+This job generates a report only when some item was skipped:
 
 ```java
-public class SkippedDecider implements JobExecutionDecider {
-    @Override
-    public FlowExecutionStatus decide(JobExecution jobExecution, StepExecution stepExecution) {
-        return new FlowExecutionStatus(hadSkips(stepExecution) ? "SKIPPED" : "CLEAN");
-    }
+@Bean
+JobExecutionDecider skippedDecider() {
+  return (jobExecution, stepExecution) ->
+      new FlowExecutionStatus(stepExecution.getSkipCount() > 0 ? "SKIPPED" : "CLEAN");
 }
 
 @Bean
-public Job importProductsJob(JobRepository jobRepository, SkippedDecider decider,
-                              Step readWrite, Step generateReport, Step sendReport, Step clean) {
-    return new JobBuilder("importProductsJob", jobRepository)
-        .start(readWrite)
-        .next(decider).on("SKIPPED").to(generateReport)
-        .from(decider).on("*").to(clean)
-        .from(generateReport).next(sendReport).next(clean)
-        .end()
-        .build();
+Job importProducts(JobRepository jobRepository, JobExecutionDecider skippedDecider,
+    Step readWrite, Step generateReport, Step sendReport, Step clean) {
+  return new JobBuilder("importProducts", jobRepository)
+      .start(readWrite)
+      .next(skippedDecider).on("SKIPPED").to(generateReport)
+      .from(skippedDecider).on("*").to(clean)
+      .from(generateReport).next(sendReport).next(clean)
+      .end()
+      .build();
 }
 ```
 
-`.next(decider)` routes control to the decider, `.on("STATUS")` matches the string
-the decider returned (`*`/`?` wildcards allowed), and `.to(step)` picks the branch —
-the same branching semantics the book's XML `<decision>`/`<next on="...">` elements
-expressed declaratively.
+`on("SKIPPED")` compares the text that the decider returned. `*` means any other value. I tested it: with skipped items, the four steps ran. Every value needs a path. **Always end with `on("*")`.**
 
-### TaskletStep and the Tasklet interface
+### What identifies an execution
 
-Every step delegates its work to a `Tasklet` — `TaskletStep` is the implementation
-application developers actually configure (Spring Batch also has `FlowStep`,
-`JobStep`, and `PartitionStep` for composing jobs, but they wrap other jobs/flows
-rather than doing work directly). A custom `Tasklet` is for one-off work like
-decompressing a file; the chunk-oriented read-process-write pattern is itself
-implemented as a built-in `Tasklet` (`ChunkOrientedTasklet`) under the hood.
-
-### JobInstance = Job + identifying JobParameters
-
-A `JobInstance` is uniquely identified by the job plus the parameters used to launch
-it:
-
-```java
-jobOperator.start(job, new JobParametersBuilder()
-    .addString("date", "2010-06-27")
-    .toJobParameters()
-);
-```
-
-Not every parameter has to participate in that identity. `JobParameter` carries an
-`identifying` flag (`true` by default); a parameter explicitly marked non-identifying
-— a run timestamp used only for logging, say — doesn't affect which `JobInstance`
-a launch resolves to:
+The name of the job and its parameters identify a `JobInstance`. A parameter with `false` is only information, and does not count:
 
 ```java
 new JobParametersBuilder()
-    .addString("date", "2010-06-27")                 // identifying (default)
-    .addString("runTimestamp", Instant.now().toString(), false)  // non-identifying
+    .addString("date", "2026-12-24")
+    .addString("requestedBy", "maria", false)   // false: does not identify
     .toJobParameters();
 ```
 
-### Job execution lifecycle rules
+### What happens when you start it again
 
-Three rules govern what happens when a job is launched:
+I tested each case with Spring Batch 6.1:
 
-- The first launch of a set of parameters creates both the `JobInstance` and its
-  first `JobExecution`.
-- Launching a `JobInstance` that already has a *successfully completed* execution
-  throws `JobInstanceAlreadyCompleteException` — Spring Batch refuses to silently
-  re-run finished work.
-- Launching a `JobInstance` that already has an execution *in progress* throws
-  `JobExecutionAlreadyRunningException` — two concurrent executions of the same
-  instance are never allowed.
+| Case | Result |
+|---|---|
+| same parameters, and the previous one finished | `JobInstanceAlreadyCompleteException` |
+| same parameters, and the previous one failed | continues from the step that failed |
+| only a non-identifying parameter is different | `JobInstanceAlreadyCompleteException` |
+| no parameters, for the second time | `JobInstanceAlreadyCompleteException` |
 
-A failed execution, by contrast, leaves the instance open: relaunching with the same
-parameters starts a new execution of the same instance rather than failing, which is
-what makes retrying a corrected job (like a re-uploaded, uncorrupted archive)
-possible.
+The last row changed. In older versions, a job without parameters could run many times. Put a date or another parameter in every job that repeats.
 
-```mermaid
-flowchart TD
-    L["Launch job with JobParameters"] --> E{"JobInstance already exists?"}
-    E -->|no| C1["create JobInstance + first JobExecution"]
-    E -->|yes, last execution completed| X1["JobInstanceAlreadyCompleteException"]
-    E -->|yes, execution in progress| X2["JobExecutionAlreadyRunningException"]
-    E -->|yes, last execution failed| C2["create new JobExecution<br/>of the same JobInstance"]
+If the previous execution is still running, the exception is `JobExecutionAlreadyRunningException`. This also happens when the process was killed: the database still says that it is running. I tested this case. First, confirm that the process really stopped. Then:
+
+```java
+JobExecution stuck = jobRepository.getLastJobExecution("importProducts", parameters);
+jobOperator.recover(stuck);                    // STARTED becomes FAILED
+jobOperator.start(importProducts, parameters); // continues from the step that stopped
 ```
 
 ## Trade-offs
 
-- **`JobLauncher.run(job, jobParameters)` — the call this book uses throughout — is
-  deprecated as of Spring Batch 6.0.** `JobOperator` now extends `JobLauncher` and
-  adds `start(Job, JobParameters)` as the recommended entry point; `JobLauncher` is
-  slated for removal in 6.2+. Existing code built directly on `jobLauncher.run(...)`
-  needs to move to `jobOperator.start(...)` before that removal lands.
-- **Non-identifying parameters are convenient but easy to get backwards.** Marking a
-  parameter that *should* distinguish runs (like the book's `date`) as
-  non-identifying by mistake silently collapses what should be separate
-  `JobInstance`s into one — the second launch either no-ops against a completed
-  instance or throws, instead of running the job you intended.
-- **XML's `<decision>` element and the Java `JobBuilder`/`FlowBuilder` chain express
-  the same branching logic, but the Java form keeps the decider class and the wiring
-  that references it in the same compiled, refactorable unit** — renaming a decider
-  bean in XML risks a silent mismatch that only surfaces at job-startup time, while
-  the Java form fails to compile instead.
+- **A parameter marked as non-identifying by mistake blocks the job.** If the date does not identify, tomorrow's execution is seen as the same as today's.
+- **A new identifying parameter prevents the restart.** With the current time as a parameter, each start is a new execution, and nothing continues from where it stopped.
+- **Many decisions make the job hard to read.** If there are more than two or three, consider separate jobs.
 
 ## Documentation Links
 
