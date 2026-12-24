@@ -1,135 +1,130 @@
 ---
-version: 1.0
-updatedAt: 2026-08-17
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Once test fixtures start taking up real space, there are two ways to reuse the setup code between tests — but only one of them, private factory methods, avoids coupling tests to each other. Parameterized tests solve a different, related problem (too many near-identical tests) and come with their own readability trade-off. Both are compounded by the choice of assertion style, where a fluent assertion library restructures assertions to read as plain English instead of `expected, actual` argument-order trivia.
+A test needs data before it starts: a product, a stock, a customer. When this preparation grows, there are two temptations, to copy it or to hide it in `@BeforeEach`. This lesson shows a third way, which keeps the test readable, and how to test many values without copying the test.
 
 ## Use Cases
 
-- Deciding whether shared setup logic belongs in a `@BeforeEach` method, a JUnit `@ExtendWith`-injected shared base, or a plain private factory method on the test class.
-- Collapsing four near-identical tests that only differ by one input value into a single `@ParameterizedTest`, without losing the ability to tell which case is which when one fails.
-- Choosing between `@ValueSource`/`@CsvSource` and `@MethodSource` when a parameterized test's input can't be expressed as a compile-time constant.
-- Replacing a wall of `assertEquals(expected, actual)` calls with AssertJ's `assertThat(actual).isEqualTo(expected)` chain to fix the perennial expected/actual argument-order mistake.
+- Reduce tests with 20 lines of preparation.
+- Test the limits of a rule: 29, 30 and 31 days.
+- Make the message of a failure say what went wrong.
 
 ## Deep Dive
 
-### Constructor-based fixture reuse: convenient, but an anti-pattern
+I ran everything with JUnit 6.1 and AssertJ 3.27.
+
+### A method that creates the data
 
 ```java
-class CustomerTests {
-    private Store store;
-    private Customer sut;
+class OrderTest {
+  @Test
+  void removesFromStock() {
+    var stock = stockWith("PEN", 10);
 
-    @BeforeEach
-    void setUp() {
-        store = new Store();
-        store.addInventory(Product.SHAMPOO, 10);
-        sut = new Customer();
-    }
+    boolean accepted = new Order(stock).place("PEN", 4);
 
-    @Test
-    void purchaseSucceedsWhenEnoughInventory() {
-        boolean success = sut.purchase(store, Product.SHAMPOO, 5);
-        assertThat(success).isTrue();
-        assertThat(store.getInventory(Product.SHAMPOO)).isEqualTo(5);
-    }
+    assertThat(accepted).isTrue();
+    assertThat(stock.quantityOf("PEN")).isEqualTo(6);
+  }
+
+  @Test
+  void refusesMoreThanTheStock() {
+    var stock = stockWith("PEN", 3);
+
+    boolean accepted = new Order(stock).place("PEN", 4);
+
+    assertThat(accepted).isFalse();
+    assertThat(stock.quantityOf("PEN")).isEqualTo(3);
+  }
+
+  static Stock stockWith(String product, int quantity) {
+    var stock = new Stock();
+    stock.add(product, quantity);
+    return stock;
+  }
 }
 ```
 
-This looks like the idiomatic use of `@BeforeEach`, but Khorikov calls it out as the *wrong* way to reuse fixtures, for two specific reasons:
+The number that matters, `10` or `3`, is in the test itself. Whoever reads it does not need to look for it elsewhere.
 
-1. **It couples tests to each other.** `store` and `sut` become shared state — changing the quantity in `addInventory` to fix or adjust one test silently changes the starting conditions for every other test in the class, producing failures unrelated to whatever you actually meant to change.
-2. **It hurts readability.** A test method with no visible arrange section forces you to jump to `setUp()` to understand what's actually being tested, even when the setup is trivial — you can no longer tell, just by reading the test, whether something more is being configured there.
+With the stock in a `@BeforeEach`, the same 10 units would serve all the tests. Changing it to correct one test would break others.
 
-### The better way: private factory methods
+**Use `@BeforeEach` for what is not important for the result,** such as cleaning a table or creating a client.
 
-```java
-class CustomerTests {
-    @Test
-    void purchaseSucceedsWhenEnoughInventory() {
-        Store store = createStoreWithInventory(Product.SHAMPOO, 10);
-        Customer sut = createCustomer();
+For objects with many fields, the method should ask only for the ones that the test uses: `customer("Ana")`, and not the ten fields.
 
-        boolean success = sut.purchase(store, Product.SHAMPOO, 5);
-
-        assertThat(success).isTrue();
-        assertThat(store.getInventory(Product.SHAMPOO)).isEqualTo(5);
-    }
-
-    private Store createStoreWithInventory(Product product, int quantity) {
-        Store store = new Store();
-        store.addInventory(product, quantity);
-        return store;
-    }
-
-    private Customer createCustomer() {
-        return new Customer();
-    }
-}
-```
-
-This is the **Object Mother** pattern: a method (or class) whose job is producing ready-to-use test fixtures. It shortens the test the same way the constructor did, but each test states explicitly what it needs (`createStoreWithInventory(Product.SHAMPOO, 10)`), keeping tests decoupled and self-explanatory without re-reading the method body. The related **Test Data Builder** pattern achieves the same goal through a fluent builder interface instead of a plain method call; it reads slightly better but costs more boilerplate to write — default to Object Mother-style factory methods unless the number of optional parameters makes a builder clearly worth it.
-
-**The one legitimate exception**: a fixture genuinely needed by every (or almost every) test — most commonly a database connection in integration tests — can live in a shared base class's constructor/`@BeforeEach`, since there's no meaningful "what does this test need" question left to ask for something every test needs identically. Put it in a common base test class, not duplicated per test class.
-
-### Parameterized tests: trading test count for per-case readability
+### Many values: `@CsvSource`
 
 ```java
 @ParameterizedTest
 @CsvSource({
-    "-1, false",
-    "0, false",
-    "1, false",
-    "2, true"
+    "2026-03-01, 2026-03-31, true",
+    "2026-03-01, 2026-04-01, false",
+    "2026-03-01, 2026-03-01, true",
 })
-void canDetectAnInvalidDeliveryDate(int daysFromNow, boolean expected) {
-    DeliveryService sut = new DeliveryService();
-    Delivery delivery = new Delivery(LocalDate.now().plusDays(daysFromNow));
-
-    boolean isValid = sut.isDeliveryValid(delivery);
-
-    assertThat(isValid).isEqualTo(expected);
+void acceptsReturnsUpToThirtyDays(LocalDate purchase, LocalDate today, boolean accepted) {
+  assertThat(Returns.accepts(purchase, today)).isEqualTo(accepted);
 }
 ```
 
-Four separate, plainly-named tests collapse into one parameterized test — at the cost of a name generic enough to cover every case, which makes it harder to tell *what specifically* each row is testing without reading the row itself. As a rule of thumb: combine positive and negative cases in one parameterized test only when the input values make it self-evident which case is which; otherwise extract the positive case into its own descriptively-named test and keep only the negative cases parameterized. If the behavior is complicated enough that no naming scheme reads clearly, skip parameterization entirely and write one test per case.
+JUnit converts the text to `LocalDate`, `Duration`, `BigDecimal`, `enum` and others. I tested all of these.
 
-`@CsvSource`/`@ValueSource` only accept values the compiler can treat as constants — a computed value like `LocalDate.now().plusDays(n)` can't go directly into the annotation. `@MethodSource` is the escape hatch: point it at a static method that builds and returns the actual argument list at runtime, exactly analogous to the book's `[MemberData]`.
+Notice that `today` is a parameter. A test that uses `LocalDate.now()` depends on the day on which it runs, and one day it fails without any change in the code.
+
+Three details of the CSV:
+
+| Text | Value |
+|---|---|
+| `''` | empty text |
+| nothing between the commas | `null` |
+| `' a '` | keeps the spaces |
+
+### Values that do not fit in text: `@MethodSource`
 
 ```java
+static Stream<Arguments> orders() {
+  return Stream.of(
+      argumentSet("empty order", List.of(), 0),
+      argumentSet("two products", List.of(200, 1500), 1700));
+}
+
 @ParameterizedTest
-@MethodSource("deliveryDates")
-void canDetectAnInvalidDeliveryDate(LocalDate deliveryDate, boolean expected) { ... }
-
-static Stream<Arguments> deliveryDates() {
-    return Stream.of(
-        Arguments.of(LocalDate.now().minusDays(1), false),
-        Arguments.of(LocalDate.now(), false),
-        Arguments.of(LocalDate.now().plusDays(1), false),
-        Arguments.of(LocalDate.now().plusDays(2), true)
-    );
+@MethodSource("orders")
+void addsThePrices(List<Integer> prices, int total) {
+  assertThat(Order.total(prices)).isEqualTo(total);
 }
 ```
 
-### Assertion libraries and the story pattern
+`argumentSet` gives a name to each case, and it appears in the report. It exists since JUnit 5.11.
 
-```java
-// Positional, easy to get expected/actual backwards:
-assertEquals(30, result);
+For empty values, there is `@NullAndEmptySource`. For all the values of an `enum`, `@EnumSource`.
 
-// Fluent, reads as [subject] [action] [object]:
-assertThat(result).isEqualTo(30);
-```
+### The assertion decides the message
 
-AssertJ is the Java ecosystem's counterpart to the book's Fluent Assertions (.NET) — same motivation: `assertThat(result).isEqualTo(30)` reads as a small English sentence ("result is equal to 30") the way `assertEquals(30, result)`'s positional `expected, actual` argument order doesn't, and it's an easy source of a silently-wrong test if the two get swapped. Beyond readability, AssertJ's chainable assertions on collections, exceptions, and dates cut down significantly on assertion boilerplate versus plain JUnit `Assertions`. The only real cost is one more test-scoped dependency — never shipped to production, so a low-stakes addition.
+The same error, in several forms:
+
+| Assertion | Message |
+|---|---|
+| `assertEquals(result, 30)`, with the order changed | `expected: <40> but was: <30>` (**wrong**) |
+| `assertThat(result).isEqualTo(30)` | `expected: 30 but was: 40` |
+| `assertThat(list.contains(3)).isTrue()` | `Expecting value to be true but was false` |
+| `assertThat(list).contains(3)` | `Expecting [1, 2] to contain: [3]` |
+
+And two traps of AssertJ:
+
+- **`assertThat(result)` alone does not check anything,** and the test passes. I confirmed it.
+- `as("total")` must come **before** `isEqualTo`. After it, the text does not appear.
+
+For money, use `isEqualByComparingTo("2.5")`. With `isEqualTo`, `2.50` and `2.5` are different.
 
 ## Trade-offs
 
-- **Factory methods only stay decoupled if they're written generically** — a factory method with the target values hard-coded inside it (instead of taken as parameters) silently reintroduces the same cross-test coupling the constructor approach had, just moved into a differently-named method.
-- **Parameterized tests trade test count for per-row clarity** — collapsing everything into one generically-named parameterized test can make a failure report tell you *that* something broke without telling you *what*, without reading the failing row's actual values.
-- **A shared fixture in a base class is only safe when every subclass genuinely needs it identically** — the same "every test needs this exact thing" bar that justifies a database connection in an integration-test base class does not extend to fixtures only some tests use, which belong back in per-test factory methods.
+- **Do not put `if` inside a parameterized test.** If two groups of values need different checks, they are two tests.
+- **Repetition in tests is not always bad.** Two similar and clear tests are better than one generic one that is difficult to read.
+- **Avoid a base class with data for all the tests.** It becomes a place that nobody has the courage to change. Reserve it for infrastructure, such as the database.
 
 ## Lab
 

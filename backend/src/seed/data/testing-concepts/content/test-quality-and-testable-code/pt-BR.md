@@ -1,137 +1,125 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Qualidade de Teste e Código Testável"
-summary: "Medindo cobertura com JaCoCo, escrevendo código testável (Lei de Demeter, composição em vez de condicionais), e como TDD/BDD/teste de mutação se encaixam no ciclo de desenvolvimento, do JUnit in Action, Third Edition, Cap. 6."
+summary: O que a cobertura de código mede de verdade, uma configuração comum do Surefire que desliga a verificação do JaCoCo em silêncio e como escrever código fácil de testar.
 ---
 ## Objective
 
-`Qualidade de teste` não é só "os testes existem"; é se o código está estruturado de modo que os testes sejam fáceis de escrever para começo de conversa, e se um número de `cobertura de código` de fato reflete uma verificação significativa. O livro combina um punhado de princípios de código testável (contratos em vez de implementação, a Lei de Demeter, favorecer composição/polimorfismo) com ferramentas (JaCoCo) para medir cobertura, e então posiciona tanto TDD quanto BDD como disciplinas do ciclo de desenvolvimento que produzem código bem testado como efeito colateral de como é escrito, em vez de como uma reflexão tardia.
+Ter muitos testes não significa estar protegido. Esta lição mostra o que o número de cobertura mede de verdade, uma configuração comum que **desliga a sua verificação sem avisar** e como escrever código fácil de testar.
 
 ## Use Cases
 
-- Medir quais linhas/branches uma suíte de testes de fato exercita com o JaCoCo, integrado a um build Maven/Gradle.
-- Refatorar um construtor que acessa um objeto grande de `Context`/config só para pegar uma dependência, de modo que a classe peça exatamente o que usa.
-- Preferir um construtor ou setter que recebe a dependência concreta de que uma classe precisa, em vez de um saco de estado sem relação que a classe então precisa navegar.
-- Escrever um teste que falha primeiro (red-green-refactor do TDD) para que a implementação seja conduzida por uma expectativa explícita e verificável, em vez de testes parafusados depois.
-- Introduzir cenários Given/When/Then no estilo BDD para que os critérios de aceitação fiquem inequívocos antes de a implementação começar.
-- Usar teste de mutação para checar se a suíte de testes de fato capturaria um bug introduzido deliberadamente, em vez de confiar de olhos fechados em um percentual alto de cobertura.
+- Encontrar código importante que nenhum teste executa.
+- Descobrir por que o CI aceita uma cobertura baixa.
+- Decidir o que mudar em uma classe difícil de testar.
 
 ## Deep Dive
 
-### Medindo cobertura de código com JaCoCo
+Rodei os exemplos com JaCoCo 0.8.16, JUnit 6.1 e Java 25.
 
-O `JaCoCo` instrumenta o bytecode de classe para reportar quais linhas e branches rodaram durante uma suíte de testes, integrado ao Maven via um plugin:
+### O que a cobertura mede
+
+A cobertura diz quais linhas **foram executadas** durante os testes. Ela não diz se alguém conferiu o resultado. Este teste cobre 100% dos caminhos de `priceFor` e não verifica nada:
+
+```java
+@Test
+void withoutAssert() {
+  Shipping.priceFor(6000);
+  Shipping.priceFor(3000);
+  Shipping.priceFor(1);
+}
+```
+
+Se o método devolvesse qualquer outro número, o teste continuaria passando. Portanto:
+
+- **Cobertura baixa é uma informação útil:** aquele código não tem teste.
+- **Cobertura alta não prova nada.** Para medir a qualidade das verificações, use testes de mutação (veja `mutation-testing-with-pit`).
+
+### Gerar o relatório
 
 ```xml
 <plugin>
-    <groupId>org.jacoco</groupId>
-    <artifactId>jacoco-maven-plugin</artifactId>
-    <executions>
-        <execution>
-            <goals><goal>prepare-agent</goal></goals>
-        </execution>
-        <execution>
-            <id>report</id>
-            <phase>test</phase>
-            <goals><goal>report</goal></goals>
-        </execution>
-    </executions>
+  <groupId>org.jacoco</groupId>
+  <artifactId>jacoco-maven-plugin</artifactId>
+  <version>0.8.16</version>
+  <executions>
+    <execution>
+      <goals><goal>prepare-agent</goal></goals>
+    </execution>
+    <execution>
+      <id>report</id>
+      <phase>test</phase>
+      <goals><goal>report</goal></goals>
+    </execution>
+  </executions>
 </plugin>
 ```
 
-O relatório HTML gerado destaca linhas cobertas em verde e não cobertas em vermelho, até o nível de branches individuais dentro de um `if`; útil para encontrar casos de borda não testados, mas um percentual alto só significa que as linhas foram *executadas*, não que as asserções certas rodaram contra elas.
+Depois do `mvn test`, abra `target/site/jacoco/index.html`. Olhe primeiro as classes com dinheiro, permissões e datas.
 
-### A Lei de Demeter (Princípio do Menor Conhecimento)
+Prefira o número de **branches** (caminhos) ao de linhas. Em `return total >= 2000 ? 499 : 999;`, um teste já cobre a linha, mas só um dos dois caminhos.
 
-"Fale com seus amigos imediatos, não fale com estranhos": uma classe deveria pedir só pelos objetos de que precisa diretamente, não alcançar através de outro objeto para encontrá-los. Este exemplo a viola: `Car` precisa saber que `Context` por acaso expõe um método `getDriver()`:
+### A verificação que não roda
+
+Muitos projetos exigem um mínimo, com o goal `check`. Criei um projeto com 33% dos caminhos cobertos e um mínimo de 80%:
+
+| Configuração do Surefire | Resultado |
+|---|---|
+| nenhuma | `Coverage checks have not been met`, e o build falha |
+| `<argLine>-Xmx512m</argLine>` | **`BUILD SUCCESS`** |
+
+O JaCoCo entra pela propriedade `argLine`. Quem define outro `argLine` a apaga, não há dados, e o JaCoCo só diz:
+
+```text
+Skipping JaCoCo execution due to missing execution data file
+```
+
+A correção é manter o valor anterior:
+
+```xml
+<argLine>@{argLine} -Xmx512m</argLine>
+```
+
+Confira hoje: procure `Skipping JaCoCo` no log do seu CI.
+
+### Código fácil de testar
+
+Uma classe é difícil de testar quando ela mesma procura o que precisa:
 
 ```java
-class Car {
-    private Driver driver;
-
-    Car(Context context) {
-        this.driver = context.getDriver(); // reaching through Context to get Driver
-    }
+class Coupon {
+  boolean isValid(String code) {
+    var row = new JdbcTemplate(Database.current()).queryForMap("select ...", code);
+    return LocalDate.now().isBefore((LocalDate) row.get("expires"));
+  }
 }
 ```
 
-Testar esse construtor agora exige construir um `Context` válido (ou mockar um) só para satisfazer uma dependência que `Car` na verdade não usa para nada, além de extrair `Driver`. Passar o objeto necessário diretamente remove essa indireção por completo:
+Para testar essa regra, você precisa de um banco e do dia certo. Separe a regra e receba os valores:
 
 ```java
-class Car {
-    private Driver driver;
-
-    Car(Driver driver) {
-        this.driver = driver; // requires exactly what it needs, nothing more
-    }
+record Coupon(String code, LocalDate expires) {
+  boolean isValidOn(LocalDate day) {
+    return day.isBefore(expires);
+  }
 }
 ```
 
-### Favorecendo composição e polimorfismo em vez de condicionais
+Agora o teste tem uma linha. A consulta vai para outra classe, testada com um banco real.
 
-Código testável tende a evitar longas cadeias condicionais que codificam diferenças de comportamento, substituindo-as por polimorfismo, de modo que cada comportamento seja sua própria unidade testável:
-
-```java
-// Harder to test in isolation: one method, growing branches
-double area(Shape shape) {
-    if (shape.getType() == ShapeType.CIRCLE) return Math.PI * shape.getRadius() * shape.getRadius();
-    if (shape.getType() == ShapeType.RECTANGLE) return shape.getLength() * shape.getWidth();
-    throw new IllegalArgumentException();
-}
-```
-
-```java
-// Each shape tests its own area() independently
-interface Shape { double area(); }
-class Circle implements Shape {
-    private final double radius;
-    public double area() { return Math.PI * radius * radius; }
-}
-```
-
-### Desenvolvimento orientado a testes: red, green, refactor
-
-O TDD inverte a ordem usual: escreva um teste que falha para um comportamento que ainda não existe (**red**), escreva apenas o código suficiente para passá-lo (**green**), então limpe a implementação com o teste como rede de segurança (**refactor**), repetindo em passos pequenos em vez de escrever a funcionalidade inteira antes de qualquer teste:
-
-```java
-// Red: this test doesn't compile/pass yet, Account.withdraw doesn't exist
-@Test
-void withdrawReducesBalance() {
-    Account account = new Account("1", 100);
-    account.withdraw(30);
-    assertEquals(70, account.getBalance());
-}
-```
-
-```java
-// Green: minimal implementation to pass
-class Account {
-    private int balance;
-    void withdraw(int amount) { balance -= amount; }
-}
-```
-
-### Desenvolvimento orientado a comportamento
-
-O BDD constrói sobre o TDD expressando o cenário de teste em uma linguagem compartilhada e legível pelo negócio (Given/When/Then) antes de o teste ou a implementação existirem, de modo que o próprio cenário se torne o ponto de acordo entre desenvolvedores e partes interessadas:
-
-```
-Given an account with balance 100
-When the customer withdraws 30
-Then the account balance is 70
-```
-
-### Teste de mutação
-
-O teste de mutação verifica a própria suíte de testes: uma ferramenta introduz automaticamente pequenos bugs ("mutantes", trocando um `>` por `>=`, mudando um `+` por `-`) no código compilado e reexecuta os testes. Um mutante que sobrevive (os testes continuam passando apesar do bug injetado) revela uma lacuna que a cobertura sozinha não mostraria: a linha foi *executada* por um teste, mas nada de fato afirmou sobre o valor que mudou.
+| Sinal na classe | O que fazer |
+|---|---|
+| `LocalDate.now()`, `Random`, `UUID` no meio da regra | receber o valor, ou um `Clock` |
+| `new` de algo que usa rede ou banco | receber no construtor |
+| recebe um objeto grande e usa um campo | receber só o campo |
+| o teste precisa de cinco mocks | a classe faz coisas demais |
 
 ## Trade-offs
 
-- **Cobertura de linha alta não significa qualidade alta de asserção**: um teste que chama um método, mas não afirma nada significativo sobre seu resultado, aparece como "coberto" no JaCoCo enquanto não captura nada; o teste de mutação existe especificamente para expor essa lacuna.
-- **Aplicar a Lei de Demeter pode significar mais parâmetros de construtor**: passar exatamente o que é necessário, em vez de um objeto de contexto único, evita acoplamento oculto, mas uma classe com muitas dependências pequenas acaba com uma assinatura de construtor mais longa do que uma que simplesmente acessa um objeto compartilhado.
-- **A disciplina de passos pequenos do TDD tem uma curva de aprendizado**: escrever o teste primeiro exige conhecer a forma da API antes de ela existir, o que é uma forma diferente (e inicialmente mais lenta) de pensar do que escrever a implementação e testá-la depois.
-- **Teste de mutação é caro de rodar**: por recompilar e reexecutar a suíte uma vez por mutante, ele não cabe em um loop rápido de desenvolvimento interno da forma como os testes unitários cabem; costuma ser uma checagem periódica ou só de CI, não uma ferramenta de rodar a cada gravação de arquivo.
+- **Uma meta de cobertura muda o comportamento.** Com 90% rígidos, aparecem testes sem verificação. Prefira não deixar cair o número do código novo.
+- **Não teste o que não tem regra.** Getters, records e configuração não precisam de um teste próprio.
+- **Não mude o design só para o teste.** Tornar público um método privado é sinal de que a regra pertence a outra classe.
 
 ## Documentation Links
 

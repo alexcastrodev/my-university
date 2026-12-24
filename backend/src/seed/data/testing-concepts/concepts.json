@@ -360,7 +360,7 @@
     "slug": "reusing-test-fixtures-and-parameterized-tests",
     "category": "Java",
     "title": "Reusing Test Fixtures, Parameterized Tests, and Assertion Libraries",
-    "summary": "Why constructor/@BeforeEach-based fixture reuse couples tests to each other and hurts readability, why private factory methods (Object Mother) are the better default, when to reach for @ParameterizedTest and @MethodSource, and how AssertJ's fluent style avoids the expected/actual argument-order trap.",
+    "summary": "How to prepare test data with small methods instead of @BeforeEach, test many values with JUnit, and write assertions whose message says what went wrong.",
     "publishedAt": "2026-08-17",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/testing-concepts/reusing-test-fixtures-and-parameterized-tests",
     "references": [
@@ -389,7 +389,7 @@
     "session": "Writing Good Unit Tests",
     "category": "Java",
     "title": "Test Quality and Testable Code",
-    "summary": "Measuring coverage with JaCoCo, writing testable code (Law of Demeter, composition over conditionals), and how TDD/BDD/mutation testing fit the development cycle — from JUnit in Action, Third Edition, Ch. 6.",
+    "summary": "What code coverage really measures, a common Surefire configuration that silently turns off the JaCoCo check, and how to write code that is easy to test.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -690,7 +690,7 @@
     "session": "Test Doubles and Mocking",
     "category": "Java",
     "title": "Test Doubles: Stubs and Mocking",
-    "summary": "Stubs vs. mocks as two strategies for faking a collaborator, and how to create and verify mocks with Mockito — from JUnit in Action, Third Edition, Ch. 7–8.",
+    "summary": "When to use a stub, a mock or a fake, the Mockito surprises that make a wrong test pass, and how to remove the agent warning in Java 25.",
     "publishedAt": "2026-08-06",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/testing-concepts/test-doubles-stubs-and-mocking",
     "references": [
