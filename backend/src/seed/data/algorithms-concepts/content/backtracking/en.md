@@ -1,81 +1,110 @@
 ---
-version: 1.0
-updatedAt: 2026-09-01
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand backtracking: a general recursive search technique for enumerating every solution (or every valid configuration) to a combinatorial problem, built from exactly three steps repeated at each decision point — choose an option, recurse on the smaller remaining problem, then undo the choice before trying the next option. The undo step is the entire idea: it's what lets the same mutable state (an array, a partial board, a running set) be reused across every branch instead of copying it. What separates backtracking from plain brute-force enumeration is pruning — abandoning a branch the instant it's provably invalid, rather than building it out to the end and checking afterward.
+Place 12 queens on a 12 by 12 board, so that none attacks another. With one queen per row, there are 12¹² possibilities: **8.9 trillion**. In Java 25, finding all of the 14,200 solutions took 52 ms.
+
+The program did not test everything. When it sees that two queens attack each other, it does not try the rest of the board: it goes back, and tries another place. It is **backtracking**.
+
+| Board | Possibilities | Steps |
+|---|---|---|
+| 8 × 8 | 16.8 million | 2,057 |
+| 10 × 10 | 10 billion | 35,539 |
+| 12 × 12 | 8.9 trillion | **856,189** |
+
+This lesson shows the three-step pattern, and how the order of the choices changes everything.
 
 ## Use Cases
 
-- **Subsets / Power Set** — include or exclude each element.
-- **Permutations** — choose which unused element goes next, in every order.
-- **N-Queens** — the canonical constraint-satisfaction problem: place N queens so none attacks another.
-- **Combination Sum** — choose numbers (with repetition) that sum to a target.
-- **Sudoku solver** — fill each empty cell with a digit that doesn't conflict with its row, column, or box.
+- Sudoku, crosswords, and other puzzles.
+- Setting up schedules with many rules.
+- Finding compatible versions of dependencies.
 
 ## Deep Dive
 
-### The skeleton: choose, recurse, un-choose
-
-Every backtracking solution has the same shape, regardless of the problem:
+### Choose, go on, undo
 
 ```java
-static void backtrack(List<Integer> nums, int start, List<Integer> current, List<List<Integer>> result) {
-    result.add(new ArrayList<>(current));   // record: 'current' is a valid subset right now
-    for (int i = start; i < nums.size(); i++) {
-        current.add(nums.get(i));                       // choose
-        backtrack(nums, i + 1, current, result);         // recurse
-        current.remove(current.size() - 1);              // un-choose
+static int queens(int n) { return place(n, 0, new boolean[n], new boolean[2 * n], new boolean[2 * n]); }
+
+static int place(int n, int row, boolean[] column, boolean[] down, boolean[] up) {
+    if (row == n) return 1;                        // every row has a queen: one solution
+    int found = 0;
+    for (int c = 0; c < n; c++) {
+        if (column[c] || down[row - c + n] || up[row + c]) continue;    // attacked: cut here
+        column[c] = down[row - c + n] = up[row + c] = true;             // choose
+        found += place(n, row + 1, column, down, up);                   // go on
+        column[c] = down[row - c + n] = up[row + c] = false;            // undo
     }
+    return found;
 }
 ```
 
-For `Subsets`, "record" happens on every call, because every partial selection is itself a valid subset. Other problems only record at the leaves (a complete permutation, a fully filled board) and use the loop purely to explore.
+The three arrays say which columns and diagonals are already attacked. Each check is immediate.
 
-### Pruning: the difference between backtracking and brute force
+The line that **undoes** is the most forgotten. Without it, a choice that did not work continues to affect the next ones, and solutions disappear without any error.
 
-A brute-force solution to N-Queens would generate every possible arrangement of N queens on the board, then filter out the ones with conflicts — the majority of that work is wasted the moment the first two queens conflict. Backtracking checks the constraint *before* recursing deeper: place a queen in the current row only in a column that doesn't conflict with any queen already placed, and skip every column that does without ever exploring what's below it.
+### Cut as early as possible
+
+An attack in row 2 discards all the boards that begin like this. The earlier you notice the problem, the larger the piece you avoid.
+
+That is why checking only at the end, with all the queens in place, is not backtracking. It is trying everything.
+
+### Which choice to make first
+
+In Sudoku, you can fill in any empty cell. I tested two orders in a puzzle made to be difficult:
+
+| Next cell | Steps | Time |
+|---|---|---|
+| The first empty one | 69,175,317 | 4,386 ms |
+| The one with the **fewest options** | **45,268** | 137 ms |
+
+It is the same puzzle and the same rules. If a cell has only one option, there is nothing to guess. If it has none, you discover the mistake now, and not a thousand steps later.
 
 ```java
-static boolean isSafe(int[] cols, int row, int col) {
-    for (int r = 0; r < row; r++) {
-        if (cols[r] == col) return false;                          // same column
-        if (Math.abs(cols[r] - col) == row - r) return false;       // same diagonal
-    }
+static boolean solve(int[][] board) {              // 0 is an empty cell
+    int row = -1, col = -1, fewest = 10;
+    for (int r = 0; r < 9; r++)
+        for (int c = 0; c < 9; c++)
+            if (board[r][c] == 0) {
+                int options = 0;
+                for (int d = 1; d <= 9; d++) if (fits(board, r, c, d)) options++;
+                if (options < fewest) { fewest = options; row = r; col = c; }
+            }
+    if (row == -1) return true;                    // no empty cell: solved
+    for (int d = 1; d <= 9; d++)
+        if (fits(board, row, col, d)) {
+            board[row][col] = d;
+            if (solve(board)) return true;
+            board[row][col] = 0;                   // undo
+        }
+    return false;
+}
+
+static boolean fits(int[][] board, int row, int col, int digit) {
+    for (int i = 0; i < 9; i++)
+        if (board[row][i] == digit || board[i][col] == digit
+                || board[row / 3 * 3 + i / 3][col / 3 * 3 + i % 3] == digit) return false;
     return true;
 }
 ```
 
-That single check, applied before each recursive call rather than after the board is complete, is what makes 4-Queens explore a handful of branches instead of all 4⁴ = 256 raw placements.
+This rule, "first the most difficult", works in almost every problem of this kind.
 
-### Watch it happen: 4-Queens, row by row
+### When it is not the right tool
 
-| Row | Column tried | Safe? | Action |
-|---|---|---|---|
-| 0 | 0 | yes | place, recurse to row 1 |
-| 1 | 0, 1 | no (col/diag conflict) | skip both |
-| 1 | 2 | yes | place, recurse to row 2 |
-| 2 | 0, 1, 2, 3 | no (all conflict with rows 0–1) | **dead end — backtrack to row 1** |
-| 1 | 3 | yes | place, recurse to row 2 |
-| 2 | 0, 1, 2, 3 | no (all conflict) | **dead end — backtrack to row 0** |
-| 0 | 1 | yes | place, recurse... (eventually finds a full solution) |
-
-The "dead end" rows are where pruning pays off: the search abandons an entire subtree of row-2/row-3 placements the moment row 2 has no safe column left, instead of enumerating them.
-
-### Backtracking vs. Branch and Bound
-
-[Branch and Bound](branch-and-bound) is backtracking with one addition: a bound function that estimates the best possible outcome still reachable from the current partial solution, and prunes a branch the moment that bound can't beat the best complete solution found so far. Plain backtracking (as used for Subsets, Permutations, N-Queens) has no such notion — it's built to enumerate valid configurations, not to compare them and pick a winner. Reach for Branch and Bound specifically when the problem is "find the *best* one," not "find *all* of them" or "find *one*."
-
-### Backtracking vs. dynamic programming
-
-When a backtracking search's subproblems overlap — the same partial state gets explored from multiple branches — plain backtracking redoes that work every single time, which is exactly the gap [Dynamic Programming](dynamic-programming-fundamentals) closes by caching each distinct subproblem's result. If a backtracking solution's state space turns out to have heavy overlap (many recursive calls with identical arguments), memoizing those calls is what turns exponential backtracking into polynomial DP — same recursive skeleton, one line of caching added.
+- **You want the best, not any one**: use [branch and bound](branch-and-bound), which also cuts what cannot win.
+- **The same situations repeat**: store the answers, with [dynamic programming](dynamic-programming-fundamentals).
+- **Many rules and large data**: use a ready solver, such as OR-Tools or Choco. They do this with many more cuts.
 
 ## Trade-offs
 
-- **Worst-case running time is inherently exponential** — pruning cuts the *practical* search space dramatically on most real inputs (that's the entire point), but it does not change the worst-case bound, which stays exponential for genuinely hard instances; that's expected, not a sign the implementation is wrong.
-- **Pruning only helps if the constraint check happens as early as possible** — validating only at a completed leaf (a full board, a full permutation) degenerates back into generate-and-test, with none of backtracking's actual benefit; the constraint must be checked at the earliest recursive call where it can possibly fail.
-- **No built-in notion of "best"** — backtracking finds *a* valid configuration or *all* of them, but nothing about the plain technique compares candidates against each other; optimizing among valid solutions needs Branch and Bound's added bound-and-compare bookkeeping.
+- **The worst case is still exponential**: cutting helps a lot, but guarantees nothing. Put a time limit if the data comes from outside.
+- **Undo or copy**: copying the board at each step is simpler and safer, but slower.
+- **All or one**: to find only one solution, stop at the first. `solve` does this with the `return true`.
+- **The depth is small**: the recursion goes only as deep as the number of choices, so the stack is rarely a problem.
 
 ## Documentation Links
 

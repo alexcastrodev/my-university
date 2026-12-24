@@ -1078,7 +1078,7 @@
     "slug": "matrix-chain-multiplication",
     "category": "Dynamic Programming & Greedy",
     "title": "Matrix-Chain Multiplication: Finding the Cheapest Parenthesization",
-    "summary": "CLRS's second worked dynamic-programming example: find the parenthesization of a chain of matrices that minimizes total scalar multiplications, filling a Theta(n^2) table of subproblems indexed by matrix range in O(n^3) time rather than enumerating the exponentially many possible parenthesizations.",
+    "summary": "The same product of three matrices took 5.4 ms or 0.11 ms, depending only on where you put the parentheses. How to find the cheapest order among more than 1 billion, and where this appears.",
     "publishedAt": "2026-08-14",
     "references": [
       {
@@ -1120,7 +1120,7 @@
     "slug": "branch-and-bound",
     "category": "Dynamic Programming & Greedy",
     "title": "Branch and Bound: Pruning the Search Tree for Integer and Combinatorial Optimization",
-    "summary": "Branch and Bound solves integer and combinatorial optimization problems exactly by organizing the search space as a tree of subproblems, using each subproblem's LP-relaxation value as an upper bound to prune entire branches that cannot beat the best integer solution found so far. Traced by hand on a real 2-variable integer program (root relaxation, one infeasible branch, one bound-pruned integer solution, and the branch that becomes the final incumbent) to make the pruning concrete rather than abstract.",
+    "summary": "Choosing among 100 items has more combinations than a number with 30 digits, and 449 steps found the best. In a bad case with 30 items, it needed 607 million. How to discard what cannot win.",
     "publishedAt": "2026-08-18",
     "references": [
       {
@@ -1141,7 +1141,7 @@
     "slug": "backtracking",
     "category": "Dynamic Programming & Greedy",
     "title": "Backtracking: Choose, Recurse, Un-choose",
-    "summary": "A general recursive search technique for enumerating every valid configuration of a combinatorial problem — choose an option, recurse, undo the choice — with pruning that abandons a branch the instant it's provably invalid instead of building it out and checking afterward.",
+    "summary": "Placing 12 queens on a board has 8.9 trillion possibilities, and 856 thousand steps were enough. In a hard Sudoku, choosing the right cell cut the steps from 69 million to 45 thousand. How to try, go back, and cut early.",
     "publishedAt": "2026-09-01",
     "references": [
       {
@@ -1162,7 +1162,7 @@
     "slug": "p-vs-np-and-reducibility",
     "category": "Fundamentals",
     "title": "P vs. NP: Recognizing When a Problem Is Probably Hard",
-    "summary": "What P, NP, and NP-completeness precisely mean — the verification-vs-solving asymmetry, why a fast algorithm for one NP-complete problem would solve all of NP, and how to recognize an NP-hard problem in disguise so you reach for approximation, heuristics, or a tractable special case instead.",
+    "summary": "Testing all the routes through 11 cities took 390 ms. With 20 cities, it would take about 400 years. Checking a ready route is immediate. What P and NP mean, and what to do when your problem is one of the hard ones.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -1188,7 +1188,7 @@
     "slug": "approximation-algorithms-vertex-cover",
     "category": "Fundamentals",
     "title": "Approximation Algorithms: Vertex Cover & TSP",
-    "summary": "Covers APPROX-VERTEX-COVER, a polynomial-time 2-approximation for the NP-complete vertex-cover problem, and APPROX-TSP-TOUR, a 2-approximation for the traveling-salesperson problem under the triangle inequality, plus why no constant-ratio approximation exists without it.",
+    "summary": "An algorithm of 5 lines puts cameras that watch 5 million corridors in 387 ms, and never uses more than twice the minimum. How to guarantee an answer that is close to the best, without knowing the best.",
     "publishedAt": "2026-08-14",
     "references": [
       {
@@ -1204,7 +1204,7 @@
     "slug": "np-completeness-proofs-and-problem-catalog",
     "category": "Fundamentals",
     "title": "Proving NP-Completeness: Reductions and the Problem Catalog",
-    "summary": "How new problems are actually proven NP-complete: Lemma 34.8's four-step recipe for reducing from a single known NP-complete language instead of all of NP, then the worked catalog of reductions building CIRCUIT-SAT down through SAT, 3-CNF-SAT, CLIQUE, VERTEX-COVER, HAM-CYCLE, TSP, and SUBSET-SUM — plus the gadget technique and the reduction strategies and pitfalls that generalize.",
+    "summary": "How to prove that a problem is hard: 15 lines of Java turn logic rules into a graph, and the two gave the same answer in 5,000 tests. The recipe, the direction that everyone mistakes, and a list of the most common ones.",
     "publishedAt": "2026-08-17",
     "references": [
       {
@@ -1220,7 +1220,7 @@
     "slug": "set-covering-and-lp-rounding",
     "category": "Fundamentals",
     "title": "Set Covering, Randomization & LP Rounding",
-    "summary": "GREEDY-SET-COVER repeatedly takes whichever set covers the most still-uncovered elements, giving a logarithmic rather than constant approximation ratio; Section 35.4 then adds two more techniques — a randomized 8/7-approximation for MAX-3-CNF that is pure coin-flipping, and a 2-approximation for weighted vertex cover obtained by relaxing a 0-1 integer program into a linear program and rounding the fractional answer at 1/2.",
+    "summary": "What is the fewest number of tests that covers all the code? Always choosing the one that covers most used 5.29 against 4.96 of the best. But in a case built on purpose, it used 10 where 2 were enough.",
     "publishedAt": "2026-08-18",
     "references": [
       {
@@ -1236,7 +1236,7 @@
     "slug": "subset-sum-approximation-scheme",
     "category": "Fundamentals",
     "title": "Subset Sum: A Fully Polynomial-Time Approximation Scheme",
-    "summary": "The exact algorithm for subset sum builds the list of every achievable subset sum and is exponential because that list can double each iteration; trimming it — discarding any value another surviving value already approximates within a factor of 1 + ε/2n — collapses it to polynomial length and turns the algorithm into a fully polynomial-time approximation scheme whose running time is polynomial in both the input size and 1/ε.",
+    "summary": "Finding which values add up closest to a target took 1,351 ms with 22 numbers. Accepting an error of 1%, it took 8 ms, and the real error was 0.01%. How to choose the error, and pay only for it.",
     "publishedAt": "2026-08-18",
     "references": [
       {
