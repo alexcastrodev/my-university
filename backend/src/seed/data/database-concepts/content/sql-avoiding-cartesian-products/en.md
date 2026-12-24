@@ -1,139 +1,76 @@
 ---
-version: 1.0
-updatedAt: 2026-08-03
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-A Cartesian product happens when a query's `FROM` clause pairs every row of one
-table with every row of another, because no condition ever narrows the pairing
-down to matching rows. SQL doesn't refuse to run such a query — it just returns
-the full cross product, silently, which is what makes this mistake dangerous: the
-query executes without error and returns *plausible-looking* rows, just far more
-of them (and far wrong) than intended.
+If you forget the condition of a `join`, the database combines **each** row of one table with **each** row of the other. There is no error: the report only comes out with too much money, or never finishes. This lesson shows how to notice it before running, and a case where this combination is useful.
 
 ## Use Cases
 
-- Diagnosing a query that returns "too many rows" or duplicated values per
-  logical entity — the classic symptom of a Cartesian product hiding inside an
-  otherwise-reasonable-looking multi-table query.
-- Reviewing or writing any query with more than one table in the `FROM` clause,
-  to check that every table is actually joined to something instead of just
-  listed.
-- Deliberately using a Cartesian product (`CROSS JOIN`) for what it's
-  legitimately good at — pivoting/transposing a result set, generating a
-  sequence of numbers or dates, or emulating a fixed-count loop.
+- Discover why a total came out three times larger.
+- Understand a query that never finishes.
+- Show days without sales in a report.
 
 ## Deep Dive
 
-### The mistake: filtering one table but never joining the other
+I ran everything with PostgreSQL 17.
+
+### The error
+
+3 customers and 2 orders, which add up to 30:
 
 ```sql
-select e.ename, d.loc
-  from emp e, dept d
- where e.deptno = 10
+select sum(total) from orders;                -- 30
+select sum(total) from orders, customers;     -- 90
 ```
 
-This looks reasonable — it filters `emp` down to department 10 — but it never
-relates `dept` back to `emp` at all. Every row of `dept` gets paired with every
-qualifying row of `emp`:
+The condition was missing. Each order was counted once for **each** customer.
+
+### With large tables, it does not finish
+
+I asked only for the plan, with 1 million customers and 2 million orders:
 
 ```
-ENAME        LOC
-----------   -------------
-CLARK        NEW YORK
-CLARK        DALLAS
-CLARK        CHICAGO
-CLARK        BOSTON
-KING         NEW YORK
-KING         DALLAS
-KING         CHICAGO
-KING         BOSTON
-MILLER       NEW YORK
-MILLER       DALLAS
-MILLER       CHICAGO
-MILLER       BOSTON
+Nested Loop  (cost=0.00..34766053611.00 rows=2000000000000 width=52)
 ```
 
-Only the `NEW YORK` rows are correct — department 10 is actually located in New
-York, so `CLARK`/`KING`/`MILLER` paired with Dallas, Chicago, or Boston are
-fabricated combinations that happen to look like real query output.
+2 trillion rows. This is how to notice it before running: use `explain` and look for a `Nested Loop` **without** a condition and with an absurd `rows`.
 
-### The fix: an explicit join condition between every pair of tables
+### How to avoid it
+
+1. **Write `join ... on`, never a comma.** With a comma, forgetting the condition is valid. With `join`, a missing `on` is a syntax error:
 
 ```sql
-select e.ename, d.loc
-  from emp e, dept d
- where e.deptno = 10
-   and d.deptno = e.deptno
+select sum(o.total)
+from orders o
+join customers c on c.id = o.customer_id;
 ```
 
-Adding `d.deptno = e.deptno` restricts each `emp` row to pairing with only the
-one matching `dept` row, instead of all of them:
+2. **Count the conditions:** for `n` tables, there are at least `n - 1`.
+3. **Verify the key.** A `join` by a column that repeats on both sides, such as the city, also multiplies, and here nobody forgot the `on`.
+4. **Be suspicious of `distinct`.** If you added it to "remove duplicates", the problem is probably in the `join`.
 
+### When it is useful
+
+`cross join` makes the combination on purpose. The most common use is to not lose the days without sales:
+
+```sql
+select d::date as day, coalesce(sum(o.total), 0) as total
+from generate_series(date '2026-01-01', date '2026-01-03', interval '1 day') d
+left join orders o on o.day = d
+group by d
+order by d;
+-- 01: 0    02: 10    03: 0
 ```
-ENAME        LOC
-----------   ---------
-CLARK        NEW YORK
-KING         NEW YORK
-MILLER       NEW YORK
-```
 
-### Why it happens: row count is the product of the two cardinalities
-
-`emp` filtered to department 10 yields 3 rows; `dept` with no filter at all
-yields all 4 rows. With no join condition connecting them, the query returns
-every possible pairing: 3 × 4 = 12 rows — exactly what the broken query above
-produced. This is mechanical, not a coincidence: an *n*-table `FROM` clause with
-no relating condition between two of those tables always returns the product of
-their row counts, however large that happens to be.
-
-### The n−1 rule as a starting checklist
-
-With `n` tables in the `FROM` clause, `n − 1` is the *minimum* number of join
-conditions needed to connect every table to at least one other — a 3-table query
-needs at least 2 join conditions, a 4-table query at least 3, and so on. It's a
-floor, not a guarantee: depending on the actual keys and relationships involved,
-a query can need more than `n − 1` conditions to be fully correct (e.g., a
-association/junction table needs its own separate condition to each side it
-relates). Treat `n − 1` as the minimum sanity check when reviewing a multi-table
-query, not as proof the query is right.
+With `cross join products`, you would have one row per day **and** product. Write `cross join`, and not a comma: whoever reads knows that it was on purpose.
 
 ## Trade-offs
 
-- **A Cartesian product is a silent failure, not a loud one.** The query is
-  syntactically valid and executes successfully — there's no error to catch it,
-  only a row count and result shape that look wrong on inspection. This is
-  exactly why it's worth deliberately counting join conditions against table
-  count (`n − 1`) rather than assuming "it ran, so it's right."
-- **Cartesian products are a real, useful tool when used on purpose** — pivoting
-  or transposing a result set, generating a sequence of values, or emulating a
-  fixed-count loop are all legitimate uses of an intentional cross join. The
-  danger is specifically the *accidental*, unintended case shown above, not the
-  operation itself.
-- **Old-style comma joins in the `FROM` clause put the entire correctness burden
-  on the `WHERE` clause, with nothing to catch an omission.** Both this book's
-  broken and fixed queries use `FROM emp e, dept d` — the only thing separating
-  the Cartesian-product bug from the correct query is one line inside `WHERE`
-  that's easy to lose during later edits (a refactor, a copy-paste, a merge).
-  Current SQL style guidance across PostgreSQL, MySQL, and SQL Server recommends
-  the ANSI-92 explicit `JOIN ... ON` syntax instead, specifically because a
-  missing `ON` clause is a **syntax error** the engine refuses to run, rather
-  than a silently-accepted Cartesian product:
-  ```sql
-  -- old style: a missing/deleted WHERE condition silently cross-joins
-  select e.ename, d.loc from emp e, dept d where e.deptno = 10;
-
-  -- ANSI style: omitting ON is a parse error, not a silent bug
-  select e.ename, d.loc
-    from emp e
-    join dept d on d.deptno = e.deptno
-   where e.deptno = 10;
-  ```
-  This isn't a book-vs-today correction so much as a book-vs-current-best-
-  -practice note — the book's comma-join examples were already old-style syntax
-  when the book was written; explicit `JOIN`/`ON` has been the SQL-92 standard
-  and the generally recommended style for decades, and this recipe is a
-  concrete illustration of exactly the failure mode that style avoids.
+- **`statement_timeout` protects the database** from a query like this. Define a limit for the user of the application and for that of the reports.
+- **In tests with few rows, the error passes.** With one customer, the total is correct. Use at least two rows in each table.
+- **Limit the size of an intentional combination:** 365 days × 10,000 products are already 3.6 million rows.
 
 ## Documentation Links
 

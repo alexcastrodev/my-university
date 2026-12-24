@@ -1,103 +1,83 @@
 ---
-version: 1.0
-updatedAt: 2026-07-31
+version: 1.1
+updatedAt: 2026-12-24
 title: "Empilhando Conjuntos de Linhas: UNION, UNION ALL e a Família Ampliada de Operadores de Conjunto"
-summary: Como UNION ALL empilha conjuntos de linhas verticalmente e UNION faz o mesmo deduplicando (ao custo de uma ordenação), por que as regras de quantidade e compatibilidade de tipos das colunas são idênticas no PostgreSQL, MySQL e SQL Server, e como o MySQL 8.0.31 (2022) fechou sua antiga lacuna de INTERSECT/EXCEPT, enquanto o SQL Server ainda não tem a variante ALL para nenhum dos dois.
+summary: Por que o UNION fez dinheiro sumir de um relatório, quando usar UNION ALL e como funcionam o INTERSECT e o EXCEPT.
 ---
 ## Objective
 
-Combinar dois SELECTs verticalmente, empilhando um conjunto de linhas diretamente sobre outro em vez de juntá-los lado a lado, é uma das quatro operações de conjunto do SQL. `UNION ALL` e `UNION` são as ferramentas do dia a dia; `INTERSECT` e `EXCEPT` completam a família para perguntas do tipo "o que há em comum" e "o que é diferente". Os quatro se comportam de forma quase idêntica no PostgreSQL, no MySQL e no SQL Server hoje, mas isso não era verdade até 2022.
+O `UNION` junta as linhas de duas consultas. Mas ele também **remove linhas repetidas**, e isso pode fazer dinheiro sumir de um relatório. Esta lição mostra o erro, a diferença de tempo e como usar o `INTERSECT` e o `EXCEPT`.
 
 ## Use Cases
 
-- Combinar linhas de tabelas estruturalmente diferentes em um único relatório, por exemplo nomes de funcionários e nomes de departamentos em uma única coluna de "diretório", como no próprio exemplo do livro.
-- Juntar em uma única consulta os resultados de um UNION de tabelas semelhantes (uma tabela de arquivo mais uma tabela ativa, ou tabelas de mesmo formato particionadas por região ou tenant).
-- Construir um relatório de "linhas alteradas" ou "linhas faltando" entre dois conjuntos de dados sem escrever um join: `INTERSECT`/`EXCEPT` dizem diretamente o que uma subconsulta correlacionada ou um anti-join teriam que soletrar.
-- Deduplicar a combinação de duas consultas como efeito colateral do `UNION`, em vez de adicionar um `DISTINCT` explícito.
+- Juntar pagamentos que estão em duas tabelas.
+- Achar o que existe em uma lista e não na outra.
+- Corrigir um total baixo demais.
 
 ## Deep Dive
 
-### Empilhando conjuntos de linhas com UNION ALL
+Rodei tudo com PostgreSQL 17.
+
+### O total que encolheu
+
+Pagamentos por Pix: Ana 50, Ana 50, Bia 30. Por cartão: Ana 50. O total certo é 180.
 
 ```sql
-select ename as ename_and_dname, deptno
-  from emp
- where deptno = 10
+select sum(amount) from (select * from pix union     select * from card) p;   --  80
+select sum(amount) from (select * from pix union all select * from card) p;   -- 180
+```
+
+Para o `UNION`, os três pagamentos de 50 da Ana são a mesma linha. Ele fica com uma. Repare que ele também removeu a repetição **dentro** da primeira tabela.
+
+A regra: use `UNION ALL`. Use `UNION` só quando quiser remover repetições.
+
+### E é mais lento
+
+Com duas consultas de 1 milhão de linhas:
+
+| | Tempo |
+|---|---|
+| `union` | 736 ms |
+| `union all` | 58 ms |
+
+Para remover repetições, o banco precisa comparar todas as linhas.
+
+### As colunas são juntadas pela posição
+
+As duas consultas precisam ter a mesma quantidade de colunas e tipos compatíveis. Os **nomes não importam**:
+
+```sql
+select name, city from customers
 union all
-select dname, deptno
-  from dept;
+select city, name from suppliers;   -- trocadas, e nenhum erro
 ```
 
-`UNION ALL` acrescenta as linhas da segunda consulta diretamente às da primeira. Como em toda operação de conjunto, as duas listas de SELECT precisam coincidir em **número de colunas** e ter **tipos de dados compatíveis** coluna a coluna: essa regra é idêntica no PostgreSQL, no MySQL e no SQL Server, e cada engine rejeita uma consulta com formato divergente em tempo de parse, em vez de truncá-la ou preenchê-la silenciosamente. Os nomes das colunas do resultado vêm do primeiro SELECT.
+Os nomes no resultado vêm da primeira consulta. O `ORDER BY` vai só no fim e vale para tudo. Para saber de onde veio cada linha, acrescente uma coluna fixa: `select 'pix' as origin, ...`.
 
-### UNION deduplica, e paga por isso com uma ordenação ou hash
+### Nas duas, ou só em uma
 
-```sql
-select deptno from emp
-union
-select deptno from dept;
-```
+| Operação | Devolve |
+|---|---|
+| `a intersect b` | o que está nas duas |
+| `a except b` | o que está em `a` e não em `b` |
 
-`UNION` é `UNION ALL` mais eliminação de duplicatas, o equivalente a envolver o resultado do `UNION ALL` em um `SELECT DISTINCT` externo:
+Elas também removem repetições. Com o exemplo dos pagamentos, `pix except card` dá 1 linha (Bia), e `pix except all card` dá 2: Bia e o segundo 50 da Ana.
 
-```sql
-select distinct deptno
-  from (
-        select deptno from emp
-        union all
-        select deptno from dept
-       ) combined;
-```
+Diferente do `<>` e do `=`, aqui dois `NULL` são considerados iguais. Isso é útil para comparar tabelas (veja `sql-comparing-two-tables-for-equality`).
 
-Remover duplicatas não é de graça: o engine precisa ordenar ou fazer hash de todo o conjunto combinado para encontrá-las, nos três bancos. `UNION ALL` pula esse passo por completo. A regra prática que o livro declara com clareza continua valendo hoje: não recorra a `UNION` (ou `DISTINCT`) a menos que duplicatas sejam de fato possíveis e de fato indesejadas; use `UNION ALL` por padrão.
+### A ordem das operações
 
-### A família ampliada: INTERSECT e EXCEPT
+O `INTERSECT` é feito antes do `UNION`, como a multiplicação antes da soma. Use parênteses quando misturar.
 
-`INTERSECT` retorna as linhas comuns às duas consultas; `EXCEPT` retorna as linhas que estão na primeira consulta mas não na segunda. Os dois aplicam as mesmas regras de quantidade e tipo de colunas do `UNION`, e os dois deduplicam por padrão:
+### Em outros bancos
 
-```sql
--- linhas presentes em EMP e em V (a alternativa com INTERSECT da receita 3.3 a um join de várias colunas)
-select ename, job, sal from emp
-intersect
-select ename, job, sal from v;
-
--- departamentos sem funcionários (receita 3.4)
-select deptno from dept
-except
-select deptno from emp;
-```
-
-> O Oracle usa um vocabulário diferente para o mesmo operador: `MINUS` em vez de `EXCEPT`. É a mesma semântica de diferença de conjuntos com outro nome, um lembrete de que "o operador do padrão SQL" e "o operador que todo fornecedor escreve do mesmo jeito" não são a mesma afirmação.
-
-### A atualização do MySQL em 2022: INTERSECT e EXCEPT não existiam antes do 8.0.31
-
-Este é o único ponto em que as próprias soluções do livro para MySQL revelam a idade. A receita 3.3 dá ao MySQL um `JOIN` de várias colunas como a *única* forma de encontrar linhas em comum, e a receita 3.4 dá a ele uma subconsulta `NOT IN` como a *única* forma de encontrar uma diferença de conjuntos, explicitamente porque, em 2020, o MySQL não tinha `INTERSECT` nem `EXCEPT`. Essa lacuna fechou no **MySQL 8.0.31 (GA em 2022-10-11)**, que adicionou os dois operadores com os mesmos modificadores `[ALL | DISTINCT]` que o `UNION` já tinha:
-
-```sql
--- MySQL 8.0.31+: não precisa mais do contorno com join/subconsulta
-select ename, job, sal from emp
-intersect
-select ename, job, sal from v;
-
-table dept except table emp;   -- o MySQL também aceita a sintaxe enxuta TABLE t
-```
-
-Os padrões de join/subconsulta do livro não estão errados hoje (continuam funcionando), mas já não são a *única* opção, e código ou tutoriais de MySQL escritos antes do fim de 2022 que se apoiam nesses padrões devem ser lidos como "escrito para um MySQL que não conseguia fazer isso de outro jeito", e não como uma escolha de estilo.
-
-### A lacuna que resta no SQL Server: sem variante ALL para EXCEPT/INTERSECT
-
-Enquanto o PostgreSQL e o MySQL moderno suportam `INTERSECT ALL` e `EXCEPT ALL` (mantendo a multiplicidade das linhas em vez de colapsar para linhas distintas), a sintaxe de `EXCEPT`/`INTERSECT` do SQL Server **não tem a palavra-chave `ALL`**: só o `UNION` ganha a escolha entre `ALL` e sem `ALL` no T-SQL. Precisar de "diferença de conjuntos mantendo duplicatas conforme a multiplicidade" no SQL Server significa implementar à mão (tipicamente com `ROW_NUMBER()` particionado por valor, comparado entre os dois lados), uma lacuna de portabilidade real e ainda atual entre o SQL Server e os outros dois.
-
-### Precedência: a única coisa em que os três concordam
-
-`INTERSECT` tem precedência maior que `UNION`/`EXCEPT` no PostgreSQL, no MySQL e no SQL Server: `a UNION b INTERSECT c` é sempre `a UNION (b INTERSECT c)` nos três. `UNION` e `EXCEPT` em si são avaliados da esquerda para a direita. É um caso raro em que os três engines concordam exatamente, mas ainda vale colocar parênteses explícitos em consultas que misturam operações de conjunto: depender de regras de precedência decoradas em uma consulta de quatro linhas é o tipo de coisa que parece errada para a próxima pessoa mesmo quando é avaliada corretamente.
+O `INTERSECT` e o `EXCEPT` existem no MySQL a partir da versão 8.0.31. No Oracle, o `EXCEPT` se chamava `MINUS`.
 
 ## Trade-offs
 
-- **`UNION ALL` deveria ser o padrão; `UNION` é uma escolha deliberada e com custo.** O passo de deduplicação é uma ordenação ou hash real sobre todo o resultado combinado em todos os engines: recorra a `UNION` apenas quando duplicatas forem de fato possíveis nos dados e de fato indesejadas na saída.
-- **Divergências na lista de colunas falham de forma barulhenta, não silenciosa, em todo lugar.** Quantidade de colunas errada ou tipos incompatíveis entre os dois SELECTs é um erro em tempo de parse no PostgreSQL, no MySQL e no SQL Server: não existe fornecedor em que uma divergência de formato seja preenchida ou convertida em algo que retorna dados errados em silêncio.
-- **A lacuna de `INTERSECT`/`EXCEPT` do MySQL está fechada, mas só desde outubro de 2022 (8.0.31).** Código, tutoriais e, notavelmente, as próprias soluções de MySQL deste livro anteriores a essa versão recorrem a joins e subconsultas `NOT IN` não por preferência, mas porque não havia operador para usar; não leia esses contornos como o idioma moderno.
-- **A ausência de `EXCEPT ALL`/`INTERSECT ALL` no SQL Server é a única lacuna real de funcionalidade que ainda resta.** O PostgreSQL e o MySQL atual suportam nativamente diferença e interseção de conjuntos preservando multiplicidade; o SQL Server exige um contorno feito à mão com `ROW_NUMBER()` para o mesmo resultado. Isso não é uma questão de livro contra os dias de hoje, é apenas uma limitação real e atual do T-SQL.
+- **Se você junta a mesma tabela duas vezes, talvez um `or` ou um `in` baste,** com uma leitura só.
+- **Mas o `union all` pode ajudar um `or` entre duas colunas,** quando cada uma tem o seu índice.
+- **Filtre dentro de cada consulta,** e não depois de juntar.
 
 ## Documentation Links
 

@@ -1,85 +1,77 @@
 ---
-version: 1.0
-updatedAt: 2026-07-30
+version: 1.1
+updatedAt: 2026-12-24
 title: Limitando e Amostrando Aleatoriamente Resultados de Consultas
-summary: Como o PostgreSQL, o MySQL e o SQL Server limitam o número de linhas que uma consulta retorna (LIMIT, TOP e o padrão ANSI FETCH FIRST, que o MySQL não suporta), como embaralhar a amostra antes de limitá-la e por que TABLESAMPLE é melhor que ORDER BY RANDOM() para tabelas grandes.
+summary: Por que o LIMIT sem ORDER BY muda sozinho, o que acontece com empates e quatro formas de sortear linhas, com os tempos.
 ---
 ## Objective
 
-Dois problemas intimamente relacionados aparecem em quase toda tarefa de SQL do dia a dia: limitar quantas linhas uma consulta retorna, e limitá-las *depois* de embaralhar a ordem das linhas, para que execuções sucessivas retornem uma amostra diferente. Todo banco de dados relevante resolve os dois, mas, diferente da maior parte do SQL, não existe uma sintaxe única que funcione em todos.
+O `LIMIT` devolve só algumas linhas. Parece simples, mas sem `ORDER BY` o resultado pode mudar de um momento para outro. Esta lição mostra isso acontecendo e compara quatro formas de sortear linhas em uma tabela com um milhão.
 
 ## Use Cases
 
-- Paginar uma lista de UI ou uma resposta de API sem carregar uma tabela inteira na memória.
-- Dar uma olhada rápida em algumas linhas de uma tabela grande durante uma depuração, sem esperar por um conjunto de resultados completo.
-- Escolher uma amostra aleatória de linhas para uma demo, dados de seed ou uma verificação pontual que não seja enviesada pela ordem em que a tabela por acaso armazena as linhas.
-- Evitar o erro clássico de tentar pegar "só a 5ª linha" com um filtro de igualdade sobre uma função de numeração de linhas, em vez de entender como essa função é de fato avaliada.
+- Mostrar os 10 pedidos mais recentes.
+- Sortear alguns clientes para uma conferência.
+- Ver algumas linhas de uma tabela grande sem esperar.
 
 ## Deep Dive
 
-### Limitando a quantidade de linhas: LIMIT, TOP e o padrão ANSI
+Rodei tudo com PostgreSQL 17.
 
-O PostgreSQL e o MySQL compartilham a mesma palavra-chave:
-
-```sql
-select * from emp limit 5;
-```
-
-O SQL Server coloca o limite na lista do SELECT:
+### `LIMIT` sem `ORDER BY` muda sozinho
 
 ```sql
-select top 5 * from emp;
+select id from t limit 3;            -- 1, 2, 3
+update t set v = 'b' where id = 1;
+select id from t limit 3;            -- 2, 3, 4
 ```
 
-O PostgreSQL e o SQL Server (2012+) também suportam a forma do padrão ANSI SQL:2008, que se escreve igual nos dois:
+Só mudei outra coluna, e a linha 1 sumiu do resultado. Sem uma ordem, o banco devolve o que encontra primeiro. Sempre escreva o `ORDER BY` junto com o `LIMIT`.
+
+E a ordem não pode ter empates. Se duas linhas têm a mesma data, acrescente o `id` para desempatar: `order by created_at desc, id desc`. Sem isso, uma linha pode aparecer em duas páginas, e outra em nenhuma.
+
+### Quando um empate importa
+
+Notas: Ana 10, Bia 9, Caio 9, Duda 8. Quem são os dois melhores?
 
 ```sql
-select * from emp order by empno fetch first 5 rows only;
+select name from grades order by grade desc limit 2;
+-- Ana, Bia
+
+select name from grades order by grade desc fetch first 2 rows with ties;
+-- Ana, Bia, Caio
 ```
 
-O MySQL **não** suporta essa forma ANSI: `LIMIT` é a única opção lá, então `FETCH FIRST` não é uma escolha portável segura entre os três bancos, apesar de ser "o padrão". Na prática, `LIMIT` e `TOP` continuam sendo o que as pessoas de fato escrevem no dia a dia; `OFFSET...FETCH` aparece mais em código de paginação gerado, ou quando o comportamento de `WITH TIES` é especificamente necessário.
+O `LIMIT` cortou o Caio sem avisar. O `WITH TIES` inclui quem empatou com o último.
 
-> O Oracle adota uma abordagem realmente diferente: `WHERE ROWNUM <= 5` funciona, mas `WHERE ROWNUM = 5` nunca retorna uma linha. O ROWNUM é atribuído *à medida que cada linha é buscada*: a primeira linha recebe o número 1, é verificada contra a condição, e só então a próxima linha é buscada e numerada. Pedir `ROWNUM = 5` significa que toda linha antes da quinta é descartada (nunca satisfazendo `= 5`), então uma "linha cinco" que foi renumerada como "linha um" para fins de comparação nunca chega. É uma ilustração afiada de *quando* uma função de numeração é avaliada em relação às linhas que fluem pela consulta, a mesma categoria de surpresa que a ordem de avaliação entre `WHERE` e aliases de coluna.
+### Sortear linhas, em uma tabela com 1 milhão
 
-### Embaralhando antes de limitar
+| Forma | Tempo | Detalhe |
+|---|---|---|
+| `order by random() limit 10` | 68 ms | exato, mas lê e sorteia todas as linhas |
+| `tablesample bernoulli (0.001)` | 12 ms | lê tudo; a quantidade varia: pedi cerca de 10, vieram 14 |
+| `tablesample system (0.01)` | 0,4 ms | sorteia **blocos**: linhas vizinhas vêm juntas |
+| um `id` ao acaso com um índice | 0,3 ms | uma linha; ids depois de buracos têm mais chance |
 
-O padrão é o mesmo em todo lugar: ordene por um valor aleatório e depois limite o resultado.
+Para uma tabela pequena, use `order by random()`. Para uma olhada rápida em uma tabela grande, `tablesample system`. Para estatísticas, `bernoulli`.
 
-```sql
--- PostgreSQL
-select ename, job from emp order by random() limit 5;
+### Não pule muitas linhas
 
--- MySQL
-select ename, job from emp order by rand() limit 5;
+`offset 900000 limit 10` levou 37 ms, e `where id > 900000 limit 10`, 0,3 ms. O `offset` lê e descarta tudo o que vem antes (veja `sql-pagination-top-n-and-extremes-per-group`).
 
--- SQL Server
-select top 5 ename, job from emp order by newid();
-```
+### Em outros bancos
 
-Uma constante numérica no `ORDER BY` ordena pela posição da coluna; uma chamada de função no `ORDER BY` ordena pelo *resultado* dessa função, reavaliado por linha, e é exatamente isso que transforma uma consulta determinística em uma aleatória aqui.
-
-### Por que isso não escala, e o que substitui para tabelas grandes
-
-`ORDER BY random()`/`rand()` precisa avaliar a função aleatória para cada linha e então ordenar todo o conjunto de resultados antes de conseguir devolver sequer 5 linhas: um full table scan mais uma ordenação O(n log n), não importa quão pequeno seja `n`. `TABLESAMPLE` evita os dois, amostrando no nível do armazenamento em vez do nível da linha:
-
-```sql
--- PostgreSQL: amostra verdadeiramente aleatória (ainda lê todas as linhas, mas sem ordenação)
-select * from emp tablesample bernoulli(10);
-
--- PostgreSQL: amostra mais rápida, por bloco (menos aleatória estatisticamente)
-select * from emp tablesample system(10);
-
--- SQL Server: amostra por bloco/página
-select * from emp tablesample system (10 percent);
-```
-
-O MySQL não tem equivalente a `TABLESAMPLE`: `ORDER BY rand() LIMIT n` (ou um contorno que amostra por um intervalo aleatório da chave primária) continua sendo a única opção lá, uma lacuna real de portabilidade para conhecer antes de presumir que uma técnica de amostragem funciona em todos os engines.
+| Banco | Forma |
+|---|---|
+| MySQL | `limit 5` |
+| SQL Server | `select top (5) ...` ou `offset 0 rows fetch next 5 rows only` |
+| Oracle | `fetch first 5 rows only` |
 
 ## Trade-offs
 
-- **`LIMIT`/`TOP` são o que as pessoas de fato escrevem; `OFFSET...FETCH` é a forma portável que não é portável em todo lugar.** Funciona no PostgreSQL e no SQL Server, mas não no MySQL: "padrão ANSI" não significa "suportado por todo banco ainda em uso amplo".
-- **`ORDER BY random()`/`rand()` troca simplicidade por custo em escala.** É uma linha e funciona com o mesmo espírito em todos os bancos, mas uma leitura completa seguida de ordenação em uma tabela grande é um custo real e mensurável: `TABLESAMPLE` é a correção, quando o banco suporta.
-- **`TABLESAMPLE SYSTEM` é mais rápido que `BERNOULLI` exatamente pelo motivo que o torna menos aleatório estatisticamente:** ele amostra blocos inteiros de armazenamento em vez de linhas individuais, então as linhas dentro de um bloco amostrado não são escolhidas de forma independente. Use `SYSTEM` quando "aproximadamente N% da tabela, rápido" for suficiente; `BERNOULLI` quando a amostra precisar mesmo ser imparcial no nível da linha.
+- **O `LIMIT` não deixa toda consulta rápida.** Se não há um índice na ordem que você pediu, o banco ordena tudo antes de cortar.
+- **O `tablesample` sorteia antes do `where`.** Com um filtro, podem sobrar poucas linhas ou nenhuma.
+- **Uma API precisa ter um limite máximo.** Sem ele, um cliente pede um milhão de linhas.
 
 ## Documentation Links
 

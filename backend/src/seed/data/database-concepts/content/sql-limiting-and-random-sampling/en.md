@@ -1,121 +1,75 @@
 ---
-version: 1.0
-updatedAt: 2026-07-30
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Two closely related problems come up in almost every day-to-day SQL task: capping
-how many rows a query returns, and capping it *after* shuffling row order so
-successive runs return a different sample. Every major database solves both, but —
-unlike most SQL — there's no single syntax that works everywhere.
+`LIMIT` returns only some rows. It looks simple, but without `ORDER BY` the result can change from one moment to the next. This lesson shows this happening and compares four ways of drawing random rows in a table with one million.
 
 ## Use Cases
 
-- Paginating a UI list or API response without loading an entire table into memory.
-- Quickly eyeballing a handful of rows from a large table while debugging, without
-  waiting for a full result set.
-- Picking a random sample of rows for a demo, seed data, or a spot-check that isn't
-  biased toward whatever order the table happens to store rows in.
-- Avoiding the classic mistake of trying to grab "just the 5th row" with an equality
-  filter on a row-numbering function instead of understanding how that function is
-  actually evaluated.
+- Show the 10 most recent orders.
+- Draw some customers for a check.
+- See some rows of a large table without waiting.
 
 ## Deep Dive
 
-### Capping row count: LIMIT, TOP, and the ANSI standard
+I ran everything with PostgreSQL 17.
 
-PostgreSQL and MySQL share the same keyword:
-
-```sql
-select * from emp limit 5;
-```
-
-SQL Server puts the cap in the SELECT list instead:
+### `LIMIT` without `ORDER BY` changes by itself
 
 ```sql
-select top 5 * from emp;
+select id from t limit 3;            -- 1, 2, 3
+update t set v = 'b' where id = 1;
+select id from t limit 3;            -- 2, 3, 4
 ```
 
-Both PostgreSQL and SQL Server (2012+) also support the ANSI SQL:2008 standard
-form, which reads the same on both:
+I only changed another column, and row 1 disappeared from the result. Without an order, the database returns what it finds first. Always write `ORDER BY` together with `LIMIT`.
+
+And the order must not have ties. If two rows have the same date, add the `id` to break the tie: `order by created_at desc, id desc`. Without this, a row can appear on two pages and another on none.
+
+### When a tie matters
+
+Grades: Ana 10, Bia 9, Caio 9, Duda 8. Who are the two best?
 
 ```sql
-select * from emp order by empno fetch first 5 rows only;
+select name from grades order by grade desc limit 2;
+-- Ana, Bia
+
+select name from grades order by grade desc fetch first 2 rows with ties;
+-- Ana, Bia, Caio
 ```
 
-MySQL does **not** support this ANSI form at all — `LIMIT` is the only option there,
-so `FETCH FIRST` isn't a safe portable choice across all three databases despite being
-"the standard." In practice, `LIMIT` and `TOP` remain what people actually write day
-to day; `OFFSET...FETCH` mostly shows up in generated pagination code, or when
-`WITH TIES` behavior is specifically needed.
+`LIMIT` cut Caio without warning. `WITH TIES` includes whoever tied with the last one.
 
-> Oracle takes a genuinely different approach: `WHERE ROWNUM <= 5` works, but
-> `WHERE ROWNUM = 5` never returns a row. ROWNUM is assigned *as each row is
-> fetched* — row one is numbered 1, checked against the condition, and only then is
-> the next row fetched and numbered. Asking for `ROWNUM = 5` means every row
-> before the fifth gets discarded (never satisfying `= 5`), so a "row five" that was
-> renumbered "row one" for comparison purposes never arrives. It's a sharp
-> illustration of *when* a numbering function gets evaluated relative to the rows
-> flowing through a query — the same category of surprise as evaluation order
-  between `WHERE` and column aliases.
+### Draw rows, in a table with 1 million
 
-### Randomizing before limiting
+| Way | Time | Detail |
+|---|---|---|
+| `order by random() limit 10` | 68 ms | exact, but reads and draws all the rows |
+| `tablesample bernoulli (0.001)` | 12 ms | reads everything; the quantity varies: I asked for about 10, 14 came |
+| `tablesample system (0.01)` | 0.4 ms | draws **blocks**: rows that are neighbors come together |
+| a random `id` with an index | 0.3 ms | one row; ids after a gap have more chance |
 
-The pattern is the same everywhere: sort by a random value, then cap the result.
+For a small table, use `order by random()`. For a quick look at a large table, `tablesample system`. For statistics, `bernoulli`.
 
-```sql
--- PostgreSQL
-select ename, job from emp order by random() limit 5;
+### Do not skip many rows
 
--- MySQL
-select ename, job from emp order by rand() limit 5;
+`offset 900000 limit 10` took 37 ms, and `where id > 900000 limit 10`, 0.3 ms. The `offset` reads and discards everything that comes before (see `sql-pagination-top-n-and-extremes-per-group`).
 
--- SQL Server
-select top 5 ename, job from emp order by newid();
-```
+### In other databases
 
-A numeric constant in `ORDER BY` sorts by column position; a function call in
-`ORDER BY` sorts by that function's *result*, re-evaluated per row — which is exactly
-what turns a deterministic query into a randomized one here.
-
-### Why this doesn't scale, and what replaces it for large tables
-
-`ORDER BY random()`/`rand()` has to evaluate the random function for every row,
-then fully sort the entire result set, before it can hand back even 5 rows — a full
-table scan plus an O(n log n) sort, no matter how small `n` is. `TABLESAMPLE` avoids
-both, by sampling at the storage level instead of the row level:
-
-```sql
--- PostgreSQL: true random sample (still scans every row, but no sort)
-select * from emp tablesample bernoulli(10);
-
--- PostgreSQL: faster, block-level sample (less statistically random)
-select * from emp tablesample system(10);
-
--- SQL Server: block/page-level sample
-select * from emp tablesample system (10 percent);
-```
-
-MySQL has no `TABLESAMPLE` equivalent — `ORDER BY rand() LIMIT n` (or a
-workaround sampling by a random primary-key range) remains the only option there,
-a real portability gap to know about before assuming a sampling technique carries
-across engines.
+| Database | Way |
+|---|---|
+| MySQL | `limit 5` |
+| SQL Server | `select top (5) ...` or `offset 0 rows fetch next 5 rows only` |
+| Oracle | `fetch first 5 rows only` |
 
 ## Trade-offs
 
-- **`LIMIT`/`TOP` are what people actually write; `OFFSET...FETCH` is the portable
-  form that isn't actually portable everywhere.** It works on PostgreSQL and SQL
-  Server but not MySQL — "ANSI standard" doesn't mean "supported by every
-  database still in wide use."
-- **`ORDER BY random()`/`rand()` trades simplicity for cost at scale.** It's one line
-  and works identically in spirit across databases, but a full scan-and-sort on a
-  large table is real, measurable overhead — `TABLESAMPLE` is the fix, when the
-  database supports it.
-- **`TABLESAMPLE SYSTEM` is faster than `BERNOULLI` for exactly the reason it's
-  less statistically random** — it samples whole storage blocks instead of
-  individual rows, so rows within a sampled block aren't independently chosen.
-  Reach for `SYSTEM` when "roughly N% of the table, fast" is good enough;
-  `BERNOULLI` when the sample actually needs to be unbiased at the row level.
+- **`LIMIT` does not make every query fast.** If there is no index in the order that you asked for, the database orders everything before cutting.
+- **`tablesample` draws before the `where`.** With a filter, few rows or none can be left.
+- **An API must have a maximum limit.** Without it, a client asks for one million rows.
 
 ## Documentation Links
 

@@ -1,88 +1,90 @@
 ---
-version: 1.0
-updatedAt: 2026-08-01
+version: 1.1
+updatedAt: 2026-12-24
 title: "Anti-Joins e Joins Opcionais: Encontrando Linhas Faltantes e Adicionando Dados Sem Perder Linhas"
-summary: Como LEFT JOIN + IS NULL (um anti-join) encontra linhas em uma tabela sem correspondência em outra, como o mesmo mecanismo de LEFT JOIN (ou uma subconsulta escalar na lista SELECT) adiciona dados opcionais a uma consulta já correta sem descartar linhas, e por que tanto MySQL quanto PostgreSQL reconhecem o padrão de anti-join e param de varrer cedo em vez de avaliá-lo como um join-depois-filtro ingênuo.
+summary: Como achar quem não tem pedidos, por que o NOT IN pode não devolver nada e levar 20 segundos e quando um LEFT JOIN perde linhas.
 ---
 ## Objective
 
-Um `JOIN` simples só retorna linhas que correspondem nos dois lados, mas dois problemas cotidianos precisam do oposto ou de uma extensão disso: encontrar linhas que não têm *nenhuma* correspondência (um anti-join), e adicionar dados opcionais a uma consulta que já retorna as linhas certas, sem perder nenhuma delas só porque o dado extra não existe para toda linha. Os dois são resolvidos com a mesma ferramenta: `LEFT [OUTER] JOIN`, usada de duas formas diferentes.
+Duas perguntas comuns: "quais clientes **nunca** compraram?" e "mostre todos os clientes, com os pedidos **se houver**". As duas têm uma armadilha que devolve um resultado errado sem um erro. Esta lição mostra as duas e uma consulta que passou de 0,3 para mais de 20 segundos.
 
 ## Use Cases
 
-- Encontrar todo departamento com zero funcionários, para sinalizá-lo para revisão ou fechamento, sem listar números de departamento à mão.
-- Auditar quais linhas pai entre duas tabelas relacionadas nunca receberam uma linha filha correspondente: dados de referência órfãos, contas expiradas sem renovação, produtos sem pedidos.
-- Adicionar uma coluna de "data do último bônus" a um relatório de funcionário existente e já correto, sem transformá-lo em um inner join que silenciosamente descarta todo funcionário que nunca recebeu um bônus.
+- Achar clientes sem pedidos ou produtos sem vendas.
+- Acrescentar dados opcionais a um relatório sem perder linhas.
+- Corrigir um `NOT IN` que não devolve nada.
 
 ## Deep Dive
 
-### Encontrando linhas sem correspondência: o anti-join
+Rodei tudo com PostgreSQL 17: 1 milhão de clientes e 2 milhões de pedidos.
+
+### Quem nunca comprou
 
 ```sql
-select d.*
-  from dept d
-  left outer join emp e
-    on (d.deptno = e.deptno)
- where e.deptno is null
+select *
+from customers c
+where not exists (select 1 from orders o where o.customer_id = c.id);
 ```
 
-Um inner join em `deptno` só retornaria departamentos que *têm* pelo menos um funcionário. Trocar para um `LEFT JOIN` mantém toda linha de `dept` independentemente de correspondência, preenchendo `NULL` para colunas de `emp` onde nenhuma existe; filtrar depois por `e.deptno IS NULL` mantém só os departamentos que nunca corresponderam. Esse padrão é chamado de anti-join: outer join, depois descartar tudo que *de fato* correspondeu.
+| Forma | Tempo |
+|---|---|
+| `not exists` | 313 ms |
+| `left join ... where o.id is null` | 320 ms |
+| `not in (select customer_id from orders)` | **mais de 20 s**, eu cancelei |
 
-A receita 3.4 do livro (`NOT EXISTS` com uma subconsulta correlacionada) resolve exatamente o mesmo problema de um ângulo diferente: ela nunca produz o superconjunto correspondido/não correspondido de todo, ela só pergunta "existe pelo menos uma correspondência?" por linha externa. As duas retornam resultados idênticos aqui; qual usar muitas vezes é uma questão de legibilidade em vez de desempenho, embora veja os Trade-offs abaixo para onde isso não é bem a história toda.
+As duas primeiras têm um tempo quase igual. Prefira o `not exists`: ele diz o que você quer.
 
-### Adicionando dados opcionais sem perder linhas
-
-Partindo de uma consulta que já está correta: todo funcionário com a localização de seu departamento:
+### O `NOT IN` tem outro problema: o `NULL`
 
 ```sql
-select e.ename, d.loc
-  from emp e, dept d
- where e.deptno = d.deptno
+select n from (values ('Porto'), ('Faro')) c(n)
+where n not in (select city from customers);
+-- nenhuma linha
 ```
 
-Fazer join ingenuamente com uma tabela de bônus perderia todo funcionário sem bônus, porque um inner join só mantém linhas correspondidas:
+Faro não está na tabela e deveria aparecer. Mas um cliente tem a cidade `NULL`, e "Faro é diferente de não sei" não é verdadeiro. **Um** `NULL` na lista esvazia o resultado inteiro.
+
+É também o motivo da lentidão: por causa dessa regra, o banco não pode usar o plano rápido. Com uma lista escrita à mão, como `not in (1, 2, 3)`, não há problema.
+
+### O `LEFT JOIN` que perde linhas
+
+Quero todos os clientes, com os pedidos pagos se houver:
 
 ```sql
--- WRONG: silently drops employees with no bonus row
-select e.ename, d.loc, eb.received
-  from emp e, dept d, emp_bonus eb
- where e.deptno = d.deptno
-   and e.empno = eb.empno
+select name, total from customers
+left join orders on customer_id = customers.id
+where status = 'paid';
+-- Ana 10
+
+select name, total from customers
+left join orders on customer_id = customers.id and status = 'paid';
+-- Ana 10, Bia NULL, Caio NULL
 ```
 
-O conserto é o mesmo mecanismo `LEFT JOIN`, só que para o propósito oposto desta vez: manter toda linha da consulta já correta, e deixar a tabela adicionada contribuir `NULL` onde não tem nada a adicionar:
+Na primeira, o `where` rodou **depois** da junção e removeu a Bia e o Caio, porque o `status` deles não é `'paid'`. O `left join` virou um `join` comum.
+
+A regra: uma condição sobre a tabela opcional vai no `on`. Uma condição sobre a tabela principal vai no `where`.
+
+### Conte sem contar o vazio
 
 ```sql
-select e.ename, d.loc, eb.received
-  from emp e join dept d
-    on (e.deptno = d.deptno)
-  left join emp_bonus eb
-    on (e.empno = eb.empno)
- order by 2
+select name, count(*), count(o.customer_id)
+from customers left join orders o on o.customer_id = customers.id
+group by name;
+-- Caio | 1 | 0
 ```
 
-### A alternativa de subconsulta escalar
+O Caio não tem pedidos, mas o `count(*)` contou a linha dele. Conte uma coluna da tabela opcional.
 
-Uma subconsulta colocada diretamente na lista `SELECT` é uma segunda forma de parafusar dados opcionais sem tocar no join que já produz o conjunto de linhas correto:
+### Quem já comprou
 
-```sql
-select e.ename, d.loc,
-       (select eb.received
-          from emp_bonus eb
-         where eb.empno = e.empno) as received
-  from emp e, dept d
- where e.deptno = d.deptno
- order by 2
-```
-
-Essa forma é conveniente especificamente porque não exige nenhuma mudança em um `FROM`/`WHERE` existente e já funcionando, mas a subconsulta precisa retornar no máximo uma linha por linha externa (um valor escalar de verdade); uma subconsulta retornando mais de uma linha levanta um erro de runtime em todo banco de dados popular.
+Para "tem pelo menos um", use `exists`, e não `join`. Com `join`, um cliente com três pedidos aparece três vezes, e um `distinct` só esconde isso.
 
 ## Trade-offs
 
-- **Anti-join (`LEFT JOIN` + `IS NULL`) e `NOT EXISTS` são duas grafias da mesma ideia, e tanto MySQL quanto PostgreSQL reconhecem isso, mas não de forma idêntica.** O próprio manual de referência do MySQL confirma que quando o teste `IS NULL` mira em uma coluna declarada `NOT NULL`, "o MySQL para de procurar por mais linhas (para uma combinação de chave em particular) depois de encontrar uma linha que corresponde à condição do `LEFT JOIN`": um short-circuit de verdade, não um join-depois-filtro ingênuo (visível na saída do `EXPLAIN` como `Using where; Not exists`). Dito isso, benchmarks independentes no MySQL geralmente ainda mostram `NOT EXISTS`/`NOT IN` se saindo melhor do que `LEFT JOIN`/`IS NULL` uma vez que a coluna comparada é anulável ou não tem um índice de suporte: a forma de anti-join é a ferramenta escolhida pela receita especificamente porque retorna colunas reais do lado não correspondido (como `dept.*` acima), não porque é garantidamente mais rápida do que `NOT EXISTS` em todo caso.
-- **O filtro `IS NULL` precisa mirar em uma coluna que é genuinamente `NOT NULL` na tabela interna** (ou uma chave composta/primária): filtrar em uma coluna que ela mesma pode legitimamente ser `NULL` em linhas correspondidas de verdade descarta silenciosamente correspondências corretas junto com as verdadeiras não correspondências. Essa é a aresta afiada do anti-join: parece uma pequena adição a um outer join, mas escolher a coluna errada muda o significado da consulta inteira.
-- **Uma subconsulta escalar na lista `SELECT` não muda nada sobre a correção da consulta ao redor, que é exatamente seu apelo e seu limite.** É a forma menos invasiva de adicionar um valor opcional a um relatório já correto, mas não generaliza: precisar de duas ou três colunas opcionais da mesma tabela ou de tabelas diferentes é mais naturalmente um `LEFT JOIN` por tabela do que uma pilha de subconsultas escalares.
-- **Livro vs. hoje:** o planejador do PostgreSQL tem melhorado constantemente em reconhecer mais formatos de `LEFT JOIN`/`NOT IN` como anti-joins eficientes ao longo de versões principais sucessivas, com o PostgreSQL 19 (em beta no momento desta escrita) continuando essa tendência: vale a pena reconferir a saída do `EXPLAIN` em uma versão atual do PostgreSQL em vez de presumir que o formato de plano de uma versão mais antiga ainda se aplica.
+- **O `exists` para na primeira linha encontrada.** Com um índice na chave estrangeira, é rápido.
+- **O PostgreSQL não cria sozinho um índice na chave estrangeira.** Crie: ele ajuda aqui e na hora de apagar.
+- **Vários `left join` com "muitos" de cada lado multiplicam as linhas** (veja `sql-joins-with-aggregates-avoiding-fanout`).
 
 ## Documentation Links
 
