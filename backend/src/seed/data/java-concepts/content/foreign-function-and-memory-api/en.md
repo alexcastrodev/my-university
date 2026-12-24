@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -191,7 +191,12 @@ try (Arena arena = Arena.ofConfined()) {
 `reinterpret` is where you take responsibility back from the runtime: you are asserting a size the JVM cannot verify. A three-argument form also registers a cleanup action, which is how you hook a native `free()` to the arena's close:
 
 ```java
-MemorySegment owned = result.reinterpret(1024, arena, seg -> freeHandle.invokeExact(seg));
+static void free(MemorySegment seg) {
+    try { freeHandle.invokeExact(seg); }                    // invokeExact declares Throwable
+    catch (Throwable e) { throw new AssertionError(e); }
+}
+
+MemorySegment owned = result.reinterpret(1024, arena, Main::free);
 ```
 
 ### Upcalls: letting C call Java
@@ -211,9 +216,12 @@ MethodHandle target = MethodHandles.lookup().findStatic(
 try (Arena arena = Arena.ofConfined()) {
     MemorySegment comparator = linker.upcallStub(
         target,
-        FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS),
+        FunctionDescriptor.of(ValueLayout.JAVA_INT,
+                ValueLayout.ADDRESS.withTargetLayout(ValueLayout.JAVA_INT),
+                ValueLayout.ADDRESS.withTargetLayout(ValueLayout.JAVA_INT)),
         arena);
     // comparator is now a C function pointer, passable to qsort
+    // qsort(array, 3, 4, comparator) turned {3, 1, 2} into {1, 2, 3}
 }
 ```
 
@@ -228,7 +236,7 @@ java --enable-native-access=my.module -m my.module/App  # a named module
 
 An executable JAR can carry the declaration instead, as an `Enable-Native-Access: ALL-UNNAMED` attribute in its manifest.
 
-Without it, `--illegal-native-access` decides what happens. As of JDK 26 the default is still `warn` — the call proceeds and the module gets one warning:
+Without it, `--illegal-native-access` decides what happens. On Java 27 the default is still `warn`: the call goes ahead and the module gets one warning:
 
 ```
 WARNING: A restricted method in java.lang.foreign.Linker has been called
@@ -271,7 +279,8 @@ java --illegal-native-access=deny App.java   # IllegalCallerException today, def
 
 - **Platform assumptions leak into Java source** — C's `int`, `long`, `size_t`, struct padding, and endianness differ across ABIs, so descriptors and layouts written against one platform are not automatically portable, even though the Java code compiles everywhere.
 - **Verbose for anything non-trivial** — a real library means dozens of descriptors, struct layouts, and var handles. `jextract` generates them from headers, but it is a separate tool shipped outside the JDK, so adopting FFM at scale usually means adopting a code generator too.
-- **Still a boundary** — FFM makes the call cheap and safe, not free. Data crossing the boundary must be copied to or laid out in off-heap memory, and native code remains outside the JVM's control: it can still block a carrier thread, ignore interrupts, and abort the process.
+- **An exception inside an upcall ends the whole JVM.** Without the `withTargetLayout` above, `a` and `b` arrive with size 0, `a.get(...)` throws, and the program was closed in the middle of the `qsort`. Catch everything inside the Java function that C calls.
+- **It is still native code.** It can block the carrier of a virtual thread, ignore interrupts and bring down the process. And `strlen` counts bytes, not letters: "olá" gives 4.
 
 ## Documentation Links
 

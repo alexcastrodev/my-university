@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 title: Sessões HTTP por Baixo dos Panos
 summary: Como o estado de sessão é simulado sobre um HTTP sem estado — um ID de sessão aleatório, um round trip Set-Cookie/Cookie e um map do lado servidor indexado por esse ID — além do que falta na versão mínima (expiração, invalidação, armazenamento externalizado) e os atributos de segurança de cookie atuais (Secure, SameSite).
 ---
@@ -29,7 +29,8 @@ public class SessionManager {
         if (sessionId == null || !sessions.containsKey(sessionId)) {
             sessionId = UUID.randomUUID().toString();
             sessions.put(sessionId, new ConcurrentHashMap<>());
-            res.addHeader("Set-Cookie", "SESSION_ID=" + sessionId + "; Path=/; HttpOnly");
+            res.addHeader("Set-Cookie", "SESSION_ID=" + sessionId
+                    + "; Path=/; HttpOnly; Secure; SameSite=Lax");
         }
         return sessionId;
     }
@@ -61,6 +62,10 @@ Como o armazenamento é um `Map<String, Object>` genérico, ele pode guardar o q
 
 Um mecanismo de sessão em produção construído sobre essa mesma ideia central normalmente adiciona: **expiração** (um time-to-live por sessão, com uma varredura em segundo plano ou remoção preguiçosa no acesso), **invalidação** (um logout explícito removendo a entrada) e **armazenamento externalizado** (Redis, um banco de dados ou um cache distribuído em vez de um `Map` em memória — necessário assim que existe mais de uma instância de servidor, já que um map em memória só é visível ao processo que o criou).
 
+**Troque o ID no login.** Senão existe um ataque chamado *session fixation*: o atacante abre o site, recebe um ID válido e faz a vítima usá-lo. Quando a vítima entra, o atacante também está logado, com o mesmo ID. A correção é criar um ID novo no login, passar os dados para ele e apagar o antigo. Em um servlet, `request.changeSessionId()` faz isso, e o Spring Security faz por padrão.
+
+Este exemplo também cria uma sessão para todo visitante sem cookie, e nunca apaga nenhuma. Um robô que não guarda cookies enche a memória. Crie a sessão só quando houver algo a guardar, e dê a ela um prazo de validade.
+
 ## Trade-offs
 
 - **Um armazenamento de sessão em memória não sobrevive a um restart, e não escala além de uma instância** — o `ConcurrentHashMap` aqui vive no heap de uma única JVM; ao implantar uma segunda instância atrás de um load balancer, uma requisição roteada para a instância B não sabe nada sobre uma sessão criada na instância A, a menos que as sessões sejam feitas "sticky" (roteadas de forma consistente para a mesma instância) ou o armazenamento seja externalizado.
@@ -70,7 +75,7 @@ String weakId = String.valueOf(sessionCounter++);   // guessable — never do th
 String strongId = UUID.randomUUID().toString();      // cryptographically strong
 ```
 - **Sessões vs. tokens sem estado (JWT) é uma escolha arquitetural real, não uma preferência de estilo** — uma sessão mantém o estado no servidor (fácil de invalidar imediatamente removendo a entrada, mas exige um armazenamento compartilhado/sticky entre instâncias); um token assinado mantém o estado no cliente (trivialmente escalável horizontalmente, sem precisar de armazenamento do lado servidor, mas não pode ser revogado antes de sua expiração sem um mecanismo extra de denylist). Nenhum dos dois é estritamente melhor — a escolha depende de o que importa mais para um dado sistema: revogação instantânea ou escalabilidade sem estado.
-- **Livro vs. hoje: o cookie do exemplo está sem dois atributos que a orientação atual trata como obrigatórios para um cookie de sessão, não opcionais.** `Set-Cookie: SESSION_ID=...; Path=/; HttpOnly` define `HttpOnly` (corretamente — ele bloqueia o JavaScript de ler o cookie, mitigando o roubo de sessão via XSS) mas omite `Secure` (que impede o cookie de ser enviado por HTTP puro, mitigando interceptação em nível de rede) e `SameSite` (que controla se o cookie é enviado em requisições cross-site, mitigando CSRF — `Strict` é a recomendação atual especificamente para um cookie de autenticação). Um cookie de sessão escrito hoje deveria se parecer mais com `SESSION_ID=...; Path=/; HttpOnly; Secure; SameSite=Strict`.
+- **Cada atributo do cookie bloqueia um ataque.** `HttpOnly` o esconde do JavaScript. `Secure` impede que ele seja enviado sem HTTPS. `SameSite=Lax` o deixa fora de requisições `POST` vindas de outros sites. `Strict` é mais seguro, mas quem chega por um link em um e-mail aparece deslogado.
 
 ## Lab
 

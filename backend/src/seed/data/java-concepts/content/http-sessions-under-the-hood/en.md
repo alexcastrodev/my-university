@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -27,7 +27,8 @@ public class SessionManager {
         if (sessionId == null || !sessions.containsKey(sessionId)) {
             sessionId = UUID.randomUUID().toString();
             sessions.put(sessionId, new ConcurrentHashMap<>());
-            res.addHeader("Set-Cookie", "SESSION_ID=" + sessionId + "; Path=/; HttpOnly");
+            res.addHeader("Set-Cookie", "SESSION_ID=" + sessionId
+                    + "; Path=/; HttpOnly; Secure; SameSite=Lax");
         }
         return sessionId;
     }
@@ -59,6 +60,10 @@ Because the store is a generic `Map<String, Object>`, it can hold whatever the a
 
 A production session mechanism built on this same core idea typically adds: **expiration** (a time-to-live per session, with either a background sweep or lazy eviction on access), **invalidation** (an explicit logout removing the entry), and **externalized storage** (Redis, a database, or a distributed cache instead of an in-memory `Map` — required the moment there's more than one server instance, since an in-memory map is only visible to the process that created it).
 
+**Change the ID at login.** Otherwise there is an attack called *session fixation*: the attacker opens the site, receives a valid ID, and gets the victim to use it. When the victim logs in, the attacker is logged in too, with the same ID. The fix is to create a new ID at login, move the data to it and delete the old one. In a servlet, `request.changeSessionId()` does this, and Spring Security does it by default.
+
+This example also creates a session for every visitor without a cookie, and never deletes any. A robot that does not keep cookies fills the memory. Create the session only when there is something to store, and give it an expiry time.
+
 ## Trade-offs
 
 - **An in-memory session store doesn't survive a restart, and doesn't scale past one instance** — the `ConcurrentHashMap` here lives in one JVM's heap; deploy a second instance behind a load balancer and a request routed to instance B has no idea about a session created on instance A, unless sessions are made "sticky" (routed consistently to the same instance) or the store is externalized.
@@ -68,7 +73,7 @@ String weakId = String.valueOf(sessionCounter++);   // guessable — never do th
 String strongId = UUID.randomUUID().toString();      // cryptographically strong
 ```
 - **Sessions vs. stateless tokens (JWT) is a real architectural choice, not a style preference** — a session keeps state on the server (easy to invalidate immediately by deleting the entry, but requires a shared/sticky store across instances); a signed token keeps state in the client (trivially horizontally scalable, no server-side store needed, but can't be revoked before its expiry without an extra denylist mechanism). Neither is strictly better — the choice depends on whether instant revocation or stateless scaling matters more for a given system.
-- **Book vs. today: the example's cookie is missing two attributes that current guidance treats as required for a session cookie, not optional.** `Set-Cookie: SESSION_ID=...; Path=/; HttpOnly` sets `HttpOnly` (correctly — it blocks JavaScript from reading the cookie, mitigating session-stealing via XSS) but omits `Secure` (which stops the cookie from ever being sent over plain HTTP, mitigating network-level interception) and `SameSite` (which controls whether the cookie is sent on cross-site requests, mitigating CSRF — `Strict` is the current recommendation for an authentication cookie specifically). A session cookie written today should read closer to `SESSION_ID=...; Path=/; HttpOnly; Secure; SameSite=Strict`.
+- **Each attribute of the cookie blocks one attack.** `HttpOnly` hides it from JavaScript. `Secure` prevents it from being sent without HTTPS. `SameSite=Lax` keeps it out of `POST` requests that come from other sites. `Strict` is safer, but whoever arrives by a link in an email appears logged out.
 
 ## Lab
 
