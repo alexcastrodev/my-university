@@ -1,86 +1,100 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "A Estratégia da Pirâmide de Testes"
-summary: "Como distribuir testes entre níveis: muitos testes unitários rápidos na base, cada vez menos testes de integração/sistema/aceitação em direção ao topo, o que testar em cada nível, e qual ferramenta se encaixa em cada um, do JUnit in Action, Third Edition, Cap. 22."
+summary: Quantos testes ter em cada nível, com tempos medidos, como separá-los no Maven e o erro do Failsafe que faz um teste quebrado passar.
 ---
 ## Objective
 
-A `pirâmide de testes` é uma estratégia sobre *quantos* testes de cada tipo escrever. Os testes de software formam uma hierarquia: unitário na base, depois integração, depois sistema, depois aceitação no topo, e o formato de pirâmide prescreve suas proporções: **muitos** testes unitários rápidos e baratos na base, e progressivamente **menos** testes lentos e caros em direção ao topo. O objetivo é capturar a maioria dos defeitos no nível mais barato, ainda verificando, com um punhado de testes de nível mais alto, que o sistema inteiro funciona. Cada nível mapeia para uma ferramenta: JUnit 5 + Mockito para unidades, JUnit 5 (frequentemente com Spring) para integração, Selenium para sistema/UI, Cucumber para aceitação.
+A pirâmide de testes é uma ideia simples: tenha **muitos** testes rápidos, **alguns** de integração e **poucos** que usam o sistema inteiro. Esta lição mostra o motivo com tempos medidos, como separar os grupos no Maven e um erro de configuração que faz um teste quebrado **passar**.
 
 ## Use Cases
 
-- Decidir a mistura de testes para um projeto: escrever a maioria no nível unitário e só alguns testes de ponta a ponta, em vez do inverso.
-- Diagnosticar uma suíte de testes lenta e instável (geralmente uma pirâmide invertida, testes demais de UI/E2E, poucos demais no nível unitário).
-- Escolher o nível certo para uma dada verificação: regra de negócio → unidade; interação de componente → integração; jornada de usuário → aceitação.
-- Estruturar os testes de uma base de código nova para que o loop de feedback rápido (unidades) continue rápido e a suíte lenta (E2E) continue pequena.
-- Decidir *o que* testar no nível unitário: lógica de negócio, entradas ruins, limites, invariantes e regressões.
+- Reduzir um CI que leva 40 minutos.
+- Decidir em que nível testar uma regra.
+- Rodar só os testes rápidos antes de cada commit.
 
 ## Deep Dive
 
-### Os quatro níveis, de baixo para cima
+### Os três níveis
 
-Do mais barato/numeroso ao mais caro/escasso (os próprios níveis são definidos no conceito "Princípios de Teste de Software"):
-
-```
-        ▲  Aceitação    : satisfaz o usuário final? (cenários Cucumber)
-       ▲▲  Sistema      : sistema inteiro vs. spec, sem conhecimento de código (Selenium/UI)
-      ▲▲▲  Integração   : unidades verificadas, combinadas e testadas juntas (JUnit 5 + Spring)
-     ▲▲▲▲  Unidade      : cada classe/método isoladamente (JUnit 5 + Mockito)
+```mermaid
+flowchart TD
+    E["poucos: o sistema inteiro, pela tela ou pela API"] --> I["alguns: com um banco real ou um container"]
+    I --> U["muitos: só código, na memória"]
 ```
 
-Testes de nível baixo são detalhados e rápidos; testes de nível alto são abstratos, mais próximos do usuário, e mais lentos. A pirâmide diz: empurre o teste para *baixo*: prefira um teste unitário a um de integração, e um de integração a um de ponta a ponta, sempre que um nível puder dar a mesma confiança.
+### Por que essa proporção
 
-### O que testar (a checklist do nível unitário)
+Tempos que medi nas lições desta trilha:
 
-Na base, o livro enumera o que merece um teste. Um único value object mostra vários de uma vez:
+| Teste | Tempo |
+|---|---|
+| 1.000 verificações de uma regra, na memória | 1,2 ms |
+| 5 testes de processamento e leitura de um arquivo | 30 ms |
+| 5 testes com Spring e PostgreSQL em um container | 5,5 s |
 
-```java
-@Test
-void rejectsNegativeSeatCount() {                 // bad input value
-    assertThrows(RuntimeException.class, () -> new Flight("AA1", -5));
-}
+Um teste com banco custa cerca de um segundo. Um teste de uma regra é quase de graça. Se você tem 50 combinações de desconto, teste-as na memória e use o banco para **uma** compra completa.
 
-@Test
-void acceptsBoundaryValues() {                     // boundary conditions
-    assertEquals(0, new Flight("AA1", 0).getPassengers().size()); // min: empty flight
-}
+### Escolha o nível pela pergunta
 
-@Test
-void identifierCannotChangeToInvalid() {           // invariant
-    Passenger p = new Passenger("900-45-6789", "Mike", "US");
-    assertThrows(RuntimeException.class, () -> p.setIdentifier("bad"));
-}
+| Pergunta | Nível |
+|---|---|
+| o desconto para 3 produtos está certo? | na memória |
+| a consulta devolve só os clientes ativos? | banco real |
+| a API recusa um pedido sem login? | a API, sem tela |
+| um cliente consegue comprar do início ao fim? | o sistema inteiro, um ou dois testes |
+
+**Teste no nível mais baixo que consegue encontrar o erro.** E não repita a mesma verificação em todos.
+
+### Separe os grupos no Maven
+
+Por convenção, `*Test` roda com o Surefire, e `*IT`, com o Failsafe:
+
+```xml
+<plugin>
+  <artifactId>maven-failsafe-plugin</artifactId>
+  <version>3.6.1</version>
+  <executions>
+    <execution>
+      <goals>
+        <goal>integration-test</goal>
+        <goal>verify</goal>
+      </goals>
+    </execution>
+  </executions>
+</plugin>
 ```
 
-A checklist: **lógica de negócio**, **valores de entrada ruins**, **condições de limite** (mín/máx/vazio/cheio), **condições inesperadas**, **invariantes** (valores que não devem mudar), e **regressões** (um teste por bug corrigido para que não volte).
+- `mvn test`: só os rápidos.
+- `mvn verify`: todos.
 
-### Mapeando ferramentas aos níveis
+### O erro que esconde um teste quebrado
 
-A pirâmide é construída com as ferramentas do livro todo, cada uma no seu nível:
+Criei um `DatabaseIT` que sempre falha:
 
-```
-Unidade       JUnit 5 + Mockito     : isola uma classe, mocka seus colaboradores
-Integração    JUnit 5 (+ Spring)    : carrega colaboradores reais juntos (@SpringBootTest, DB)
-Sistema       Selenium WebDriver    : controla a UI rodando de ponta a ponta
-Aceitação     Cucumber (Gherkin)    : verifica cenários de negócio na linguagem das partes interessadas
-```
+| Configuração | Resultado do build |
+|---|---|
+| Failsafe com os dois goals, `mvn verify` | **falha**, correto |
+| Failsafe sem o goal `verify` | `BUILD SUCCESS` |
+| os dois goals, mas com o comando `mvn integration-test` | `BUILD SUCCESS` |
+| sem o Failsafe | `BUILD SUCCESS`, e o teste nem rodou |
 
-Uma suíte saudável roda a base larga de unidades a cada mudança (segundos), e o topo estreito (Selenium/Cucumber) com menos frequência (minutos); o formato mantém o feedback rápido de fato rápido.
+O `integration-test` só roda e registra. Quem faz o build falhar é o `verify`. Confira o seu `pom.xml` e o comando do CI.
+
+### Se a sua pirâmide está invertida
+
+Muitos testes pela tela e poucos das regras: lentos, e falham por motivos que não são erros. Não apague tudo de uma vez:
+
+1. Escolha o teste mais lento ou o mais instável.
+2. Escreva a mesma verificação em um nível mais baixo.
+3. Apague o antigo.
 
 ## Trade-offs
 
-- **Inverter a pirâmide (o "cone de sorvete") arruína o feedback**: muitos testes lentos de UI/E2E sobre uma base fina de unidades dá uma suíte lenta, frágil e instável, porque toda mudança pequena reexecuta testes caros e dependentes de ambiente:
-
-```
-  ▼▼▼▼  many E2E/UI   ← slow, flaky, expensive
-   ▼▼   some integration
-    ▼   few unit      ← anti-pattern: push tests DOWN instead
-```
-
-- **Testes unitários são rápidos, mas cegos para integração**: uma classe pode passar em todo teste unitário e ainda falhar quando conectada aos seus colaboradores reais (SQL errado, bean mal configurado), que é exatamente o que os (menos numerosos) testes de integração existem para capturar.
-- **Testes de ponta a ponta dão mais confiança e mais dor**: eles exercitam o sistema real como um usuário faria, mas são lentos, precisam de um ambiente completo, e falham por razões que não são de código (tempo, rede, dados de teste), então você quer poucos deles, mirando jornadas críticas.
-- **As proporções são heurísticas, não leis**: "quantos" depende do sistema (uma aplicação carregada de UI precisa de mais testes de sistema do que uma biblioteca pura); a pirâmide é um viés a favor de testes baratos, não uma proporção fixa a impor mecanicamente.
+- **O formato é um guia, não uma lei.** Um sistema que só salva e lê dados tem poucas regras, e mais testes com banco fazem sentido.
+- **Testes com container ficaram baratos.** Hoje, usar o banco real é melhor do que simulá-lo.
+- **Muitos testes pequenos não provam que o sistema inicia.** Tenha pelo menos um que usa tudo.
 
 ## Documentation Links
 

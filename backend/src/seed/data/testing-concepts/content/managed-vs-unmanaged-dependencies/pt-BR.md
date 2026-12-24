@@ -1,53 +1,89 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 title: "Dependências Gerenciadas vs. Não Gerenciadas em Testes de Integração"
-summary: "Por que um teste de integração deve acessar um banco de dados real (uma dependência gerenciada) mas mockar um servidor SMTP ou barramento de mensagens (uma dependência não gerenciada), e por que mockar uma dependência gerenciada quebra silenciosamente a resistência à refatoração."
+summary: Como decidir quais dependências são reais em um teste e um erro que passou com um repositório com mock e apareceu com um banco real.
 ---
 ## Objective
 
-Entender a distinção de Khorikov entre dependências gerenciadas e não gerenciadas fora de processo: a regra que decide se um teste de integração deve acessar um banco de dados real ou mockar um colaborador, e por que inverter isso quebra silenciosamente a resistência à refatoração de uma suíte de testes.
+A sua aplicação fala com um banco, com um servidor de e-mail, com outras empresas. Em um teste, quais deles devem ser reais? A resposta está em uma pergunta: **alguém fora da sua aplicação vê essa comunicação?** Esta lição mostra como responder, com um erro que só o banco real revelou.
 
 ## Use Cases
 
-- Decidir se um teste de integração deve subir um banco de dados de teste real ou mockar a camada de repositório.
-- Decidir se deve mockar um servidor SMTP ou um barramento de mensagens em um teste de integração, em vez de assumir "sistema externo, sempre mockar".
-- Lidar com um banco de dados que começou privado à sua aplicação, mas agora tem algumas tabelas que o sistema de outro time também lê.
+- Decidir se um teste usa o PostgreSQL ou um repositório com mock.
+- Testar o envio de uma mensagem para uma fila.
+- Lidar com um banco que outro time também lê.
 
 ## Deep Dive
 
-### Dois tipos de dependência fora de processo
+### Dois grupos
 
-Toda dependência fora de processo (banco de dados, servidor SMTP, barramento de mensagens, API de terceiros) se encaixa em uma de duas categorias:
+| | Só seu | Visto por outros |
+|---|---|---|
+| Nome no livro do Khorikov | managed (gerenciada) | unmanaged (não gerenciada) |
+| Exemplos | o banco da aplicação, o cache dela | e-mail, pagamento, fila lida por outro time |
+| O que importa | os dados no fim | a mensagem que saiu |
+| No teste | **real**, em um container | **substituto**, e confira o que foi enviado |
 
-- **Dependência gerenciada**: só a sua aplicação fala com ela. Um banco de dados típico, acessível exclusivamente pela sua própria API; nenhum sistema externo se conecta a ele diretamente.
-- **Dependência não gerenciada**: outras aplicações observam ou dependem de como você fala com ela. Um servidor SMTP, um barramento de mensagens; enviar um e-mail ou publicar uma mensagem é um efeito colateral visível fora do seu sistema, não apenas um detalhe de implementação de como você guarda seu estado.
+Você pode mudar as tabelas e as consultas do seu banco, e ninguém percebe. Um teste não deve quebrar por causa disso: verifique o que ficou salvo.
 
-### A regra: instâncias reais para gerenciadas, mocks para não gerenciadas
+Uma mensagem para outra empresa é uma promessa. Mudar um campo quebra o sistema dela. É isso que o teste precisa proteger.
 
+### O que um repositório com mock não vê
+
+```java
+class SignUp {
+  private final Users users;
+
+  SignUp(Users users) {
+    this.users = users;
+  }
+
+  void run(String email) {
+    if (users.exists(email)) {
+      throw new IllegalStateException("already registered");
+    }
+    users.save(email.toLowerCase());
+  }
+}
 ```
-Dependência gerenciada (ex.: seu próprio banco de dados)   → use uma instância REAL em testes de integração
-Dependência não gerenciada (ex.: SMTP, barramento)         → substitua por um MOCK em testes de integração
+
+Há um erro: ele procura com o texto original e salva em minúsculas. Cadastrei `Ana@x.com` e depois `ANA@x.com`:
+
+| Teste | Resultado |
+|---|---|
+| com `mock(Users.class)` | **passa** |
+| com um banco real | falha: `DuplicateKeyException` |
+
+O mock responde `false` ao `exists`, seja qual for o texto. A chave única, a transação, o tipo da coluna e o SQL só existem no banco real.
+
+### Para um banco real, use o Testcontainers
+
+```java
+@Container
+@ServiceConnection
+static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17");
 ```
 
-O raciocínio se conecta diretamente ao pilar de resistência à refatoração dos quatro pilares: a comunicação com uma dependência gerenciada é um **detalhe de implementação**; nada fora da sua aplicação se importa com como você organiza as tabelas do seu próprio banco de dados, então um teste que verifica o *estado final* do banco sobrevive a uma refatoração como renomear uma coluna ou migrar de motor. A comunicação com uma dependência não gerenciada é **comportamento observável**; outro sistema está esperando aquele e-mail ou aquela mensagem, então um teste precisa verificar a *interação em si* permanecendo a mesma, que é exatamente para o que serve o `verify()` de um mock.
+Use a mesma versão da produção. O H2 é outro banco, com outras regras.
 
-### Quando uma dependência é as duas coisas: o caso do banco de dados compartilhado
+### Para sistemas externos
 
-Uma complicação comum do mundo real: um banco de dados que começou totalmente privado gradualmente ganha algumas tabelas expostas ao sistema de outro time para facilitar a integração. Uma vez que isso acontece, o banco de dados é genuinamente gerenciado e não gerenciado ao mesmo tempo, e a correção é tratá-lo como duas dependências, não uma:
+- **HTTP:** um servidor falso, como o WireMock (veja `testing-http-clients-with-wiremock`). Ele verifica o JSON real.
+- **Fila:** o Kafka ou o RabbitMQ em um container serve para testar a conexão. O conteúdo da mensagem é o que você compara, campo por campo.
+- **E-mail:** uma interface sua com um mock, ou um servidor SMTP falso.
 
-```
-Tabelas visíveis apenas para a sua aplicação  → gerenciada: testar diretamente, verificar o estado final
-Tabelas visíveis para aplicações externas     → não gerenciada: mockar, verificar o padrão de interação
-```
+### Quando um banco é os dois
 
-Essas tabelas expostas externamente funcionam como um barramento de mensagens, com linhas fazendo o papel de mensagens, e o livro é explícito ao afirmar que compartilhar um banco de dados entre sistemas dessa forma é um padrão de integração pobre, para começo de conversa (uma API ou um barramento de mensagens real é melhor); vale destacar isso como uma situação de "fizemos isso porque tivemos que fazer, não porque é o objetivo de design", não como uma técnica para adotar de propósito.
+Se outro sistema lê a tabela `orders`, essa tabela é um contrato público, como uma API. Teste as colunas e os formatos dela como você testaria uma mensagem. As outras tabelas continuam sendo só suas.
+
+Uma solução melhor, quando possível, é dar uma view ou uma API ao outro time e ficar livre para mudar as tabelas.
 
 ## Trade-offs
 
-- **Mockar uma dependência gerenciada anula completamente o propósito de escrever o teste de integração**: isso compromete diretamente a resistência à refatoração (uma refatoração de banco de dados que não muda nada observável ainda pode quebrar um teste mockado) e reduz a proteção do teste contra regressões a "o controller chama o método certo do repositório", o que os testes unitários já cobrem de forma mais barata.
-- **Se você genuinamente não pode usar uma instância real de uma dependência gerenciada (por exemplo, um banco de dados legado bloqueado pela política de TI para qualquer ambiente de teste), o conselho do livro é pular o teste de integração ali por completo**, em vez de mockar; um teste de integração construído ao redor de uma dependência gerenciada mockada não oferece praticamente nenhum valor adicional sobre a suíte de testes unitários que ele duplica, e ainda custa todo o encanamento de um teste de integração.
-- **O rótulo gerenciada/não gerenciada vive no papel da dependência, não na sua tecnologia**: um banco de dados costuma ser gerenciado, mas no momento em que qualquer parte dele se torna observável externamente (tabelas compartilhadas, um sistema legado lendo dele diretamente), essa parte vira não gerenciada, independentemente de continuar sendo "só um banco de dados" por baixo.
+- **Testes com um container demoram mais para começar.** Compartilhe um container entre as classes e deixe as regras para testes sem banco.
+- **Se você não pode usar o banco real, não finja com mocks.** Eles só repetiriam o que o código faz. Teste as regras, e as consultas à mão.
+- **Um substituto pode ficar velho.** De vez em quando, rode alguns testes contra o ambiente de testes da outra empresa.
 
 ## Documentation Links
 

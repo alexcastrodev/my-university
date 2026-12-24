@@ -1,52 +1,71 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand Khorikov's four-quadrant map of production code — by complexity/domain significance and by number of collaborators — and why it tells you exactly where to invest unit-testing effort, where not to bother, and what to do with the code that's genuinely hard to test.
+You do not have time to test everything in the same way. This lesson divides the code into four types and says how to test each one. With this, the effort goes to where an error costs more.
 
 ## Use Cases
 
-- Deciding whether a class deserves a thorough unit test, a light integration test, or no dedicated test at all.
-- Explaining why "just add more unit tests" doesn't fix a codebase where the hard-to-test classes are the ones causing pain.
-- Refactoring a class that mixes business logic with database/HTTP calls into something that's actually cheap to test.
+- Start the tests of a project that has none.
+- Decide if a class needs a unit test, an integration test or none.
+- Explain why a class is so difficult to test.
 
 ## Deep Dive
 
-### Two axes: complexity/domain significance, and collaborator count
+### Two questions about each class
 
-Every piece of production code can be placed on two independent axes. **Complexity or domain significance** — measured loosely by cyclomatic complexity (branching points) plus how directly the code serves the business domain rather than being plumbing. **Number of collaborators** — how many mutable or out-of-process dependencies a class needs to be exercised at all; immutable values don't count, but every mock or fake you have to wire up does.
+1. Does it have important **rules**: conditions, calculations, money?
+2. Does it talk to **many others**: database, network, several services?
 
-### The four quadrants
+| | Talks to few | Talks to many |
+|---|---|---|
+| **Has rules** | rules: **many unit tests** | mixed: **divide it first** |
+| **Has no rules** | simple code: no test of its own | coordination: **few integration tests** |
 
+### What each one looks like
+
+- **Rules.** `ShippingCalculator`, `PasswordPolicy`. They are the best investment: easy to test, and an error costs a lot.
+- **Coordination.** A controller or a service that searches, calls the rule and saves. A test with a real database proves that the parts are connected. A test with everything mocked only repeats the code.
+- **Simple code.** Getters, records, configuration. It is executed by the other tests.
+- **Mixed.** An `OrderService` with 600 lines that calculates discounts and sends e-mails. It is where the errors live, and where it is most difficult to test.
+
+### What to do with the mixed code
+
+Do not write a test with ten mocks. Take the rule out:
+
+```java
+// before: everything in OrderService.finish()
+var order = orders.find(id);
+int discount = /* 40 lines of conditions */ 0;
+orders.save(order.withDiscount(discount));
+
+// after
+var order = orders.find(id);
+orders.save(order.withDiscount(Discounts.of(order, today)));
 ```
-                    Domain model,        Overcomplicated
-                    algorithms                  code
-Complexity/
-domain
-significance
-                    Trivial code          Controllers
 
-                              Number of collaborators →
+`Discounts` becomes a class of rules, with many quick tests. The service becomes coordination, with one or two (see `functional-architecture-and-testability`).
+
+### Where to start in an old project
+
+Git knows which files change the most:
+
+```bash
+git log --since='6 months ago' --format= --name-only -- '*.java' \
+  | sort | uniq -c | sort -rn | head -20
 ```
 
-- **Domain model and algorithms** (high significance, few collaborators) — the sweet spot. High-value tests, and cheap ones: the logic is worth protecting, and there's little to set up.
-- **Trivial code** (low significance, few collaborators) — one-line properties, parameterless constructors. Testing it isn't wrong, it's just close to worthless — there's nowhere for a bug to hide.
-- **Controllers** (low significance, many collaborators) — code that coordinates other components (domain classes, external systems) without doing complex work itself. Worth covering briefly with a small number of integration tests, not an exhaustive unit suite.
-- **Overcomplicated code** (high significance, many collaborators) — the dangerous quadrant: important enough that it can't go untested, but expensive to unit test because of everything it has to coordinate. This is where most of the pain in "hard to unit test" codebases actually lives.
+Whoever changes a lot **and** has many rules comes first. An ugly class that nobody has touched for three years can wait.
 
-### The fix for overcomplicated code: split it
-
-The rule of thumb: **the more important or complex the code, the fewer collaborators it should have.** Overcomplicated code got that way by mixing business logic (which belongs in the domain-model quadrant) with coordination of collaborators (which belongs in the controller quadrant) in the same class. Splitting those two responsibilities apart — pulling the actual decision-making into a collaborator-free domain method, and leaving only orchestration in a thin controller — moves both halves into cheaper-to-test quadrants instead of leaving one expensive, risky blob in the top-right. This split is exactly what the **Humble Object pattern** formalizes: isolate the hard-to-test dependency (a framework call, I/O, threading) behind a thin, deliberately "humble" layer that does nothing but coordinate, so the logic worth testing never has to touch that dependency directly.
+Before dividing one of these classes, write one or two tests of what it does today, even if they are slow. They protect you during the change.
 
 ## Trade-offs
 
-- **Unit testing the domain-model quadrant gives the best return on effort** — valuable because the logic matters, cheap because there's little to set up; this is where a unit test suite should concentrate its density.
-- **Testing trivial code isn't wrong, it's just not worth prioritizing** — a suite chasing 100% coverage will end up with a pile of tests here that add close to zero protection while still costing maintenance time on every unrelated change to that class's shape.
-- **Controllers are integration-tested, not unit-tested exhaustively** — since a controller's whole job is coordinating collaborators, a unit test of it in isolation (mocking everything) mostly just re-describes the coordination logic itself; a smaller number of integration tests against real (or close-to-real) collaborators verifies the thing that actually matters — that the coordination works.
-- **Overcomplicated code is a signal to refactor, not a signal to write a bigger test** — throwing more mocks and setup at a class in the top-right quadrant treats the symptom; splitting it via the Humble Object pattern into an algorithm piece and a controller piece is what actually reduces both risk and test cost, and it's the harder, more valuable fix.
-- **100% coverage was never the goal** — a test suite where every test adds real value, concentrated in the domain-model quadrant, beats a suite that's larger but padded with trivial-quadrant tests contributing close to nothing.
+- **The same coverage goal for everything is a waste.** Require a lot from the rules, and little from the rest.
+- **The division is not exact.** If you are in doubt, ask how much an error there would cost.
+- **Simple code can become a rule.** When the first `if` appears, it is time for the first test.
 
 ## Documentation Links
 

@@ -119,7 +119,7 @@
     "session": "Principles, Strategy and End-to-End",
     "category": "Java",
     "title": "The Test Pyramid Strategy",
-    "summary": "How to distribute tests across levels — many fast unit tests at the base, fewer integration/system/acceptance tests toward the top — what to test at each level, and which tool fits each, from JUnit in Action, Third Edition, Ch. 22.",
+    "summary": "How many tests to have at each level, with measured times, how to separate them in Maven, and the Failsafe mistake that makes a broken test pass.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -145,7 +145,7 @@
     "session": "Principles, Strategy and End-to-End",
     "category": "Java",
     "title": "Testing by Code Type: The Four Quadrants",
-    "summary": "A map of production code by complexity/domain significance and collaborator count — where unit testing pays off best, where it's a waste, and how the Humble Object pattern fixes the code that's genuinely hard to test.",
+    "summary": "Four types of code and how to test each one, what to do with the classes that mix everything, and where to start in an old project.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -722,7 +722,7 @@
     "session": "Test Doubles and Mocking",
     "category": "Java",
     "title": "Classical vs. London Schools of Unit Testing",
-    "summary": "Two genuinely different definitions of test \"isolation\" — mock every collaborator (London) vs. mock only shared/volatile dependencies (classical) — and why they disagree about what a unit even is.",
+    "summary": "Two schools of unit testing disagree on what to replace with mocks: what each one does, a measured comparison, and a practical rule to decide.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -743,7 +743,7 @@
     "session": "Test Doubles and Mocking",
     "category": "Java",
     "title": "Managed vs. Unmanaged Dependencies in Integration Tests",
-    "summary": "Why an integration test should hit a real database (a managed dependency) but mock an SMTP server or message bus (an unmanaged dependency) — and why mocking a managed dependency quietly breaks resistance to refactoring.",
+    "summary": "How to decide which dependencies are real in a test, and an error that passed with a mocked repository and appeared with a real database.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -757,7 +757,7 @@
     "slug": "observable-behavior-and-mock-fragility",
     "category": "Java",
     "title": "Observable Behavior vs. Implementation Details: Why Mocks Make Tests Fragile",
-    "summary": "A mock (outgoing command) and a stub (incoming query) answer different questions, and asserting interactions with a stub is a classic overspecification mistake. The deeper principle: mocking itself doesn't cause fragile tests — mocking an interaction that's an implementation detail (intra-system, no client goal behind it) rather than observable behavior (a call that crosses the application boundary and stays visible outside it) does. The fix isn't avoiding mocks, it's mocking only at true system boundaries.",
+    "summary": "One question to ask before each verify, to test what is visible from the outside and stop breaking tests in each refactoring.",
     "publishedAt": "2026-08-13",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/testing-concepts/observable-behavior-and-mock-fragility",
     "references": [
@@ -784,7 +784,7 @@
     "slug": "mocking-best-practices",
     "category": "Java",
     "title": "Mocking Best Practices: Integration Tests Only, Spies, and Types You Own",
-    "summary": "Concrete, sometimes counter-intuitive rules for using mocks well beyond the mock-vs-stub distinction: mocks belong only in integration tests, never unit tests on pure domain logic; hand-written spies often beat a generic mock's verify(); assertions must check call count, not just occurrence; and you should only ever mock types your own codebase defines.",
+    "summary": "How to verify the quantity and the content of a call, where to put the substitute to find a wrong field in the JSON, and why not to mock an SDK.",
     "publishedAt": "2026-08-13",
     "references": [
       {

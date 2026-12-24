@@ -1,84 +1,98 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-The `test pyramid` is a strategy for *how many* tests of each kind to write. Software tests form a hierarchy — unit at the bottom, then integration, then system, then acceptance at the top — and the pyramid shape prescribes their proportions: **many** fast, cheap unit tests at the base and progressively **fewer** slow, expensive tests toward the top. The goal is to catch most defects at the cheapest level while still verifying, with a handful of higher tests, that the whole system works. Each level maps to a tool: JUnit 5 + Mockito for units, JUnit 5 (often with Spring) for integration, Selenium for system/UI, Cucumber for acceptance.
+The test pyramid is a simple idea: have **many** fast tests, **some** integration tests and **few** that use the whole system. This lesson shows the reason with measured times, how to separate the groups in Maven and a configuration error that makes a broken test **pass**.
 
 ## Use Cases
 
-- Deciding the mix of tests for a project — writing the bulk at the unit level and only a few end-to-end tests, rather than the reverse.
-- Diagnosing a test suite that's slow and flaky (usually an inverted pyramid — too many UI/E2E tests, too few unit tests).
-- Choosing the right level for a given check: business rule → unit; component interaction → integration; user journey → acceptance.
-- Structuring a new codebase's tests so the fast feedback loop (units) stays fast and the slow suite (E2E) stays small.
-- Deciding *what* to test at the unit level: business logic, bad inputs, boundaries, invariants, and regressions.
+- Reduce a CI that takes 40 minutes.
+- Decide at which level to test a rule.
+- Run only the fast tests before each commit.
 
 ## Deep Dive
 
-### The four levels, bottom to top
+### The three levels
 
-From cheapest/most-numerous to most-expensive/fewest (the levels themselves are defined in the "Software Testing Principles" concept):
-
-```
-        ▲  Acceptance   — does it satisfy the end user? (Cucumber scenarios)
-       ▲▲  System       — whole system vs. spec, no code knowledge (Selenium/UI)
-      ▲▲▲  Integration  — verified units combined and tested together (JUnit 5 + Spring)
-     ▲▲▲▲  Unit         — each class/method in isolation (JUnit 5 + Mockito)
+```mermaid
+flowchart TD
+    E["few: the whole system, through the screen or the API"] --> I["some: with a real database or a container"]
+    I --> U["many: only code, in memory"]
 ```
 
-Low-level tests are detailed and fast; high-level tests are abstract, closer to the user, and slower. The pyramid says: push testing *down* — prefer a unit test to an integration test, and an integration test to an end-to-end test, whenever a level can give you the same confidence.
+### Why this proportion
 
-### What to test (the unit-level checklist)
+Times that I measured in the lessons of this track:
 
-At the base, the book enumerates what deserves a test. A single value object shows several at once:
+| Test | Time |
+|---|---|
+| 1,000 checks of a rule, in memory | 1.2 ms |
+| 5 tests of processing and reading a file | 30 ms |
+| 5 tests with Spring and PostgreSQL in a container | 5.5 s |
 
-```java
-@Test
-void rejectsNegativeSeatCount() {                 // bad input value
-    assertThrows(RuntimeException.class, () -> new Flight("AA1", -5));
-}
+A test with a database costs about a second. A test of a rule is almost free. If you have 50 combinations of discount, test them in memory, and use the database for **one** complete purchase.
 
-@Test
-void acceptsBoundaryValues() {                     // boundary conditions
-    assertEquals(0, new Flight("AA1", 0).getPassengers().size()); // min: empty flight
-}
+### Choose the level by the question
 
-@Test
-void identifierCannotChangeToInvalid() {           // invariant
-    Passenger p = new Passenger("900-45-6789", "Mike", "US");
-    assertThrows(RuntimeException.class, () -> p.setIdentifier("bad"));
-}
+| Question | Level |
+|---|---|
+| is the discount for 3 products correct? | in memory |
+| does the query return only the active customers? | real database |
+| does the API refuse a request without login? | the API, without a screen |
+| can a customer buy from start to finish? | the whole system, one or two tests |
+
+**Test at the lowest level that can find the error.** And do not repeat the same check in all of them.
+
+### Separate the groups in Maven
+
+By convention, `*Test` runs with Surefire, and `*IT` with Failsafe:
+
+```xml
+<plugin>
+  <artifactId>maven-failsafe-plugin</artifactId>
+  <version>3.6.1</version>
+  <executions>
+    <execution>
+      <goals>
+        <goal>integration-test</goal>
+        <goal>verify</goal>
+      </goals>
+    </execution>
+  </executions>
+</plugin>
 ```
 
-The checklist: **business logic**, **bad input values**, **boundary conditions** (min/max/empty/full), **unexpected conditions**, **invariants** (values that must not change), and **regressions** (a test per fixed bug so it can't return).
+- `mvn test`: only the fast ones.
+- `mvn verify`: all of them.
 
-### Mapping tools onto the levels
+### The error that hides a broken test
 
-The pyramid is built with the tools from across the book, each at its level:
+I created a `DatabaseIT` that always fails:
 
-```
-Unit         JUnit 5 + Mockito     — isolate a class, mock its collaborators
-Integration  JUnit 5 (+ Spring)    — load real collaborators together (@SpringBootTest, DB)
-System       Selenium WebDriver    — drive the running UI end to end
-Acceptance   Cucumber (Gherkin)    — verify business scenarios in stakeholder language
-```
+| Configuration | Result of the build |
+|---|---|
+| Failsafe with the two goals, `mvn verify` | **fails**, correct |
+| Failsafe without the `verify` goal | `BUILD SUCCESS` |
+| the two goals, but with the command `mvn integration-test` | `BUILD SUCCESS` |
+| without Failsafe | `BUILD SUCCESS`, and the test did not even run |
 
-A healthy suite runs the wide unit base on every change (seconds), and the narrow top (Selenium/Cucumber) less often (minutes) — the shape keeps fast feedback fast.
+`integration-test` only runs and records. Whoever makes the build fail is `verify`. Check your `pom.xml` and the command of the CI.
+
+### If your pyramid is upside down
+
+Many tests through the screen and few of the rules: slow, and they fail for reasons that are not errors. Do not delete everything at once:
+
+1. Choose the slowest or the most unstable test.
+2. Write the same check at a lower level.
+3. Delete the old one.
 
 ## Trade-offs
 
-- **Inverting the pyramid ("ice-cream cone") wrecks feedback** — many slow UI/E2E tests over a thin unit base gives a suite that's slow, brittle, and flaky, because every small change reruns expensive, environment-dependent tests:
-
-```
-  ▼▼▼▼  many E2E/UI   ← slow, flaky, expensive
-   ▼▼   some integration
-    ▼   few unit      ← anti-pattern: push tests DOWN instead
-```
-
-- **Unit tests are fast but blind to integration** — a class can pass every unit test and still fail wired to its real collaborators (wrong SQL, misconfigured bean), which is exactly what the (fewer) integration tests exist to catch.
-- **End-to-end tests give the most confidence and the most pain** — they exercise the real system as a user would, but they're slow, need a full environment, and fail for non-code reasons (timing, network, test data), so you want few of them, targeting critical journeys.
-- **The proportions are heuristics, not laws** — "how many" depends on the system (a UI-heavy app needs more system tests than a pure library); the pyramid is a bias toward cheap tests, not a fixed ratio to enforce mechanically.
+- **The shape is a guide, not a law.** A system that only saves and reads data has few rules, and more tests with a database make sense.
+- **Tests with a container became cheap.** Today, using the real database is better than simulating it.
+- **Many small tests do not prove that the system starts.** Have at least one that uses everything.
 
 ## Documentation Links
 

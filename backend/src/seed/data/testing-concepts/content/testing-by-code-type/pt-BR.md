@@ -1,54 +1,73 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 title: "Teste por Tipo de Código: Os Quatro Quadrantes"
-summary: "Um mapa de código de produção por complexidade/significância de domínio e número de colaboradores: onde o teste unitário compensa mais, onde é desperdício, e como o padrão Humble Object corrige o código que é genuinamente difícil de testar."
+summary: Quatro tipos de código e como testar cada um, o que fazer com as classes que misturam tudo e por onde começar em um projeto antigo.
 ---
 ## Objective
 
-Entender o mapa de quatro quadrantes de Khorikov para código de produção (por complexidade/significância de domínio e por número de colaboradores) e por que ele diz exatamente onde investir esforço de teste unitário, onde não se preocupar, e o que fazer com o código que é genuinamente difícil de testar.
+Você não tem tempo para testar tudo da mesma forma. Esta lição divide o código em quatro tipos e diz como testar cada um. Com isso, o esforço vai para onde um erro custa mais.
 
 ## Use Cases
 
-- Decidir se uma classe merece um teste unitário completo, um teste de integração leve, ou nenhum teste dedicado.
-- Explicar por que "simplesmente adicione mais testes unitários" não corrige uma base de código em que as classes difíceis de testar são as que estão causando dor.
-- Refatorar uma classe que mistura lógica de negócio com chamadas de banco de dados/HTTP em algo que de fato seja barato de testar.
+- Começar os testes de um projeto que não tem nenhum.
+- Decidir se uma classe precisa de um teste unitário, de integração ou de nenhum.
+- Explicar por que uma classe é tão difícil de testar.
 
 ## Deep Dive
 
-### Dois eixos: complexidade/significância de domínio, e número de colaboradores
+### Duas perguntas sobre cada classe
 
-Todo pedaço de código de produção pode ser posicionado em dois eixos independentes. **Complexidade ou significância de domínio**: medida de forma aproximada pela complexidade ciclomática (pontos de ramificação) mais quão diretamente o código serve o domínio de negócio, em vez de ser encanamento. **Número de colaboradores**: quantas dependências mutáveis ou fora de processo uma classe precisa para sequer ser exercitada; valores imutáveis não contam, mas todo mock ou fake que você precisa montar conta.
+1. Ela tem **regras** importantes: condições, cálculos, dinheiro?
+2. Ela fala com **muitos outros**: banco, rede, vários serviços?
 
-### Os quatro quadrantes
+| | Fala com poucos | Fala com muitos |
+|---|---|---|
+| **Tem regras** | regras: **muitos testes unitários** | misturado: **divida primeiro** |
+| **Não tem regras** | código simples: sem teste próprio | coordenação: **poucos testes de integração** |
 
+### Como é cada um
+
+- **Regras.** `ShippingCalculator`, `PasswordPolicy`. São o melhor investimento: fáceis de testar, e um erro custa caro.
+- **Coordenação.** Um controller ou um serviço que busca, chama a regra e salva. Um teste com um banco real prova que as partes estão ligadas. Um teste com tudo em mock só repete o código.
+- **Código simples.** Getters, records, configuração. Ele é executado pelos outros testes.
+- **Misturado.** Um `OrderService` de 600 linhas que calcula descontos e envia e-mails. É onde os erros moram, e onde é mais difícil testar.
+
+### O que fazer com o código misturado
+
+Não escreva um teste com dez mocks. Tire a regra de lá:
+
+```java
+// antes: tudo em OrderService.finish()
+var order = orders.find(id);
+int discount = /* 40 linhas de condições */ 0;
+orders.save(order.withDiscount(discount));
+
+// depois
+var order = orders.find(id);
+orders.save(order.withDiscount(Discounts.of(order, today)));
 ```
-                    Modelo de domínio,   Código
-                    algoritmos           complicado demais
-Complexidade/
-significância
-de domínio
-                    Código trivial       Controllers
 
-                              Número de colaboradores →
+O `Discounts` vira uma classe de regras, com muitos testes rápidos. O serviço vira coordenação, com um ou dois (veja `functional-architecture-and-testability`).
+
+### Por onde começar em um projeto antigo
+
+O Git sabe quais arquivos mudam mais:
+
+```bash
+git log --since='6 months ago' --format= --name-only -- '*.java' \
+  | sort | uniq -c | sort -rn | head -20
 ```
 
-- **Modelo de domínio e algoritmos** (alta significância, poucos colaboradores): o ponto ideal. Testes de alto valor, e baratos: a lógica vale a pena proteger, e há pouco a preparar.
-- **Código trivial** (baixa significância, poucos colaboradores): propriedades de uma linha, construtores sem parâmetros. Testá-lo não está errado, só é próximo de inútil; não há onde um bug se esconder.
-- **Controllers** (baixa significância, muitos colaboradores): código que coordena outros componentes (classes de domínio, sistemas externos) sem fazer trabalho complexo por si só. Vale cobrir brevemente com um pequeno número de testes de integração, não uma suíte unitária exaustiva.
-- **Código complicado demais** (alta significância, muitos colaboradores): o quadrante perigoso; importante demais para ficar sem teste, mas caro de testar unitariamente por causa de tudo o que precisa coordenar. É onde vive a maior parte da dor em bases de código "difíceis de testar unitariamente".
+Quem muda muito **e** tem muitas regras vem primeiro. Uma classe feia em que ninguém mexe há três anos pode esperar.
 
-### A correção para código complicado demais: dividir
-
-A regra prática: **quanto mais importante ou complexo o código, menos colaboradores ele deveria ter.** Código complicado demais chegou a esse ponto misturando lógica de negócio (que pertence ao quadrante de modelo de domínio) com coordenação de colaboradores (que pertence ao quadrante de controller) na mesma classe. Separar essas duas responsabilidades, puxando a tomada de decisão de fato para um método de domínio sem colaboradores, e deixando só a orquestração em um controller fino, move as duas metades para quadrantes mais baratos de testar, em vez de deixar um blob caro e arriscado no canto superior direito. Essa divisão é exatamente o que o **padrão Humble Object** formaliza: isolar a dependência difícil de testar (uma chamada de framework, I/O, threading) atrás de uma camada fina, deliberadamente "humilde", que não faz nada além de coordenar, para que a lógica que vale a pena testar nunca precise tocar essa dependência diretamente.
+Antes de dividir uma dessas classes, escreva um ou dois testes do que ela faz hoje, mesmo que sejam lentos. Eles protegem você durante a mudança.
 
 ## Trade-offs
 
-- **Testar unitariamente o quadrante de modelo de domínio dá o melhor retorno sobre esforço**: valioso porque a lógica importa, barato porque há pouco a preparar; é onde uma suíte de testes unitários deveria concentrar sua densidade.
-- **Testar código trivial não está errado, só não vale a pena priorizar**: uma suíte perseguindo 100% de cobertura vai acabar com uma pilha de testes aqui que adicionam quase zero proteção enquanto ainda custam tempo de manutenção a cada mudança sem relação na forma daquela classe.
-- **Controllers recebem teste de integração, não teste unitário exaustivo**: como o trabalho inteiro de um controller é coordenar colaboradores, um teste unitário dele isolado (mockando tudo) majoritariamente só redescreve a própria lógica de coordenação; um número menor de testes de integração contra colaboradores reais (ou próximos de reais) verifica a coisa que de fato importa, que a coordenação funciona.
-- **Código complicado demais é um sinal para refatorar, não um sinal para escrever um teste maior**: jogar mais mocks e setup em uma classe do quadrante superior direito trata o sintoma; dividi-la via o padrão Humble Object em uma peça de algoritmo e uma peça de controller é o que de fato reduz tanto o risco quanto o custo de teste, e é a correção mais difícil e mais valiosa.
-- **100% de cobertura nunca foi o objetivo**: uma suíte de testes em que todo teste agrega valor real, concentrada no quadrante de modelo de domínio, vence uma suíte que é maior mas está inflada com testes do quadrante trivial que contribuem quase nada.
+- **A mesma meta de cobertura para tudo é um desperdício.** Exija muito das regras e pouco do resto.
+- **A divisão não é exata.** Na dúvida, pergunte quanto custaria um erro ali.
+- **Código simples pode virar regra.** Quando aparece o primeiro `if`, é hora do primeiro teste.
 
 ## Documentation Links
 
