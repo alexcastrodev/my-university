@@ -1,180 +1,86 @@
 ---
-version: 1.1
-updatedAt: 2026-12-23
+version: 1.2
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-The sibling concept on matcher methods covers `anyRequest()` and `mvcMatchers()`
-(book sections 8.1-8.2). This one covers the third family the book walks
-through, Ant matchers (`antMatchers()`) — same wildcard syntax, same three
-overloads shape as MVC matchers, but a genuinely different matching mechanism
-underneath. The book spends this whole section (8.3) building toward one
-specific, concrete gotcha: an Ant matcher written for `/hello` does **not**
-automatically also secure `/hello/`, while an MVC matcher written for the same
-path does. That single trailing-slash difference is the entire reason the book
-recommends MVC matchers over Ant matchers whenever both are available.
+Old projects protect routes with `antMatchers("/hello")`, and this left `/hello/`, with a slash at the end, open. That method no longer exists, and the hole was closed. But a wrong `*` still leaves a route open today. This lesson shows what each pattern covers, tested with real requests.
 
 ## Use Cases
 
-- Reading or auditing a legacy Spring Security configuration that still uses
-  `antMatchers()` — understanding what it does and doesn't cover before
-  trusting it.
-- Restricting a whole group of paths under a common prefix (`/orders/**`) with
-  one Ant expression instead of enumerating every sub-path.
-- Applying different authorization rules to the same path depending on HTTP
-  method, using `antMatchers(HttpMethod, String...)`.
-- Deciding whether an existing `antMatchers()` rule needs a matching second
-  rule for the trailing-slash variant of the same path, or whether migrating
-  it to `mvcMatchers()`/`requestMatchers()` closes the gap outright.
+- Update an old configuration with `antMatchers`.
+- Verify if `*` or `**` covers what you think.
+- Know if a different way of writing the address escapes the rule.
 
 ## Deep Dive
 
-### The three `antMatchers()` overloads
+I ran everything with Spring Boot 4.2 and Spring Security 7.2, making HTTP requests to a real server.
+
+### Today: `requestMatchers`
 
 ```java
-// path + HTTP method — different rules per verb, same paths
-.antMatchers(HttpMethod.POST, "/orders/**").hasRole("ADMIN")
-
-// path only — the rule applies regardless of HTTP method
-.antMatchers("/orders/**").authenticated()
-
-// HTTP method only, equivalent to antMatchers(method, "/**")
-.antMatchers(HttpMethod.DELETE).hasRole("ADMIN")
+http.authorizeHttpRequests(auth -> auth
+    .requestMatchers("/").permitAll()
+    .requestMatchers("/articles/*").permitAll()
+    .requestMatchers("/admin/**").hasRole("ADMIN")
+    .anyRequest().authenticated());
 ```
 
-The shape mirrors `mvcMatchers()` exactly — same three overloads, same
-wildcard syntax for the path patterns. `antMatchers(HttpMethod method)` alone
-restricts by verb only, since it's shorthand for matching every path with that
-method.
+`antMatchers`, `mvcMatchers` and `regexMatchers` were removed in Spring Security 6. The replacement of the three is `requestMatchers`.
 
-### Ant wildcard syntax: identical to MVC matchers
+### What each pattern covers
 
-Ant matchers borrow Spring MVC's own path-expression syntax, so `*` and `**`
-mean the same thing they do for `mvcMatchers()`: `*` matches exactly one path
-segment, `**` matches any number of segments including zero. A path variable
-can carry a regex constraint the same way:
+Two rules, `/one/*` and `/all/**`, requiring login, and the rest open:
+
+| Request without login | Answer |
+|---|---|
+| `/one/a` | 401 |
+| `/one/a/b` | **200, open** |
+| `/one` | **200, open** |
+| `/all` | 401 |
+| `/all/a/b` | 401 |
+
+`*` is **one** piece, and `**` is any number, including none. To protect an area, use `**`.
+
+`**` can only be at the beginning or at the end. `/files/**/edit` gives an error when the application starts, and not later:
+
+```text
+PatternParseException: {*...} or ** pattern elements should be placed at the start or end of the pattern
+```
+
+### Can someone escape by changing the address?
+
+The rule was `/hello`, with the rest open:
+
+| Request | Answer | Why |
+|---|---|---|
+| `/hello/` | 404 | the controller does not accept the slash at the end |
+| `/Hello` | 404 | capital letters matter |
+| `/%68ello` | 401 | it is decoded before the comparison |
+| `//hello`, `/./hello`, `/hello;x=1` | 400 | Spring's firewall refuses |
+
+None of them reached the method. In versions before Spring 6, the first one reached it: the controller accepted `/hello/`, and `antMatchers("/hello")` did not see it.
+
+### The true protection
+
+Do not depend on remembering each address. End with a rule for everything:
 
 ```java
-.antMatchers("/product/{code:^[0-9]*$}").permitAll()
+.anyRequest().authenticated()
 ```
 
-The syntax being identical to MVC matchers is exactly what makes the
-difference in this section easy to miss — a developer skimming the code sees
-familiar-looking expressions and reasonably assumes they behave the same way.
-They don't.
+With it, forgetting a rule makes a page ask for login, and someone complains. With `.anyRequest().permitAll()`, forgetting opens the page, and nobody complains.
 
-### The trailing-slash gotcha: `/hello` vs `/hello/`
+### When updating
 
-Given this controller:
-
-```java
-@RestController
-public class HelloController {
-
-    @GetMapping("/hello")
-    public String hello() {
-        return "Hello!";
-    }
-}
-```
-
-Spring MVC itself treats `/hello` and `/hello/` as the same action — a request
-to either path reaches `hello()`. With an **MVC matcher** securing `/hello`:
-
-```java
-http.authorizeRequests()
-     .mvcMatchers("/hello")
-       .authenticated();
-```
-
-both variants are protected identically:
-
-```
-curl http://localhost:8080/hello    → 401 Unauthorized
-curl http://localhost:8080/hello/   → 401 Unauthorized
-curl -u jane:12345 .../hello        → 200 "Hello!"
-curl -u jane:12345 .../hello/       → 200 "Hello!"
-```
-
-Swap only the matcher method, keeping the same path expression and the same
-controller:
-
-```java
-http.authorizeRequests()
-     .antMatchers("/hello").authenticated();
-```
-
-and the result changes for the trailing-slash request:
-
-```
-curl http://localhost:8080/hello    → 401 Unauthorized
-curl http://localhost:8080/hello/   → 200 "Hello!"   (unauthenticated!)
-```
-
-`antMatchers("/hello")` matches the literal Ant expression `/hello` against
-the request path and nothing else — it has no awareness that Spring MVC would
-route `/hello/` to the same controller method. The rule silently doesn't apply
-to `/hello/`, and since nothing else in this minimal config protects it, that
-path is reachable with no authentication at all. The book calls this "a major
-security breach" precisely because nothing about the configuration *looks*
-wrong — the expression matches its own literal path just fine.
+1. Change `antMatchers(...)` and `mvcMatchers(...)` to `requestMatchers(...)`, and `authorizeRequests` to `authorizeHttpRequests`.
+2. Look for each `*` at the end, and ask if it should be `**`.
+3. Write a test for each protected route, without login, waiting for 401.
 
 ## Trade-offs
 
-- **Ant matchers match the literal expression, nothing more — they don't know
-  how Spring MVC actually routes requests.** The gotcha above is the direct
-  consequence: `/hello` as an Ant expression never matches the string
-  `/hello/`, regardless of what the dispatcher would do with that request.
-  ```
-  curl http://localhost:8080/hello/   # antMatchers("/hello") → 200, unprotected
-  ```
-- **`antMatchers(HttpMethod)` alone is a full wildcard on the path.** It's
-  sugar for `antMatchers(method, "/**")`, so a rule like
-  `antMatchers(HttpMethod.DELETE).denyAll()` blocks every `DELETE` request
-  application-wide, not just ones matching some implied narrower pattern.
-  ```java
-  .antMatchers(HttpMethod.DELETE).denyAll() // == antMatchers(DELETE, "/**").denyAll()
-  ```
-- **Ant matchers are legacy but still common — the book flags this
-  deliberately.** Spilcă notes he'd "seen Ant matchers used a lot in
-  applications" and wanted readers able to recognize and reason about them
-  even while recommending against writing new ones. There's no snippet to
-  demo here; it's a statement about what you'll encounter in the wild, not a
-  behavior to reproduce.
-- **Book vs today: the exact mechanism that closed this gap has itself moved
-  on, twice.** Since Spring Security 5.8, `antMatchers()`/`mvcMatchers()`/
-  `regexMatchers()` are deprecated (removed in 6.0) in favor of one
-  `requestMatchers()` method that — in that generation of the API — picked
-  `MvcRequestMatcher` automatically when Spring MVC was on the classpath,
-  reproducing the trailing-slash-safe behavior the book recommends MVC
-  matchers for, without a developer having to choose it. But as of the
-  current Spring Security reference (7.1.0), `MvcRequestMatcher` and
-  `AntPathRequestMatcher` are gone entirely — `requestMatchers()` now builds
-  exclusively on `PathPatternRequestMatcher`, confirmed via the Spring
-  Security 7 web migration guide. More importantly, the underlying behavior
-  it inherits changed too: Spring Framework 6.0 flipped `PathPattern`'s
-  trailing-slash matching default from `true` to `false` (tracked in
-  [spring-framework#28552](https://github.com/spring-projects/spring-framework/issues/28552)),
-  specifically because implicit trailing-slash equivalence was judged a
-  security liability, not just a routing convenience. Practically, a request
-  to `/hello/` today no longer silently reaches the `/hello` mapping at
-  all — under the current default it's a `404` before authorization is even
-  a question, which closes the book's specific vulnerability by a different
-  route: not by making the security rule cover both paths, but by Spring MVC
-  no longer treating them as the same request in the first place. The book's
-  closing advice — "make sure your expressions indeed match everything for
-  which you need to apply authorization rules" — is the part that hasn't
-  aged at all; only the specific mechanism you have to be careful about has
-  moved, from Ant-vs-MVC matcher choice to trailing-slash matching being off
-  by default across the board.
-  ```java
-  http.authorizeHttpRequests(authorize -> authorize
-      .requestMatchers("/hello").authenticated()
-      .anyRequest().permitAll()
-  );
-  // today: PathPatternRequestMatcher, trailing-slash match off by default —
-  // GET /hello/ no longer resolves to the same mapping as GET /hello
-  ```
+- **If your clients use the slash at the end,** they will receive 404 when updating. Redirect with `UrlHandlerFilter`.
+- **The rule on the route does not know who owns the data.** For "only my orders", use security on the method.
 
 ## Documentation Links
 

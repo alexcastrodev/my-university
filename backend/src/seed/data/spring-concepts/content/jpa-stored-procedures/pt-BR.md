@@ -1,67 +1,130 @@
 ---
-version: 1.1
-updatedAt: 2026-12-23
-summary: Como @NamedStoredProcedureQuery mapeia uma stored procedure do banco no JPA usando entradas @StoredProcedureParameter para parâmetros IN, OUT, INOUT e REF_CURSOR, por que uma consulta de stored procedure precisa ser executada com execute() em vez de getResultList()/getSingleResult(), e como getOutputParameterValue() recupera cada parâmetro de saída depois.
+version: 1.2
+updatedAt: 2026-12-24
+summary: Como chamar funções e procedures do PostgreSQL a partir do Spring, quais jeitos falham e o objeto que fica com o valor antigo.
 title: Chamando Stored Procedures a partir do JPA
 ---
 ## Objective
 
-O JPA consegue chamar uma stored procedure do banco de dados diretamente através de `@NamedStoredProcedureQuery`, sem precisar recorrer a uma query nativa. Você declara o nome da procedure e seus parâmetros (que podem ser `IN`, `OUT`, `INOUT` ou `REF_CURSOR`) uma única vez em uma entidade, e depois referencia essa declaração pelo nome sempre que precisar chamá-la.
+Há pelo menos cinco jeitos de chamar uma rotina do banco a partir do Spring. No PostgreSQL, dois deles **falharam** no meu teste. Esta lição mostra quais funcionam, a diferença entre função e procedure, e uma armadilha com objetos já carregados.
 
 ## Use Cases
 
-- Chamar lógica de negócio que já existe no banco como stored procedure, em vez de duplicá-la em Java.
-- Recuperar um valor calculado através de um parâmetro `OUT` (um total, um código de status) em vez de um result set de entidades.
-- Chamar uma procedure que retorna um cursor (`REF_CURSOR`) em bancos onde é assim que uma procedure produz linhas.
-- Trabalhar em um ambiente onde os DBAs são donos das procedures e o código da aplicação deve chamá-las, não substituí-las.
+- Chamar uma rotina que já existe no banco.
+- Escolher entre função e procedure no PostgreSQL.
+- Entender o erro `is a procedure ... use CALL`.
 
 ## Deep Dive
 
-### Declarando uma named stored procedure query
+Rodei tudo com Spring Boot 4.2, Hibernate 7.4 e PostgreSQL 17.
 
-```java
-@Entity
-@NamedStoredProcedureQuery(
-    name = "calculate",
-    procedureName = "calculate",
-    parameters = {
-        @StoredProcedureParameter(name = "x", mode = ParameterMode.IN, type = Integer.class),
-        @StoredProcedureParameter(name = "y", mode = ParameterMode.IN, type = Integer.class),
-        @StoredProcedureParameter(name = "result", mode = ParameterMode.OUT, type = Integer.class)
-    }
-)
-public class Calculation { /* ... */ }
+### Função ou procedure?
+
+```sql
+create procedure raise_price(category_name text, percent int, inout changed int)
+language plpgsql as $$
+begin
+  update product set price = price * (100 + percent) / 100
+  where category = category_name;
+  get diagnostics changed = row_count;
+end $$;
+
+create function category_total(category_name text) returns bigint
+language sql stable
+as 'select sum(price) from product where category = category_name';
 ```
 
-`name` é o identificador que o código da sua aplicação usa para procurar essa query; `procedureName` é o nome real da stored procedure no banco de dados. Manter os dois iguais deixa o mapeamento mais fácil de acompanhar, mas eles não precisam ser idênticos. Uma procedure pode declarar mais de um parâmetro `OUT`, cada um recuperado separadamente depois da chamada.
+| | Função | Procedure |
+|---|---|---|
+| Chamada com | `select` | `call` |
+| Usada dentro de uma consulta | sim | não |
+| Pode fazer `commit` | não | sim, fora de uma transação |
 
-### Chamando a procedure: `execute()`, não `getResultList()`
+Para calcular e devolver, use uma função. Também é a mais simples de chamar.
 
-```java
-StoredProcedureQuery query = em.createNamedStoredProcedureQuery("calculate");
-query.setParameter("x", 3);
-query.setParameter("y", 4);
-
-query.execute();
-
-Integer result = (Integer) query.getOutputParameterValue("result");
-```
-
-Uma chamada a stored procedure é executada com `execute()`, diferente de um `SELECT` em JPQL ou nativo, que usa `getResultList()`/`getSingleResult()`. Parâmetros `IN` são definidos da mesma forma que em qualquer outra query; valores de parâmetros `OUT` (e `INOUT`) só ficam disponíveis depois, através de `getOutputParameterValue(name)`.
-
-### Parâmetros `REF_CURSOR`
+### O jeito mais simples
 
 ```java
-@StoredProcedureParameter(name = "cursor", mode = ParameterMode.REF_CURSOR, type = void.class)
+interface ProductRepository extends JpaRepository<Product, Long> {
+
+    @NativeQuery("select category_total(:category)")
+    Long total(String category);
+
+    @NativeQuery("call raise_price(:category, :percent, 0)")
+    Integer raisePrice(String category, int percent);
+}
 ```
 
-Alguns bancos de dados (Oracle e PostgreSQL entre eles) retornam um result set de uma procedure via um parâmetro de cursor, em vez de como o resultado da própria query. Um parâmetro em modo `REF_CURSOR` mapeia esse cursor para que o Hibernate consiga lê-lo como uma lista de resultados, mas o suporte e o comportamento exato são específicos de cada banco.
+Os dois funcionaram. O segundo devolve o valor do parâmetro `inout`, o número de linhas alteradas. Como ele escreve, chame dentro de um método `@Transactional`.
+
+### O que funcionou, e o que não
+
+| Jeito | No PostgreSQL |
+|---|---|
+| `@NativeQuery` com `select` ou `call` | funciona |
+| `JdbcTemplate` ou `JdbcClient` com `call` | funciona |
+| `createStoredProcedureQuery` do JPA | funciona |
+| `@Procedure` do Spring Data | `syntax error at or near "=>"` |
+| `SimpleJdbcCall` | `raise(...) is a procedure. To call a procedure, use CALL` |
+
+O último funciona com um ajuste no endereço do banco, que diz ao driver para usar `call`:
+
+```ini
+spring.datasource.url=jdbc:postgresql://localhost/app?escapeSyntaxCallMode=callIfNoReturn
+```
+
+Esses resultados são destas versões. Em outro banco, o `@Procedure` pode ser a melhor opção.
+
+### O jeito do JPA
+
+```java
+StoredProcedureQuery call = em.createStoredProcedureQuery("raise_price")
+    .registerStoredProcedureParameter(1, String.class, ParameterMode.IN)
+    .registerStoredProcedureParameter(2, Integer.class, ParameterMode.IN)
+    .registerStoredProcedureParameter(3, Integer.class, ParameterMode.INOUT)
+    .setParameter(1, "books").setParameter(2, 10).setParameter(3, 0);
+call.execute();
+Integer changed = (Integer) call.getOutputParameterValue(3);
+```
+
+É longo, mas não depende da sintaxe de cada banco. É bom para quem precisa suportar vários.
+
+### O objeto não muda
+
+Carreguei um produto com preço 46, chamei a procedure e olhei:
+
+| | Preço |
+|---|---|
+| No banco | 69 |
+| No objeto | **46** |
+
+O Hibernate não sabe o que aconteceu lá dentro. Se você muda esse objeto depois, o preço antigo volta para o banco. Chame `em.refresh(product)`, ou faça isso em uma transação sem carregar nada antes.
+
+### `commit` dentro da procedure
+
+Serve para limpezas em lotes. Mas, chamada de um método `@Transactional`, dá erro:
+
+```text
+ERROR: invalid transaction termination
+```
+
+Funcionou com o `JdbcTemplate`, fora de qualquer transação.
+
+### Vale a pena escrever novas?
+
+| Bons motivos | Maus motivos |
+|---|---|
+| Muitas linhas que não precisam viajar até a aplicação | "é sempre mais rápido" |
+| Vários sistemas usam a mesma regra | esconder regras de negócio |
+| Já existe e funciona | evitar um deploy |
+
+Um único `update` com um `where` resolve a maioria dos casos sem uma procedure.
 
 ## Trade-offs
 
-- **`execute()` é obrigatório, não uma escolha de estilo.** Chamar `getResultList()` em uma stored procedure query que não produz result set (só parâmetros `OUT`) é um erro de uso; o modo do parâmetro dita qual método de recuperação se aplica.
-- **A lógica da stored procedure vive fora da sua base de código e do seu tooling de migrations.** Mudanças na assinatura da procedure (quantidade de parâmetros, tipos, ordem) quebram o mapeamento de `@NamedStoredProcedureQuery` de forma silenciosa até a próxima chamada, já que nada no código Java garante que os dois fiquem sincronizados.
-- **O suporte a `REF_CURSOR` não é uniforme entre bancos.** Um mapeamento que funciona no Oracle pode precisar de ajuste no PostgreSQL ou pode nem ser suportado em bancos sem um mecanismo de cursor equivalente.
+- **Versione como código,** com Flyway ou Liquibase. Uma rotina criada à mão em produção se perde no próximo ambiente.
+- **Teste com o banco real,** usando Testcontainers. O H2 não executa PL/pgSQL.
+- **São mais difíceis de depurar,** e a CPU do banco é mais difícil de aumentar que a da aplicação.
 
 ## Documentation Links
 

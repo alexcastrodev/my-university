@@ -1,250 +1,94 @@
 ---
-version: 1.1
-updatedAt: 2026-12-23
+version: 1.2
+updatedAt: 2026-12-24
 title: Autorização no Spring Security: Authorities e Roles
-summary: Como o Spring Security decide, depois que a autenticação dá certo, se uma requisição é de fato permitida: pelo contrato GrantedAuthority, pelos métodos hasAuthority()/hasAnyAuthority() para authorities de granularidade fina, por hasRole()/hasAnyRole() e a convenção do prefixo ROLE_ para roles mais amplas, e por denyAll() para restrições gerais, além da válvula de escape do método access() para SpEL puro em tudo que os métodos nomeados não conseguem expressar.
+summary: Papéis e permissões no Spring Security: o prefixo ROLE_ que causa 403, a hierarquia e quando usar cada um.
 ---
 ## Objective
 
-Autenticação responde "quem é este?" — autorização responde uma pergunta
-completamente diferente: "esse caller específico, já identificado, tem
-permissão para fazer essa coisa específica?" O Spring Security mantém as duas
-preocupações claramente separadas: uma vez que o filtro de autenticação
-popula o security context, um segundo filtro, independente, decide se o
-request prossegue, com base em regras expressas contra as authorities ou
-roles concedidas ao caller, em vez de contra sua identidade diretamente.
+Para o Spring Security, um papel (role) e uma permissão são a mesma coisa: um texto guardado com o usuário. A única diferença é um prefixo, `ROLE_`, que alguns métodos acrescentam sozinhos. Misturá-los nega acesso a quem deveria ter. Esta lição mostra as quatro combinações e quando usar cada tipo.
 
 ## Use Cases
 
-- Restringir uma aplicação inteira (ou, uma vez que o request-matching seja
-  adicionado num capítulo posterior, endpoints específicos) apenas a usuários
-  que possuam uma permissão específica — "só usuários que podem fazer `WRITE`
-  podem chamar isso."
-- Agrupar várias permissões relacionadas sob um rótulo mais grosseiro — uma
-  role `ADMIN` que implica leitura, escrita, atualização e exclusão — em vez de
-  checar cada permissão subjacente individualmente em todo lugar que importa.
-- Construir uma regra de autorização que genuinamente não se encaixa em "o
-  usuário tem a authority X" — uma restrição por horário do dia, uma regra que
-  combina múltiplas condições — onde os métodos nomeados no estilo
-  `hasAuthority()`/`hasRole()` ficam sem expressividade.
-- Bloquear deliberadamente uma categoria inteira de request de vez (um caminho
-  interno apenas, um gateway que deveria servir só uma rota específica) com uma
-  regra que sempre nega, em vez de uma que permite condicionalmente.
+- Entender um 403 inesperado de um administrador.
+- Escolher entre papéis e permissões.
+- Fazer o administrador poder tudo o que um gerente pode.
 
 ## Deep Dive
 
-### O contrato `GrantedAuthority`: uma permissão, uma string
+Rodei tudo com Spring Boot 4.2 e Spring Security 7.2.
+
+### Dois jeitos de guardar
 
 ```java
-public interface GrantedAuthority extends Serializable {
-  String getAuthority();
+User.withUsername("bia").password(hash).roles("ADMIN").build();            // guarda ROLE_ADMIN
+User.withUsername("leo").password(hash).authorities("orders:read").build(); // guarda orders:read
+```
+
+O `.roles("ADMIN")` acrescenta `ROLE_`. O `.authorities(...)` guarda exatamente o que você escreveu.
+
+### Dois jeitos de perguntar
+
+| O usuário tem | A regra pede | Resultado |
+|---|---|---|
+| `ROLE_ADMIN` | `hasRole("ADMIN")` | passa |
+| `ROLE_ADMIN` | `hasAuthority("ROLE_ADMIN")` | passa |
+| `ROLE_ADMIN` | `hasAuthority("ADMIN")` | **403** |
+| `ADMIN` | `hasRole("ADMIN")` | **403** |
+
+O último é comum quando os papéis vêm de um banco ou de um token, sem o prefixo. E `hasRole("ROLE_ADMIN")` nem inicia:
+
+```text
+ROLE_ADMIN should not start with ROLE_ since ROLE_ is automatically prepended when using hasRole.
+```
+
+Para descobrir o motivo de um 403, imprima o que o usuário tem de verdade: `authentication.getAuthorities()`.
+
+### Papel ou permissão?
+
+| | Papel | Permissão |
+|---|---|---|
+| Diz | quem a pessoa é | o que ela pode fazer |
+| Exemplo | `ADMIN` | `orders:read` |
+| Muda no código | quando um papel ganha um poder | nunca: só a lista do papel muda |
+
+```java
+.requestMatchers("/admin/**").hasRole("ADMIN")
+.requestMatchers(HttpMethod.GET, "/orders/**").hasAuthority("orders:read")
+.requestMatchers("/reports/**").hasAnyRole("ADMIN", "MANAGER")
+```
+
+Comece com papéis, se são dois ou três. Quando alguém pedir "um gerente que não pode apagar", passe para permissões: o código pede `orders:delete`, e o banco diz quais papéis têm isso.
+
+### Um papel dentro de outro
+
+Para não escrever `hasAnyRole("ADMIN", "MANAGER", "USER")` em todo lugar:
+
+```java
+@Bean
+static RoleHierarchy roleHierarchy() {
+    return RoleHierarchyImpl.withDefaultRolePrefix()
+        .role("ADMIN").implies("MANAGER")
+        .role("MANAGER").implies("USER")
+        .build();
 }
 ```
 
-`UserDetails.getAuthorities()` retorna uma coleção destas — as permissões
-concedidas a um usuário, descobertas durante a autenticação e disponíveis para
-o filtro de autorização depois. Uma authority é só um nome (`"READ"`,
-`"write"`, `"delete"`) que uma regra de autorização depois verifica; a
-convenção de nomenclatura (tudo maiúsculo vs. minúsculo) é uma escolha do
-próprio projeto, não algo que o Spring Security force.
+Agora `hasRole("USER")` também aceita quem é `ADMIN`. Vale para as rotas e, com o bean declarado, também para as anotações nos métodos.
 
-### Restringindo por authority: `hasAuthority()` e `hasAnyAuthority()`
+### Mudanças não valem na hora
 
-```java
-@Configuration
-public class ProjectConfig extends WebSecurityConfigurerAdapter {
+As permissões são carregadas no login e ficam na sessão ou no token. Se você tira o papel de alguém, a pessoa continua com ele até a sessão acabar ou o token vencer. Para casos urgentes, encerre as sessões do usuário.
 
-    @Bean
-    public UserDetailsService userDetailsService() {
-        var manager = new InMemoryUserDetailsManager();
+### Negar tudo
 
-        var user1 = User.withUsername("john")
-                        .password("12345")
-                        .authorities("READ")
-                        .build();
-
-        var user2 = User.withUsername("jane")
-                        .password("12345")
-                        .authorities("WRITE")
-                        .build();
-
-        manager.createUser(user1);
-        manager.createUser(user2);
-        return manager;
-    }
-
-    @Bean
-    public PasswordEncoder passwordEncoder() {
-        return NoOpPasswordEncoder.getInstance();
-    }
-
-    @Override
-    protected void configure(HttpSecurity http) throws Exception {
-        http.httpBasic();
-
-        http.authorizeRequests()
-             .anyRequest()
-             .hasAuthority("WRITE");
-    }
-}
-```
-
-Só Jane (que possui `WRITE`) recebe um `200 OK` de um endpoint protegido;
-John (que só possui `READ`) recebe `403 Forbidden` — o request é autenticado
-com sucesso nos dois casos, mas só um dos dois é autorizado.
-`hasAnyAuthority(String...)` relaxa isso para "pelo menos uma das authorities
-dadas": `hasAnyAuthority("WRITE", "READ")` deixa tanto John quanto Jane
-passarem, já que cada um possui uma das duas authorities nomeadas.
-
-### Roles: authorities com um prefixo `ROLE_` e intenção mais grosseira
-
-Roles usam exatamente o mesmo contrato `GrantedAuthority` por baixo — o único
-marcador distintivo é um prefixo `ROLE_` no nome. Onde authorities são
-pensadas para ser de granularidade fina (`READ`, `WRITE`, `DELETE`), uma role
-agrupa várias delas sob um rótulo mais grosseiro (`ADMIN` implicando as
-quatro):
-
-```java
-var user1 = User.withUsername("john")
-                .password("12345")
-                .authorities("ROLE_ADMIN")   // GrantedAuthority, ROLE_ prefix
-                .build();
-```
-
-```java
-http.authorizeRequests()
-     .anyRequest().hasRole("ADMIN");   // no ROLE_ prefix when checking
-```
-
-A assimetria é deliberada e fácil de inverter: `authorities("ROLE_ADMIN")`
-declara a role com o prefixo, mas `hasRole("ADMIN")` a verifica *sem* o
-prefixo — `hasRole()` adiciona `ROLE_` internamente antes de comparar. O
-builder `User` também oferece um método dedicado `roles()` que adiciona o
-prefixo automaticamente na entrada:
-
-```java
-var user1 = User.withUsername("john")
-                .password("12345")
-                .roles("ADMIN")   // ROLE_ prefix added automatically
-                .build();
-```
-
-Passar um valor já prefixado para `roles()` (`roles("ROLE_ADMIN")`) lança uma
-exception na inicialização — os dois métodos, `authorities()` e `roles()`,
-esperam o prefixo de formas exatamente opostas, e trocá-los é uma falha de
-inicialização, não uma configuração incorreta silenciosa. `hasAnyRole(String...)`
-espelha `hasAnyAuthority()` para o caso de múltiplas roles.
-
-### A válvula de escape: `access()` com uma expressão SpEL crua
-
-Para qualquer coisa que os métodos nomeados não consigam expressar, `access()`
-recebe uma string em Spring Expression Language (SpEL) avaliada em tempo de
-request:
-
-```java
-String expression = "hasAuthority('read') and !hasAuthority('delete')";
-
-http.authorizeRequests()
-     .anyRequest()
-     .access(expression);
-```
-
-Isso deixa John (que só possui `read`) passar enquanto bloqueia Jane (que
-possui `read`, `write` *e* `delete`) — uma regra que "tem uma permissão mas não
-outra" não tem equivalente direto só com `hasAuthority()`/`hasAnyAuthority()`.
-SpEL também não se limita a checagens de authority — uma condição genuinamente
-arbitrária, como uma restrição por horário do dia, é igualmente expressável:
-
-```java
-T(java.time.LocalTime).now().isAfter(T(java.time.LocalTime).of(12, 0))
-```
-
-### Bloqueando tudo: `denyAll()`
-
-A imagem espelhada de `permitAll()` — todo request para uma regra
-correspondente é rejeitado de vez, autenticado ou não:
-
-```java
-http.authorizeRequests()
-     .anyRequest().denyAll();
-```
-
-Concretamente útil para o inverso de uma allow-list: um serviço de gateway que
-deveria servir só um caminho específico pode usar `denyAll()` para tudo o
-resto, em vez de tentar enumerar cada caminho que *não* deveria servir.
+O `denyAll()` serve para fechar o fim da lista, `anyRequest().denyAll()`, ou para desligar uma rota por um tempo.
 
 ## Trade-offs
 
-- **`hasAuthority()`/`hasRole()` se leem claramente e permanecem
-  depuráveis; `access()` troca essa legibilidade por poder expressivo cru.** A
-  própria recomendação do livro é explícita: recorra primeiro aos métodos
-  nomeados, e só desça para o SpEL de `access()` quando uma regra genuinamente
-  não puder ser expressa com eles — não como hábito padrão, já que uma string
-  SpEL é opaca para verificação em tempo de compilação e mais difícil de ler
-  de relance do que uma chamada de método nomeado.
-- **A assimetria do prefixo `ROLE_` é um erro real e fácil, não um detalhe de
-  documentação.** `authorities("ROLE_ADMIN")` (com prefixo) combinado com
-  `hasRole("ADMIN")` (sem prefixo) está correto; trocar qualquer lado quebra
-  silenciosamente para `authorities()`/`hasAuthority()`, ou ruidosamente (uma
-  exception) para `roles()` se o prefixo for incluído onde não deveria:
-  ```java
-  // roles() rejects an already-prefixed value — throws at startup
-  User.withUsername("john").roles("ROLE_ADMIN").build();
-  ```
-- **Roles são authorities disfarçadas, não um mecanismo separado.** Tratá-las
-  como conceitos não relacionados (em vez de "uma authority cujo nome por
-  acaso começa com `ROLE_`") faz a regra do prefixo parecer arbitrária, em vez
-  de se explicar sozinha — o mesmo contrato `GrantedAuthority` sustenta as
-  duas.
-- **`denyAll()` é uma ferramenta rara por um motivo.** A maioria das
-  necessidades de autorização é "permitir sob estas condições", o que
-  `hasAuthority()`/`hasRole()`/`permitAll()` já cobrem; recorrer a `denyAll()`
-  só faz sentido para o formato inverso — bloquear ativamente uma categoria
-  inteira de request — que é incomum o bastante para o livro sinalizar como
-  um caso minoritário, não uma ferramenta de primeira escolha.
-- **Livro vs. hoje: `authorizeRequests()` e o `access()` baseado em string
-  sumiram, substituídos por `authorizeHttpRequests()` e um
-  `AuthorizationManager` tipado.** O estilo do livro
-  `http.authorizeRequests().anyRequest().hasAuthority(...)` é construído sobre
-  `WebSecurityConfigurerAdapter`/`FilterSecurityInterceptor`, ambos removidos
-  desde o Spring Security 6.0 em favor de um bean `SecurityFilterChain` e
-  `AuthorizationFilter` (a mesma migração já documentada para outros conceitos
-  do Spring Security neste workflow). Os métodos nomeados em si —
-  `hasAuthority()`, `hasAnyAuthority()`, `hasRole()`, `hasAnyRole()`,
-  `permitAll()`, `denyAll()` — persistem com os mesmos nomes e comportamento,
-  agora dentro de `authorizeHttpRequests()`:
-  ```java
-  @Bean
-  SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-      http.authorizeHttpRequests(authorize -> authorize
-          .anyRequest().hasRole("ADMIN")
-      );
-      return http.build();
-  }
-  ```
-  O `access("hasAuthority('read') and !hasAuthority('delete')")` com string
-  crua do livro não tem equivalente direto, porém — `access()` hoje recebe um
-  `AuthorizationManager`, não uma `String`. O caminho de migração oficialmente
-  documentado para exatamente esse caso é `WebExpressionAuthorizationManager`,
-  que envolve uma string SpEL legada por trás da nova interface tipada:
-  ```java
-  .anyRequest().access(
-      new WebExpressionAuthorizationManager("hasAuthority('read') and !hasAuthority('delete')")
-  )
-  ```
-  Confirmado pela referência atual do Spring Security e pelo guia de migração
-  5.8 — isso é uma quebra de API real para quem copia os exemplos de
-  `access()` do livro ao pé da letra, não um rename cosmético.
-- **Livro vs. hoje (capacidade nova, não uma correção): `hasAllAuthorities()`
-  e `hasAllRoles()` são métodos novos que não existiam na versão do livro.**
-  Eles expressam "o usuário precisa de *todas* estas", o equivalente em AND de
-  `hasAnyAuthority()`/`hasAnyRole()`'s OR — um caso que o livro só conseguia
-  alcançar via a válvula de escape SpEL de `access()`
-  (`hasAuthority('read') and hasAuthority('write')`), agora disponível como um
-  método nomeado e type-safe:
-  ```java
-  .requestMatchers("/db/**").hasAllAuthorities("db", "ROLE_ADMIN")
-  ```
+- **Um papel não diz de quem é o dado.** `hasRole("USER")` deixa qualquer usuário ver o pedido de outro. Confira o dono no método.
+- **Muitas permissões são difíceis de administrar.** Agrupe em papéis, e dê papéis às pessoas.
+- **Use constantes ou um enum para os nomes.** `order:read` e `orders:read` compilam do mesmo jeito.
 
 ## Lab
 

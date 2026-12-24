@@ -1,201 +1,78 @@
 ---
-version: 1.1
-updatedAt: 2026-12-23
+version: 1.2
+updatedAt: 2026-12-24
 title: Autorização no Spring Security — Regex Matchers como Último Recurso
-summary: Como regexMatchers() casa o path completo de uma requisição contra uma expressão regular quando os matchers MVC e Ant não conseguem expressar a regra — como uma condição que abrange duas variáveis de path ao mesmo tempo — e por que o conselho do próprio livro de preferir matchers legíveis ainda vale hoje, via o RegexRequestMatcher, explícito e ainda atual.
+summary: Por que uma regra com regex deixa uma rota aberta quando alguém põe um parâmetro no endereço, e o que usar no lugar.
 ---
 ## Objective
 
-Os dois conceitos irmãos sobre métodos matcher cobrem `mvcMatchers()`/`requestMatchers()`
-(8.1-8.2) e `antMatchers()` (8.3) — ambos casam paths usando a sintaxe de
-wildcard estilo Ant (`*`, `**`, e uma restrição limitada `{var:regex}` em
-uma única variável de path). A seção 8.4 cobre a válvula de escape para
-quando nem isso é expressivo o suficiente: `regexMatchers()`, que casa o
-path *inteiro* da requisição contra uma expressão regular completa em vez
-de um padrão wildcard. O enquadramento do próprio livro é direto — regexes
-são a opção mais poderosa e a última que você deveria usar, porque o que
-ganham em expressividade perdem em legibilidade.
+Uma regra com expressão regular protegia `/item/5`. Colocando `?x=1` no fim, qualquer um entrava sem login. Esta lição mostra por quê, como escrever sem o buraco, e por que você quase nunca precisa de uma regex em regras de acesso.
 
 ## Use Cases
 
-- Uma regra que depende de *múltiplas* variáveis de path ao mesmo tempo (o
-  exemplo do livro: `/video/{country}/{language}`, onde o conjunto
-  permitido é "EUA, Canadá ou Reino Unido, OU inglês" — uma condição que
-  abrange dois segmentos de path juntos, não apenas um).
-- Casar paths pelo formato do conteúdo, não pela estrutura de segmentos —
-  "qualquer path contendo algo parecido com um número de telefone ou
-  endereço de e-mail" — onde não há forma limpa de expressar a regra como
-  uma sequência de segmentos literais e wildcards.
-- Rejeitar paths contendo símbolos ou caracteres específicos ao longo de
-  todo o path, não apenas dentro do valor de uma variável de path.
-- Como último recurso deliberado, depois de confirmar que um matcher MVC ou
-  Ant (incluindo a própria restrição `{var:regex}` de uma única variável de
-  path) realmente não consegue expressar a regra — o livro trata essa
-  ordem como o padrão correto, não uma questão de estilo.
+- Revisar uma regra com `regexMatcher` em um projeto que já existe.
+- Aceitar só números, ou uma lista de valores, em um endereço.
+- Substituir o `regexMatchers`, que não existe mais.
 
 ## Deep Dive
 
-### As duas sobrecargas de `regexMatchers()`
+Rodei tudo com Spring Boot 4.2 e Spring Security 7.2, fazendo pedidos HTTP a um servidor real.
+
+### O buraco
 
 ```java
-regexMatchers(HttpMethod method, String regex) // regex + um método HTTP específico
-regexMatchers(String regex)                     // regex, qualquer método HTTP
+import static org.springframework.security.web.util.matcher.RegexRequestMatcher.regexMatcher;
+
+.requestMatchers(regexMatcher("/item/\\d+")).authenticated()
 ```
 
-Mesmo formato de `mvcMatchers()`/`antMatchers()`: fixe um método HTTP quando
-verbos diferentes nos mesmos paths precisam de regras diferentes, ou omita
-quando a regra se aplica independentemente do método.
+Com o resto aberto (`anyRequest().permitAll()`):
 
-### Uma única variável de path: a regex ainda cabe dentro de um matcher MVC
+| Pedido sem login | Resposta |
+|---|---|
+| `/item/5` | 401 |
+| `/item/5?x=1` | **200, aberto** |
 
-Antes de recorrer a um matcher de regex isolado, vale notar que o livro já
-mostrou (8.3) que o formato de uma *única* variável de path pode ser
-restringido sem sair da sintaxe MVC/Ant — a regex vive dentro do segmento
-`{var:regex}`:
+A comparação é feita com o endereço **incluindo o que vem depois do `?`**, e a expressão precisa combinar com tudo. `/item/5?x=1` não combina com `/item/\d+`, a regra é ignorada, e o pedido vai para a próxima. O controller não se importa com o parâmetro a mais e responde normalmente.
+
+### Sem o buraco
+
+O melhor jeito é não usar regex. Uma variável no padrão pode ter uma condição, e o `?` não participa:
 
 ```java
-http.authorizeRequests()
-    .mvcMatchers("/email/{email:.*(.+@.+\\.com)}")
-       .permitAll()
-    .anyRequest()
-       .denyAll();
+.requestMatchers("/item/{id:\\d+}").authenticated()
 ```
 
-```
-curl http://localhost:8080/email/jane@example.com   → "Allowed for email jane@example.com"
-curl http://localhost:8080/email/jane@example.net   → 401 Unauthorized
-```
+Também serve para uma lista: `/{lang:pt|en}/news`.
 
-Isso só funciona porque a condição diz respeito a uma variável de path
-isolada. No momento em que uma regra precisa raciocinar sobre *mais de uma*
-variável de path junto, esse truque se esgota.
-
-### O endpoint que precisa de um matcher de regex de verdade
+Se for mesmo necessária, aceite os parâmetros de forma explícita:
 
 ```java
-@RestController
-public class VideoController {
-
-    @GetMapping("/video/{country}/{language}")
-    public String video(@PathVariable String country,
-                         @PathVariable String language) {
-        return "Video allowed for " + country + " " + language;
-    }
-}
+.requestMatchers(regexMatcher("/item/\\d+(\\?.*)?")).authenticated()
 ```
 
-O requisito: qualquer usuário autenticado pode assistir se a requisição vem
-dos EUA, Canadá ou Reino Unido, *ou* se o idioma é inglês — uma condição que
-abrange `{country}` e `{language}` juntos. Nem um matcher MVC nem um Ant
-(nem uma restrição `{var:regex}` isolada) conseguem expressar "este
-segmento OU aquele segmento" entre duas variáveis de path diferentes; uma
-regex casada contra o path inteiro consegue:
+### Duas defesas que valem para qualquer erro
+
+1. **Feche o final:** `anyRequest().authenticated()`, ou `denyAll()`. Uma regex que não combina então nega, em vez de abrir.
+2. **Use a regex para permitir, e não para proibir.** Se a expressão que permite está errada, alguém reclama. Se a que proíbe está errada, ninguém diz nada.
+
+### Validar não é autorizar
+
+Uma regra de acesso responde "quem pode?". Se o `id` precisa ter 8 dígitos, isso é validação, e o lugar dela é no controller, com uma resposta 400:
 
 ```java
-@Configuration
-public class ProjectConfig extends WebSecurityConfigurerAdapter {
-
-    @Bean
-    public UserDetailsService userDetailsService() {
-        var uds = new InMemoryUserDetailsManager();
-        uds.createUser(User.withUsername("john")
-                .password("12345").authorities("read").build());
-        uds.createUser(User.withUsername("jane")
-                .password("12345").authorities("read", "premium").build());
-        return uds;
-    }
-
-    @Bean
-    public PasswordEncoder passwordEncoder() {
-        return NoOpPasswordEncoder.getInstance();
-    }
-
-    @Override
-    protected void configure(HttpSecurity http) throws Exception {
-        http.httpBasic();
-
-        http.authorizeRequests()
-            .regexMatchers(".*/(us|uk|ca)+/(en|fr).*")
-                .authenticated()
-            .anyRequest()
-                .hasAuthority("premium");
-    }
-}
+@GetMapping("/item/{id}")
+Item one(@PathVariable @Pattern(regexp = "\\d{8}") String id) { ... }
 ```
 
-A regex casa qualquer path contendo `us`, `uk` ou `ca` seguido depois por
-`en` ou `fr` — deliberadamente mais frouxa do que o requisito em português
-claro (ela também casaria, por exemplo, `/video/us/fr`), mas suficiente
-para o exemplo trabalhado no livro. Requisições que casam só precisam estar
-autenticadas; todo o resto cai na regra `anyRequest()` e precisa da
-authority `"premium"`:
+### Quando ainda faz sentido
 
-```
-curl -u john:12345 http://localhost:8080/video/us/en   → "Video allowed for us en"
-curl -u john:12345 http://localhost:8080/video/fr/fr    → 403 Forbidden  (john lacks "premium")
-curl -u jane:12345 http://localhost:8080/video/fr/fr    → "Video allowed for fr fr"  (jane has "premium")
-```
-
-John (só `"read"`) consegue acessar o path US/inglês porque ele só exige
-autenticação, mas é negado no path FR/francês, já que este cai no
-fallback `hasAuthority("premium")`. Jane (`"read"` + `"premium"`) consegue
-acessar os dois.
+Quando a condição junta vários pedaços do endereço, ou parâmetros depois do `?`, e não dá para mudar os endereços. Deixe um comentário com exemplos do que passa e do que não passa, e transforme cada um em um teste, com e sem parâmetros.
 
 ## Trade-offs
 
-- **Regexes conseguem expressar qualquer condição de path que a sintaxe
-  MVC/Ant não consegue — a um custo real de legibilidade.** O próprio
-  exemplo final do livro é uma regex completa de validação de e-mail,
-  oferecida especificamente para deixar claro que "fácil de ler" não é uma
-  propriedade que regexes têm de forma confiável, mesmo para um formato bem
-  conhecido:
-  ```
-  (?:[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*|"...)@(?:...)
-  ```
-  Compare isso com a restrição MVC de variável única acima
-  (`{email:.*(.+@.+\\.com)}`) — ainda uma regex, mas restrita a uma
-  variável e lida no contexto do path a que pertence, o que explica por que
-  o livro trata essa forma como aceitável e uma chamada isolada a
-  `regexMatchers()` como o recurso de última instância.
-- **Um matcher de regex é opaco em relação à própria estrutura de variáveis
-  de path do endpoint.** `.regexMatchers(".*/(us|uk|ca)+/(en|fr).*")` não
-  tem ideia de que `{country}` e `{language}` existem como segmentos
-  nomeados — ele apenas casa a string bruta do path. Um matcher MVC ou Ant,
-  em contraste, espelha o próprio mapeamento do controller, então um
-  leitor consegue comparar `/video/{country}/{language}` diretamente com
-  `mvcMatchers("/video/**")`; não há comparação direta equivalente para uma
-  regex escrita contra a URL inteira.
-- **Regexes frouxas podem aceitar mais do que o pretendido.** O próprio
-  exemplo do livro casa `us`, `uk` ou `ca` *e* `en` ou `fr` em qualquer
-  combinação, incluindo `/video/us/fr` — um casamento mais amplo do que a
-  regra em português claro ("EUA/Canadá/Reino Unido, ou inglês")
-  tecnicamente pedia. Fazer uma regex casar *exatamente* o conjunto
-  pretendido, e nada mais, é mais difícil do que escrever a regra wildcard
-  equivalente teria sido, se wildcards conseguissem expressar a condição.
-- **Livro vs. hoje: o método de chain sumiu, mas o mecanismo que ele expunha
-  continua aí e ainda é atual.** `regexMatchers()` foi depreciado junto com
-  `mvcMatchers()`/`antMatchers()` no Spring Security 5.8 e removido na 6.0
-  em favor de um único método `requestMatchers()`. Diferente do matching
-  Ant/MVC, cujo substituto (`PathPatternRequestMatcher`) agora é o default
-  automático para todo padrão de string simples (veja o conceito irmão
-  sobre matchers Ant), o matching por regex não é algo que
-  `requestMatchers(String)` faz implicitamente — ele continua sendo um
-  matcher explícito e separado que você passa: `RegexRequestMatcher`, via
-  sua factory estática `regexMatcher(...)`, confirmado como atual e não
-  depreciado na referência do Spring Security 7.1:
-  ```java
-  http.authorizeHttpRequests(authorize -> authorize
-      .requestMatchers(RegexRequestMatcher.regexMatcher(".*/(us|uk|ca)+/(en|fr).*"))
-          .authenticated()
-      .anyRequest()
-          .hasAuthority("premium")
-  );
-  ```
-  O próprio conselho do livro — preferir a sintaxe MVC/Ant, recorrer à
-  regex só quando nada mais expressa a regra — permanece inalterado; só o
-  ponto de chamada mudou, de um método de chain dedicado `regexMatchers()`
-  para uma instância explícita de `RequestMatcher` passada para o ponto de
-  entrada unificado `requestMatchers()`.
+- **Uma expressão complicada pode ser lenta** com um endereço feito para isso. Evite repetição dentro de repetição, como `(a+)+`.
+- **É difícil de revisar.** Duas pessoas leem a mesma regex e entendem coisas diferentes.
 
 ## Documentation Links
 

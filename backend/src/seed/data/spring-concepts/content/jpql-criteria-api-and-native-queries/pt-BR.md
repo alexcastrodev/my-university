@@ -1,112 +1,106 @@
 ---
-version: 1.1
-updatedAt: 2026-12-23
-summary: Por que o JPA oferece três APIs de consulta distintas em vez de uma: JPQL é uma linguagem de consulta baseada em strings sobre o seu modelo de entidades (independente do banco, mas limitada ao que o Hibernate consegue traduzir para SQL), a Criteria API expõe esse mesmo conjunto de recursos como uma API Java type-safe que compensa a verbosidade principalmente quando a consulta precisa ser montada dinamicamente a partir da entrada do usuário, e consultas SQL nativas ignoram a abstração por completo para dar acesso total a recursos específicos do banco ao custo da portabilidade. As três protegem igualmente contra SQL injection, mas só se você usar bind parameters em vez de concatenar strings.
+version: 1.2
+updatedAt: 2026-12-24
+summary: JPQL, Criteria ou SQL nativo, por que trazer só as colunas foi mais de 20 vezes mais rápido, e injeção em JPQL.
 title: JPQL, Criteria API e Native Queries: Escolhendo a Abordagem de Consulta Certa
 ---
 ## Objective
 
-O JPA oferece três formas de definir uma query: JPQL, Criteria API e SQL nativo. Elas parecem três formas de fazer a mesma coisa, mas não são: cada uma equilibra de um jeito diferente portabilidade, type safety e acesso a recursos específicos do banco, e o Hibernate (ou qualquer provedor JPA) só consegue traduzir o que ele entende. JPQL e Criteria API expõem o mesmo conjunto de recursos (JPQL como uma linguagem de query baseada em strings, Criteria API como uma API Java sobre esse mesmo modelo), e ambas são intencionalmente menos poderosas que SQL puro. Queries nativas removem esse limite por completo.
+O JPA tem três jeitos de consultar: JPQL, Criteria e SQL nativo. Mas a escolha que mais muda o tempo é outra: trazer o objeto inteiro ou só as colunas. No meu teste, a segunda foi mais de 20 vezes mais rápida. Esta lição compara as opções e mostra uma injeção que também funciona em JPQL.
 
 ## Use Cases
 
-- Escrever uma query contra o seu domain model (classes de entidade e suas associações mapeadas) em vez de nomes de tabelas e colunas de chave estrangeira, para que a query continue válida se o schema subjacente for refatorado: use JPQL.
-- Dar suporte a múltiplos bancos de dados com uma única base de código, onde uma instrução SQL escrita à mão precisaria de um dialeto diferente por fornecedor: use JPQL ou a Criteria API, já que o Hibernate gera o SQL específico do fornecedor para você.
-- Construir uma query cujos joins, filtros ou colunas selecionadas dependem de input em tempo de execução (um formulário de busca com uma dúzia de campos opcionais), em vez de uma query fixa em tempo de compilação: use a Criteria API.
-- Precisar de um recurso específico do banco, de uma função complexa ou de SQL ajustado com precisão que o JPQL simplesmente não consegue expressar: use uma query nativa.
+- Escolher como escrever uma consulta nova.
+- Acelerar uma lista com muitas linhas.
+- Montar uma busca com filtros opcionais.
 
 ## Deep Dive
 
-### JPQL: baseado em strings, mas sobre o domain model
+Rodei tudo com Hibernate 7.4 e PostgreSQL 17, com 50.000 produtos.
+
+### JPQL: a escolha padrão
 
 ```java
-TypedQuery<Book> query = em.createQuery(
-    "SELECT b FROM Book b WHERE b.title LIKE :title", Book.class);
-query.setParameter("title", "%Hibernate%");
-List<Book> books = query.getResultList();
+record ProductRow(Long id, String name, int price) {}
+
+List<ProductRow> rows = em.createQuery("""
+    select p.id, p.name, p.price
+    from Product p
+    where p.category = :category
+    """, ProductRow.class)
+    .setParameter("category", "books")
+    .getResultList();
 ```
 
-`SELECT b FROM Book b` se refere à entidade `Book`, não a uma tabela que o banco de dados entende. O Hibernate traduz isso na instrução SQL que de fato roda, resolvendo `Book` para sua tabela e colunas mapeadas. O bind parameter nomeado (`:title`, definido com `setParameter`) é o que protege essa query contra SQL injection; concatenar a string de busca diretamente na query não ofereceria essa proteção.
+Você escreve com os nomes das classes, e ele gera o SQL. Um record recebe as colunas direto.
 
-Você também pode declarar uma query JPQL uma única vez, junto à entidade, como uma named query:
+### Entidade ou só as colunas?
 
-```java
-@Entity
-@NamedQuery(
-    name = "Book.findByTitle",
-    query = "SELECT b FROM Book b WHERE b.title LIKE :title"
-)
-public class Book { /* ... */ }
-```
+A tabela tem uma descrição de 2.000 caracteres, que a lista não mostra:
 
-```java
-TypedQuery<Book> query = em.createNamedQuery("Book.findByTitle", Book.class);
-query.setParameter("title", "%Hibernate%");
-```
+| 50.000 linhas | Tempo |
+|---|---|
+| Entidade | 362 a 492 ms |
+| Record com 3 colunas | **13 a 14 ms**, depois da primeira vez |
 
-### Criteria API: o mesmo conjunto de recursos, como um grafo de objetos Java
+A entidade traz todas as colunas, e o Hibernate guarda uma cópia de cada uma para descobrir mudanças. Use uma entidade quando for **mudar**, e um record para **mostrar**.
+
+### Injeção também existe em JPQL
+
+Procurei o nome `x' or '1'='1`, que não existe:
+
+| | Achou |
+|---|---|
+| Juntando o texto: `"... where p.name = '" + name + "'"` | **50.000** |
+| Com um parâmetro: `:name` | 0 |
+
+Use sempre parâmetros. Eles servem para **valores**, e não para nomes de colunas: `order by :column` não dá erro e **não ordena**. Para isso, escolha de uma lista fixa, ou use o `Sort` do Spring Data.
+
+### Criteria: filtros opcionais
 
 ```java
 CriteriaBuilder cb = em.getCriteriaBuilder();
-CriteriaQuery<Book> cq = cb.createQuery(Book.class);
-
-Root<Book> book = cq.from(Book.class);
-Join<Book, Author> author = book.join(Book_.authors);
-
-ParameterExpression<String> firstName = cb.parameter(String.class);
-ParameterExpression<String> lastName = cb.parameter(String.class);
-
-cq.where(cb.and(
-    cb.equal(author.get(Author_.firstName), firstName),
-    cb.equal(author.get(Author_.lastName), lastName)
-));
-
-TypedQuery<Book> query = em.createQuery(cq);
-query.setParameter(firstName, "Joshua");
-query.setParameter(lastName, "Bloch");
-List<Book> books = query.getResultList();
+CriteriaQuery<Product> query = cb.createQuery(Product.class);
+Root<Product> product = query.from(Product.class);
+List<Predicate> filters = new ArrayList<>();
+if (category != null) filters.add(cb.equal(product.get("category"), category));
+if (minPrice != null) filters.add(cb.greaterThan(product.get("price"), minPrice));
+query.where(filters.toArray(new Predicate[0]));
 ```
 
-`Book_` e `Author_` são classes de metamodel estático geradas pelo annotation processor do JPA, uma por entidade, espelhando seus atributos mapeados como campos estáticos. Referenciar `Book_.authors` em vez da string `"authors"` é o que dá à Criteria API suas principais vantagens sobre o JPQL: um erro de digitação se torna um erro de compilação, e renomear um atributo da entidade passa a ser uma refatoração segura em vez de uma falha silenciosa em tempo de execução dentro de uma string de query.
+É mais longo, e vale a pena quando os filtros mudam a cada pedido. No Spring Data, a `Specification` faz o mesmo com menos código. Para dois ou três filtros fixos, JPQL é mais claro.
 
-A árvore de chamadas `and`/`equal`/`join` é o que torna a Criteria API mais verbosa de ler em comparação com o JPQL equivalente. Essa verbosidade compra a capacidade de construir a query condicionalmente: se o `join` deve ser adicionado, qual atributo comparar e quantas cláusulas `and` encadear podem todos ser decididos por código, com base em quais campos o chamador realmente forneceu, algo que uma string JPQL fixa não consegue fazer.
-
-### Queries nativas: a abstração removida por completo
+### SQL nativo
 
 ```java
-Query query = em.createNativeQuery(
-    "SELECT * FROM book b WHERE b.title LIKE :title", Book.class);
-query.setParameter("title", "%Hibernate%");
-List<Book> books = query.getResultList();
+@NativeQuery("select id, name from product where search @@ to_tsquery(:q)")
+List<ProductRow> search(String q);
 ```
 
-Agora `book` é a tabela, não a entidade, e `*` pode incluir colunas que a entidade nem mapeia. O Hibernate não faz nenhum parsing dessa instrução, ele apenas a entrega ao banco como está. Isso significa que você tem acesso a todos os recursos suportados pelo seu banco específico (funções do fornecedor, hints, construções complexas para as quais o JPQL não tem sintaxe), mas a instrução deixa de ser portável: a mesma query nativa pode precisar de um dialeto diferente no Oracle e no PostgreSQL.
+É para o que só o seu banco tem: busca de texto, `jsonb`, `for update skip locked`. Muita coisa já não precisa dele: `union` e `rank() over (...)` funcionaram no JPQL do Hibernate.
 
-### Bind parameters: a defesa real contra SQL injection
+Antes de executá-lo, dentro de uma transação, o Hibernate enviou ao banco a minha mudança pendente, então a consulta viu o preço novo.
 
-As três abordagens são igualmente seguras contra SQL injection, mas somente se bind parameters forem usados de forma consistente; concatenação de strings anula a proteção independentemente de qual API constrói a query. Os exemplos de JPQL e query nativa acima usam `setParameter` com um placeholder nomeado; a Criteria API alcança o mesmo resultado com `ParameterExpression`.
+### Mudar muitas linhas
+
+Para aumentar o preço de 2.500 produtos:
+
+| | Comandos SQL | Tempo |
+|---|---|---|
+| Carregar, mudar e salvar | 2.501 | 594 ms |
+| `update Product p set ...` | **1** | **10 ms** |
+
+O em massa não atualiza os objetos já carregados (veja `hibernate-first-and-second-level-cache`).
+
+### Quando você descobre o erro?
+
+Um nome de campo errado em JPQL dá erro ao criar a consulta: `Could not resolve attribute 'nme'`. Com `@Query` em um repositório do Spring Data, isso acontece quando a aplicação **inicia**. Em SQL nativo, só ao executar. Tenha pelo menos um teste para cada consulta nativa.
 
 ## Trade-offs
 
-- **JPQL e Criteria API são tão poderosas quanto o que o Hibernate consegue traduzir para SQL.** O conjunto de recursos delas é intencionalmente um subconjunto do SQL completo, então uma query que precisa de uma função ou construção específica do banco simplesmente não pode ser escrita em nenhuma das duas, recaindo em uma query nativa.
-- **A segurança e a flexibilidade extras da Criteria API vêm com verbosidade real.** Uma query com várias condições `and`/`or` se transforma em chamadas de builder profundamente aninhadas, difíceis de ler rapidamente.
-
-  ```java
-  cq.where(cb.and(
-      cb.equal(author.get(Author_.firstName), firstName),
-      cb.equal(author.get(Author_.lastName), lastName)
-  ));
-  ```
-
-- **Queries nativas são as menos portáveis das três.** Uma instrução que usa sintaxe específica do PostgreSQL não vai rodar sem alteração no Oracle ou no SQL Server; suporte a múltiplos bancos empurra você de volta para JPQL ou Criteria API.
-- **Selecionar a entidade, em vez de colunas específicas, busca todas as colunas mapeadas.** `SELECT b FROM Book b` carrega toda coluna que `Book` mapeia, mesmo quando só o título é necessário; selecionar atributos individuais (`SELECT b.title FROM Book b`) retorna uma projeção mais restrita.
-
-  ```java
-  List<Object[]> rows = em.createQuery(
-      "SELECT b.id, b.title FROM Book b", Object[].class).getResultList();
-  ```
-
-- **O custo de performance da própria Criteria API está em construir a query, não em executá-la.** Uma vez traduzido, o SQL gerado para uma query JPQL e uma Criteria equivalentes é idêntico, então não há penalidade em tempo de execução por escolher uma em vez da outra para a mesma query; a escolha deve ser guiada por realmente precisar ou não de construção dinâmica.
+- **Para relatórios complexos, use SQL direto,** com o `JdbcClient`. Não é uma derrota.
+- **Olhe o SQL gerado** nas listas que importam. Uma linha simples de JPQL pode esconder vários `join`s.
+- **Não misture os três para a mesma coisa.** Em geral, basta a equipe conhecer bem JPQL e SQL.
 
 ## Documentation Links
 
