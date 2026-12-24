@@ -1,148 +1,120 @@
 ---
-version: 1.0
-updatedAt: 2026-10-15
+version: 1.1
+updatedAt: 2026-12-24
 title: "Scalar, arquivos .http e geração de clientes"
-summary: Scalar como UI de referência do documento OpenAPI, arquivos .http com variáveis e ambientes, e geração de um cliente tipado com Kiota, mostrando que o cliente gerado é tão bom quanto o documento.
+summary: "O cliente gerado devolvia um Stream, e a culpa era da documentação. Como testar a sua API em uma página, guardar requisições em um arquivo, e gerar o código do cliente."
 ---
 ## Objective
 
-Um documento OpenAPI só vale alguma coisa quando algo o consome. Este conceito cobre os três consumidores que você encontra primeiro: uma UI de referência navegável (Scalar), um arquivo de texto com requisições que você pode repetir e versionar (arquivos `.http`) e um cliente tipado gerado (Kiota). O fio condutor é que o documento é o contrato: um documento vago dá uma UI vaga e um cliente vago. Tudo aqui foi executado no SDK 10.0.100, contra uma minimal API pequena com `Microsoft.AspNetCore.OpenApi` 10.0.0, `Scalar.AspNetCore` 2.18.0 e a ferramenta Kiota 1.36.1.
+Pedi a uma ferramenta que escrevesse o cliente da minha API. Duas rotas devolvem o mesmo jogo, mas o código saiu diferente:
+
+```csharp
+Task<Stream?> GetAsync(...)    // /vague/1
+Task<Game?>   GetAsync(...)    // /clear/1
+```
+
+O primeiro é quase inútil: você precisa ler os bytes e adivinhar o formato. A ferramenta não errou. O [documento OpenAPI](openapi-document-generation) daquela rota não dizia o que vem na resposta.
+
+Esta lição mostra três coisas que você ganha quando o documento é bom: uma página para testar, um arquivo de requisições, e um cliente pronto.
 
 ## Use Cases
 
-- Dar a um time de front-end ou a um parceiro uma página para ler e testar a API sem instalar nada.
-- Manter no repositório um conjunto de requisições de exemplo, por ambiente, que qualquer desenvolvedor repete.
-- Gerar um cliente fortemente tipado para um serviço seu, para que os chamadores parem de escrever URLs e DTOs à mão.
-- Descobrir endpoints mal documentados, porque o cliente gerado os expõe como streams sem tipo.
+- Deixar outras pessoas experimentarem a API sem instalar nada.
+- Guardar exemplos de requisição junto com o código.
+- Não escrever à mão as classes que chamam um serviço.
 
 ## Deep Dive
 
-### Scalar como UI de referência
+Usei o Scalar 2.21 e o Kiota 1.40.
 
-O `Microsoft.AspNetCore.OpenApi` produz o documento, mas não traz visualizador. A documentação mostra Swagger UI e Scalar como opções, e a configuração do Scalar são duas linhas ao lado de `MapOpenApi`:
+### Uma página para testar: Scalar
+
+```bash
+dotnet add package Scalar.AspNetCore
+```
 
 ```csharp
-builder.Services.AddOpenApi();
-var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();            // /openapi/v1.json
-    app.MapScalarApiReference(); // /scalar
+    app.MapOpenApi();
+    app.MapScalarApiReference();     // abra /scalar
 }
 ```
 
-O que a aplicação em execução respondeu:
+Ele lista as rotas, mostra os exemplos, e deixa você mandar requisições. Os arquivos vêm da sua própria aplicação, sem depender de outro site.
 
-```text
-GET /scalar            -> 302, Location: scalar/
-GET /scalar/           -> 200 text/html
-GET /scalar/scalar.js  -> 200, 4571209 bytes
-```
+Desde o .NET 9, o modelo do projeto não traz mais o Swagger UI. Se você prefere ele, ainda dá para instalar.
 
-O script inline da página inicializa o Scalar com a fonte `{"title":"v1","url":"openapi/v1.json"}`, então com um único documento ele o encontra sozinho. O bundle é servido pela própria aplicação (um `scalar.js` relativo), não por CDN, o que importa em redes sem internet. A documentação é explícita sobre onde isso pertence: interfaces de OpenAPI (Swagger UI, ReDoc, Scalar) devem ficar habilitadas só em desenvolvimento, para limitar a exposição de informação. O `IsDevelopment()` acima é esse conselho, e cobre também o `MapOpenApi`, caso o documento não deva ser público.
-
-### Arquivos .http: requisições como texto
-
-Um arquivo `.http` é uma lista de requisições em texto puro. O Visual Studio 2022 (17.8 ou superior, segundo a documentação) edita e envia essas requisições; a documentação diz que o formato foi inspirado na extensão REST Client do VS Code e que o editor do Visual Studio não tem alguns recursos dela (histórico de requisições, importação de cURL, prompt variables e outros), então confira o editor que você realmente usa. A sintaxe da documentação, aplicada à API de teste:
+### Requisições em um arquivo: .http
 
 ```http
-@host = http://localhost:5400
+@host = http://localhost:5000
 
-### list
+### List
 GET {{host}}/games
-Accept: application/json
 
-### create
+### Create
 POST {{host}}/games
 Content-Type: application/json
 
-{ "name": "Shogi", "players": 2 }
-
-### missing game
-GET {{host}}/games/99
+{ "name": "Shogi" }
 ```
 
-As regras que vale lembrar, todas da documentação: `###` separa requisições; uma linha que começa com `@` define uma variável usada como `{{nome}}`; os headers ficam logo abaixo da linha da requisição, sem linha em branco entre eles; o corpo começa depois de uma linha em branco; `#` e `//` iniciam comentários.
+O Visual Studio, o Rider e o VS Code (com uma extensão) mostram um botão para mandar cada uma. Como é texto, vai para o Git, e serve de exemplo para quem chega.
 
-Os ambientes vêm de um arquivo chamado `http-client.env.json`, procurado na pasta do `.http` ou em uma pasta acima:
+Para outros ambientes, existe o `http-client.env.json`:
 
 ```json
 {
-  "$shared": { "HostAddress": "http://localhost:5400" },
-  "dev":     { "token": "dev-only" },
-  "staging": { "HostAddress": "https://staging.example.com" }
+  "dev":     { "host": "http://localhost:5000" },
+  "staging": { "host": "https://staging.example.com" }
 }
 ```
 
-`$shared` fornece os padrões e um ambiente os sobrescreve (`staging` troca `HostAddress`). Uma variável definida dentro do próprio `.http` vence a do arquivo de ambiente. Segredos não pertencem ao arquivo versionado: a documentação coloca valores específicos do usuário em `http-client.env.json.user` e também suporta provedores de user secrets do ASP.NET Core, Azure Key Vault e DPAPI. Uma requisição pode receber um nome com `# @name login` e sua resposta ser usada depois, por exemplo `{{login.response.body.$.token}}`, mas só depois de você enviar a requisição nomeada uma vez.
+**Nunca ponha uma senha nesses arquivos.** No Visual Studio, use o `http-client.env.json.user`, e ponha-o no `.gitignore`.
 
-Repeti as três requisições acima com `curl` contra a API em execução para conferir o que o arquivo descreve, já que não pude rodar o editor do Visual Studio aqui:
+### Um cliente pronto: Kiota
 
-```text
-POST /games     -> 201 Created, Location: /games/4
-GET /games/99   -> 404, Content-Type: application/problem+json
+```bash
+dotnet tool install --global Microsoft.OpenApi.Kiota
+kiota generate -l CSharp -d v1.json -o Client -c GamesClient -n Games
 ```
 
-### Gerando um cliente com Kiota
-
-O Kiota é uma ferramenta de linha de comando que gera um cliente a partir de uma descrição OpenAPI. C# é uma das linguagens, junto com Go, Java, PHP, Python, Ruby e TypeScript. Instalada como tool (numa pasta de rascunho aqui, não globalmente):
-
-```text
-dotnet tool install Microsoft.OpenApi.Kiota --tool-path ./tools
-./tools/kiota generate -l CSharp -d v1.json -o Client -c GamesClient -n Games.Client
-```
-
-Para três operações ele escreveu cinco arquivos (431 linhas na primeira execução): `GamesClient`, dois request builders e dois models. O código gerado precisa de pacotes de runtime; `kiota info -l CSharp` listou `Microsoft.Kiota.Bundle` na versão 2.1.2, que traz abstrações, serialização e o adaptador HTTP. O consumidor fica assim:
+A minha API de quatro rotas virou 8 arquivos. Com o pacote `Microsoft.Kiota.Bundle`, você usa assim:
 
 ```csharp
 var adapter = new HttpClientRequestAdapter(new AnonymousAuthenticationProvider())
-    { BaseUrl = "http://localhost:5400" };
+{
+    BaseUrl = "http://localhost:5000"
+};
 var client = new GamesClient(adapter);
 
-var all = await client.Games.GetAsync();           // List<Game>
-var one = await client.Games[2].GetAsync();        // Game
-var created = await client.Games.PostAsync(new NewGame { Name = "Hex", Players = 2 });
+var all = await client.Games.GetAsync();
 ```
 
-```text
-list: 1:Chess, 2:Go
-one: Go players=2
-created: 3 Hex
-```
+O endereço vira uma sequência de propriedades, e o editor completa. O Kiota também gera TypeScript, Python, Java, Go e outras.
 
-A estrutura de URLs vira um caminho fluente (`Games[2]`), então a árvore de endpoints é descoberta pelo autocomplete.
+Em uma máquina com **só** o .NET 11, o Kiota 1.40 não iniciou: pediu uma versão anterior do runtime.
 
-### O cliente é tão bom quanto o documento
+### Se algo saiu ruim
 
-Minha primeira versão de `GET /games/{id}` devolvia `Results.Ok(game)` ou `Results.NotFound()`. O documento declarava então só `200 OK` sem conteúdo, e o Kiota gerou um `GetAsync` que devolve um `Stream` cru. Duas linhas de metadado mudaram o documento e o cliente:
+Não mexa no código gerado: ele será sobrescrito. Conserte a API e gere de novo:
 
-```csharp
-.Produces<Game>()
-.ProducesProblem(404);
-```
+| Você vê no cliente | O que falta na API |
+|---|---|
+| `Stream` | Dizer o tipo da resposta, com `TypedResults` ou `Produces<T>()` |
+| Uma exceção genérica em um 404 | `.ProducesProblem(404)` |
 
-O 200 passou a referenciar o schema `Game` e o 404 referenciou `ProblemDetails` como `application/problem+json`. Depois de regenerar, `GetAsync` devolveu `Game`, e o Kiota colocou uma entrada `404` no mapeamento de erros. Chamando um id inexistente:
+### Vale a pena gerar?
 
-```text
-404 -> ProblemDetails status=404
-```
-
-A classe `ProblemDetails` gerada é uma `ApiException`, então o corpo de problema do conceito anterior de ProblemDetails chega como uma exceção tipada. Mais uma observação: o schema listava `id`, `name` e `players` como `required`, mas o model gerado expõe `int? Id` e `string? Name`. Trate as propriedades geradas como anuláveis e valide o que você usa.
-
-### Outros geradores
-
-A documentação do NSwag afirma que, a partir do .NET 9, o ASP.NET Core tem suporte nativo a OpenAPI e o NSwag não vem incluído, mas pode ser adicionado como pacote da comunidade; ele oferece geração de clientes pelo NSwagStudio, pelo pacote `NSwag.CodeGeneration.CSharp`, por linha de comando e por um pacote MSBuild. Não executei NSwag nem Refit aqui, então não afirmo nada sobre a saída deles. A conclusão prática vale igual: todo gerador lê o mesmo documento, então corrija as lacunas no documento, não nos arquivos gerados.
+- **Muitas rotas, ou várias linguagens**: sim.
+- **Duas chamadas a um serviço**: um [HttpClient](httpclient-and-ihttpclientfactory) de dez linhas é mais simples.
 
 ## Trade-offs
 
-- **Uma UI em produção é superfície de ataque.** Ela lista todas as rotas e parâmetros. Mantenha atrás de `IsDevelopment()` ou de autenticação.
-  ```csharp
-  if (app.Environment.IsDevelopment()) { app.MapScalarApiReference(); }
-  ```
-- **Arquivos `.http` são texto portável, mas dependem do editor.** A sintaxe só é compartilhada em parte entre editores, e variáveis, ambientes e provedores de segredo variam. Não versione tokens; use o arquivo `.user` ou um provedor de segredos.
-- **Clientes gerados derivam.** Regenere no CI a partir do documento versionado, ou cliente e servidor discordam em silêncio. Não edite arquivos gerados à mão.
-- **A geração amplifica um contrato fraco.** `Results.Ok(...)` sem tipo gerou um `Stream`. Declare `Produces<T>` e `ProducesProblem`, ou use `TypedResults`, para que o documento diga o que o endpoint devolve.
-- **Um cliente gerado é mais uma dependência.** O Kiota exige seus pacotes de runtime e adiciona muitos arquivos. Para duas chamadas a uma API de terceiros, um `HttpClient` tipado do conceito anterior pode dar menos código.
+- **O cliente envelhece.** Se a API muda e ninguém gera de novo, ele compila e falha ao rodar. Gere no CI.
+- **Quase tudo vem como opcional** (`int?`, `string?`), mesmo o que a API sempre manda. Você precisa conferir.
+- **Uma página de documentação mostra todas as suas rotas.** Em produção, feche-a ou peça um login.
 
 ## Documentation Links
 

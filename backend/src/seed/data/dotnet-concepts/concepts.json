@@ -2781,7 +2781,7 @@
     "category": "ASP.NET Core",
     "title": "MVC Controllers, Filters and Model Binding",
     "topic": "MVC & Razor Pages",
-    "summary": "Controller-based web APIs in ASP.NET Core 10: what ApiController turns on and how to turn it off, binding sources and precedence, binding failures, over-posting with an entity vs a DTO, the real filter pipeline order, scopes and Order, ServiceFilter vs TypeFilter, exception filters vs middleware, ActionResult of T, a comparison with Minimal APIs and what changed since ASP.NET MVC 5, with the measured result of each experiment.",
+    "summary": "One attribute was missing, and the controller answered 200 with everything empty. How controllers work, what [ApiController] does for you, and how a caller can become an administrator.",
     "publishedAt": "2026-10-28",
     "requires": [
       "minimal-apis-routing-and-route-groups"
@@ -2862,7 +2862,7 @@
     "category": "ASP.NET Core",
     "title": "Razor Pages, Tag Helpers and View Components",
     "topic": "MVC & Razor Pages",
-    "summary": "Razor Pages in a real net10.0 app, measured request by request: handlers and what BindProperty binds (SupportsGet, unknown handler falling through to OnPost, RedirectToPage reusing ambient route values), Tag Helper HTML compared with HTML Helpers, the antiforgery 400 and where IgnoreAntiforgeryToken is allowed, _ViewImports, layouts and sections failures, a custom Tag Helper with unit and WebApplicationFactory tests, view component rules (no model binding, silent typos) and partial vs view component vs Tag Helper, the jquery-validation-unobtrusive scripts that dotnet new webapp ships on SDK 10.0.100, and what Razor compilation costs (DLL size, startup, first request, runtime compilation now obsolete), with a book vs today note on WebForms, MVC and Blazor.",
+    "summary": "The link appeared on the page, did nothing, and there was no error. How to make sites with HTML from the server using Razor Pages, and the silent mistakes of who is starting.",
     "publishedAt": "2026-11-19",
     "requires": [
       "mvc-controllers-filters-and-model-binding"
@@ -2988,7 +2988,7 @@
     "category": "ASP.NET Core",
     "title": "OpenAPI Document Generation in ASP.NET Core 10",
     "topic": "API Documentation",
-    "summary": "AddOpenApi and MapOpenApi, OpenAPI 3.1 by default in .NET 10, XML comments and Description on Produces attributes, transformers, multiple documents and build-time generation, shown with real generator output.",
+    "summary": "Two equal routes. In the documentation, one explains everything and the other explains almost nothing. How .NET writes the contract of your API alone, and what you need to do so that it is good.",
     "publishedAt": "2026-10-15",
     "requires": [
       "rest-semantics-status-codes-and-idempotency",
@@ -3051,7 +3051,7 @@
     "category": "ASP.NET Core",
     "title": "Scalar, .http Files and Client Generation",
     "topic": "API Documentation",
-    "summary": "Scalar as the reference UI for the OpenAPI document, .http files with variables and environments, and a typed client generated with Kiota, showing that the generated client is only as good as the document.",
+    "summary": "The generated client returned a Stream, and it was the fault of the documentation. How to test your API in a page, save requests in a file, and generate the code of the client.",
     "publishedAt": "2026-10-15",
     "requires": [
       "openapi-document-generation"
@@ -3112,7 +3112,7 @@
     "category": "ASP.NET Core",
     "title": "HTTP Logging and Request Diagnostics",
     "topic": "API Documentation",
-    "summary": "What HTTP logging and W3C logging write by default, which flags log query strings and bodies, per-endpoint and per-request control with an interceptor, and trace-id correlation with LoggerMessage, with real log output.",
+    "summary": "I turned on the log to investigate an error, and the password of the user stayed in the file. How to see what arrives at your API without keeping what you should not.",
     "publishedAt": "2026-10-15",
     "requires": [
       "scalar-http-files-and-client-generation"

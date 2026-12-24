@@ -1,157 +1,136 @@
 ---
-version: 1.0
-updatedAt: 2026-10-15
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-When an endpoint misbehaves in production you want to see what actually arrived and what went out, without leaking the data the request carried. ASP.NET Core has two middlewares for that, HTTP logging and W3C logging, plus structured logging with correlation ids to tie everything together. This concept shows what each one writes by default (which is less than most people expect), what turns on the sensitive parts, how to switch things off per endpoint or per request, and how a trace id ends up on every line. Everything was run on the 10.0.100 SDK (runtime 10.0.0) against a small minimal API.
+A login was failing, and I turned on the log of everything that arrives:
+
+```text
+Path: /login
+Authorization: [Redacted]
+RequestBody: {"user":"ana","password":"hunter2"}
+StatusCode: 200
+```
+
+.NET hid the `Authorization` header, but wrote the entire body, **with the password**. Now it is in the file, in the backup of the file, and in the tool that reads the logs.
+
+This lesson shows how to see the requests with care.
 
 ## Use Cases
 
-- Finding out why a client gets a 400: which headers and which body did the server really see.
-- Keeping an access log in a standard file format for tools that already read it.
-- Logging a request without ever writing a password, token or query-string secret to disk.
-- Following one request across log lines from the middleware and from your own code.
+- Discovering why a client receives a 400.
+- Having a list of who accessed what.
+- Following one request in the middle of thousands.
 
 ## Deep Dive
 
-### HTTP logging is off until you ask twice
+I ran everything on .NET 10.0.16 and 11.0.1.
 
-Two calls enable the middleware, `AddHttpLogging` and `UseHttpLogging`. That is not enough to see anything. The project template sets the `Microsoft.AspNetCore` category to `Warning`, and the middleware logs at `Information`. With only the two calls my run printed zero lines from `HttpLoggingMiddleware`. The docs' fix is a category entry in `appsettings.Development.json`:
-
-```json
-"Microsoft.AspNetCore.HttpLogging.HttpLoggingMiddleware": "Information"
-```
-
-(I passed the same key as a command line argument.) With that, a `GET /search?q=secret-token` sent with an `Authorization` and an `X-Correlation-Id` header produced two messages, event ids 1 and 2:
-
-```text
-Request:
-  Method: GET
-  Path: /search
-  Authorization: [Redacted]
-  X-Correlation-Id: [Redacted]
-Response:
-  StatusCode: 200
-  Content-Type: text/plain; charset=utf-8
-```
-
-Two defaults to notice. Header values are logged only for names on an allow list; everything else shows `[Redacted]` (the docs describe `RequestHeaders` and `ResponseHeaders` as the sets whose values are logged). And the query string `?q=secret-token` is not in the output at all.
-
-### What the field flags really include
-
-`HttpLoggingFields` is a flags enum. I printed its values:
-
-```text
-RequestPath=0x1  RequestQuery=0x2  RequestProtocol=0x4  RequestMethod=0x8
-RequestScheme=0x10  RequestProperties=0x1D  ResponseStatusCode=0x20
-RequestHeaders=0x40  ResponseHeaders=0x80  RequestBody=0x400
-ResponseBody=0x800  Duration=0x1000  All=0x1CFD
-```
-
-`RequestProperties` is `0x1D`, which leaves out `RequestQuery` (`0x2`), and so does `All` (`0x1CFD` also omits the two trailer flags). The query string is the one thing `All` does not log. You opt in on purpose:
+### Turning it on
 
 ```csharp
-o.LoggingFields = HttpLoggingFields.RequestPropertiesAndHeaders | HttpLoggingFields.RequestQuery;
+builder.Services.AddHttpLogging();
+
+var app = builder.Build();
+app.UseHttpLogging();
 ```
 
-and the line `QueryString: ?q=secret-token` appears. Ask yourself whether it should: query strings are where tokens and emails end up.
+Only with this, **nothing appears**. The template hides the messages of ASP.NET Core below `Warning`, and these are `Information`. Release them in `appsettings.json`:
 
-### Bodies, limits and one combined line
-
-With `All`, a body limit of 40 and `CombineLogs = true`, a `POST /login` with a JSON body logged a single message (event id 9) instead of two:
-
-```text
-Request and Response:
-  Authorization: [Redacted]
-  X-Correlation-Id: abc-123        (added to RequestHeaders)
-  RequestBody: {"user":"alice","password":"hunter2","no
-  RequestBodyStatus: [Truncated by RequestBodyLogLimit]
-  ResponseBody: {"ok":true}
-  Duration: 6,357                  (ms; the comma is this machine's decimal separator)
+```json
+{
+  "Logging": {
+    "LogLevel": {
+      "Microsoft.AspNetCore": "Warning",
+      "Microsoft.AspNetCore.HttpLogging.HttpLoggingMiddleware": "Information"
+    }
+  }
+}
 ```
 
-The password is in the log. The limit only truncated it, and only because the body was long. The docs warn that HTTP logging can log personally identifiable information and can reduce performance, especially with bodies. Treat body logging as a temporary diagnostic, not a setting.
+### What it writes
 
-### Per endpoint and per request control
+| | Default | `HttpLoggingFields.All` |
+|---|---|---|
+| Path, method, status | Yes | Yes |
+| Headers | Yes, the unknown ones as `[Redacted]` | Same |
+| Duration | No | Yes |
+| **Bodies** | No | **Yes, with everything inside** |
+| What comes after the `?` | No | **No** |
 
-`WithHttpLogging` (or the `[HttpLogging]` attribute) overrides the global fields for one endpoint:
+What comes after the `?` stays out even in `All`, because it is common to have a token there. To include it, ask for `RequestQuery`.
+
+A good choice for every day, in only one message per request:
+
+```csharp
+builder.Services.AddHttpLogging(o =>
+{
+    o.LoggingFields = HttpLoggingFields.RequestMethod | HttpLoggingFields.RequestPath
+                    | HttpLoggingFields.ResponseStatusCode | HttpLoggingFields.Duration;
+    o.CombineLogs = true;
+});
+```
+
+### An error that appeared as 200
+
+My route threw an exception. The client received 500, and the log said something else:
+
+| Order in `Program.cs` | The log says |
+|---|---|
+| `UseExceptionHandler`, then `UseHttpLogging` | **200** |
+| `UseHttpLogging`, then `UseExceptionHandler` | 500 |
+
+Put the log **first**. Then it sees the answer already transformed into an error. Without any `UseExceptionHandler`, it also says 200.
+
+### Turning it off in one route
+
+A health check is called all the time, and only fills the log:
 
 ```csharp
 app.MapGet("/health", () => "ok").WithHttpLogging(HttpLoggingFields.None);
-app.MapGet("/dur", () => "d").WithHttpLogging(HttpLoggingFields.Duration | HttpLoggingFields.ResponseStatusCode);
 ```
 
-`/health` wrote nothing, which is what you want for a probe hit every few seconds. `/dur` wrote only a `StatusCode` message and a `Duration` message. For decisions that depend on the request, register an `IHttpLoggingInterceptor` with `AddHttpLoggingInterceptor`. The docs list the order: global options, then endpoint settings, then the interceptor, which can change both. Mine removed the body for `/login`, replaced the query and added the trace id:
+In my test, `/health` did not appear.
 
-```csharp
-public ValueTask OnRequestAsync(HttpLoggingInterceptorContext c)
-{
-    if (c.HttpContext.Request.Path.StartsWithSegments("/login"))
-        c.LoggingFields &= ~HttpLoggingFields.RequestBody;
-    if (c.TryDisable(HttpLoggingFields.RequestQuery)) c.AddParameter("Query", "[hidden]");
-    c.AddParameter("TraceId", c.HttpContext.TraceIdentifier);
-    return default;
-}
+### The other log keeps the "?"
+
+There is also `AddW3CLogging`, which writes files in a format that old tools read:
+
+```text
+GET /search ?q=segredo 200 6.6401
+GET /health - 200 0.2427
+```
+
+Look: here the `?q=segredo` **appears**, and `/health` too, even turned off above. They are two separate systems, with different defaults. It also keeps the IP address of the person, which in many countries is personal data.
+
+### Following one request
+
+Each request has a **trace id**. Turn on the scopes, and it appears in all the lines, including yours:
+
+```json
+{ "Logging": { "Console": { "IncludeScopes": true } } }
 ```
 
 ```text
-Query: [hidden]
-TraceId: 0HNPAULADS3DJ:00000001
-Method: POST
-Path: /login
-ResponseBody: {"ok":true}
+=> ... TraceId:0af7651916cd43dd8448eb211c80319c, ... => RequestPath:/api/orders ...
+before
 ```
 
-Redaction has to cover the response too: `GET /search?q=secret-token` echoed the value, and `ResponseBody: q=secret-token` was logged even though the query was hidden. The docs also describe a data redaction route (`AddHttpLoggingRedaction` with `AddRedaction`); I did not run it.
+If the client sends the `traceparent` header, the same number crosses all the services. It is the base of [distributed tracing](opentelemetry-logs-metrics-and-traces).
 
-### W3C logging: a file, not a logger
+### When you really need the body
 
-`AddW3CLogging` plus `UseW3CLogging` writes a W3C extended log file, not `ILogger` messages. Pointed at a scratch folder, one request and one 404 produced:
-
-```text
-#Version: 1.0
-#Fields: date time c-ip s-computername s-ip s-port cs-method cs-uri-stem cs-uri-query sc-status time-taken cs-version cs-host cs(User-Agent) cs(Referer)
-2026-10-15 19:48:59 ::1 <machine> ::1 5401 GET /search ?q=secret-token 200 4.3882 HTTP/1.1 localhost:5401 curl/8.7.1 -
-2026-10-15 19:48:59 ::1 <machine> ::1 5401 GET /nope - 404 0.1161 HTTP/1.1 localhost:5401 curl/8.7.1 -
-```
-
-The file name was `w3clog-20261015.0000.txt`. Note what differs from HTTP logging: the query string is in by default, and so is the server's host name. The docs say the defaults exclude `UserName` and `Cookie` and give these defaults: `./logs/` under the content root, 10 MB size limit, 4 retained files, 1 second flush. Because it writes to disk, make sure the folder exists on a read-only container image and is rotated.
-
-### Correlation and LoggerMessage
-
-Your own log lines need the same identifiers. Console scopes are off in the template, so I enabled them (`Logging:Console:IncludeScopes=true`) and logged from a source-generated method:
-
-```csharp
-static partial class Msgs
-{
-    [LoggerMessage(EventId = 100, Level = LogLevel.Information,
-        Message = "Handled order for {User} with {Items} items")]
-    public static partial void Handled(ILogger logger, string user, int items);
-}
-```
-
-Sending a W3C `traceparent` header, both my line and the middleware line carried the scope below, and the `TraceId` equals the one I sent:
-
-```text
-=> SpanId:729c0cc2e7b2a4cf, TraceId:0af7651916cd43dd8448eb211c80319c, ParentId:b7ad6b7169203331
-=> ConnectionId:0HNPAULI8S6MD => RequestPath:/corr RequestId:0HNPAULI8S6MD:00000001
-Handled order for alice with 3 items
-```
-
-Also note `traceparent` itself printed as `[Redacted]` because it is not on the allow list; the trace id is still available through the scope. The `{User}` and `{Items}` placeholders stay named, so a structured sink can query them.
+1. Turn it on for only one route, with `.WithHttpLogging(...)`.
+2. Never on login, payment or personal data.
+3. Use a small limit: `o.RequestBodyLogLimit = 1024`.
+4. Turn it off when you finish.
 
 ## Trade-offs
 
-- **Bodies are a leak waiting to happen.** Log them only for a short, targeted diagnosis, with a small limit.
-  ```csharp
-  o.RequestBodyLogLimit = 1024; // still logs the first 1 KB of a password form
-  ```
-- **The allow list is a safety net, not a policy.** Adding a header name to `RequestHeaders` logs its value from then on, including `Authorization` if you add it.
-- **Two logs, two defaults.** HTTP logging omits the query string, W3C logging includes it. Know which file your secrets can land in.
-- **Interceptors cost code on every request.** They give per-request control, but a bug in one affects all traffic. Keep them tiny.
-- **Probe and static endpoints add noise.** Turn them off with `WithHttpLogging(HttpLoggingFields.None)` rather than filtering later.
-- **Response bodies leak too.** Redacting the request is not enough when the response echoes the input.
+- **The limit does not protect**: a password usually fits in the first 1,024 bytes.
+- **The answer leaks too**: if the route returns what it received, hiding the input does not help.
+- **It costs time and disk.** Bodies most of all. In a very busy API, prefer [metrics](opentelemetry-logs-metrics-and-traces).
 
 ## Documentation Links
 
