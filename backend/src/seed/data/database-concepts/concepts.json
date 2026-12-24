@@ -421,7 +421,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "MongoDB Search and MongoDB Vector Search (formerly Atlas Search / Atlas Vector Search) are Lucene-backed full-text and ANN/HNSW semantic search served by a separate mongot process synchronized via change streams — eventually consistent, memory-bound by the vector index size, and since MongoDB 8.2 available self-managed rather than only on Atlas, though with a materially narrower feature set than the managed platform.",
+    "summary": "Search for words and by meaning in MongoDB, and the empty answers that hide an error.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -2373,7 +2373,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "A time series collection is a MongoDB 5.0 collection type that turns one-document-per-reading into compressed columnar buckets keyed by an immutable metaField plus a rounded time window, buying real storage and query wins for append-only measurement data at the cost of a long and specific list of restrictions: metaField-only updates, no unique or text indexes, no change streams, no writes in transactions, and a metaField choice you cannot change later.",
+    "summary": "The MongoDB collection for measurements: less disk, fast averages, and the wrong field that ruins everything.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -2655,7 +2655,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "The shard key decides which shard every document lands on, and the chapter's three distribution shapes explain the consequences: an ascending key funnels every insert into a single max chunk, a hashed key spreads writes evenly by range-partitioning a 64-bit hash space but can never serve a targeted range query, and a location-based key plus zones buys placement control at the cost of the balancer's help — with cardinality capping how far any of them can ever be split.",
+    "summary": "Three questions to choose the key that divides the data, and how to correct a bad choice.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -3061,7 +3061,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How a MongoDB replica set actually fails over: the primary/secondary/oplog model, majority-based elections and quorum design across data centers, rollback mechanics after a failover, and the priority/hidden/votes/arbiter knobs used to shape which member becomes primary.",
+    "summary": "How MongoDB replaces a server that fell, and the accepted write that was deleted afterwards.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -3130,7 +3130,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How an application driver actually connects to and uses a replica set: seed lists and DNS seedlist connection strings, driver-side primary discovery and failover behavior, write concern (w: 1, w: majority, custom getLastErrorModes rules) as the tool that prevents seeing a false success on a write about to be rolled back, and the five read preference modes that trade consistency for availability or latency.",
+    "summary": "How many servers need to confirm a write, and why reading from a secondary may not find what you just saved.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -3237,7 +3237,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How a MongoDB sharded cluster actually routes a query: the mongos router (stateless, dispatches targeted or scatter-gather queries), the config server replica set (holds cluster metadata under majority read/write, the single source of truth every mongos trusts), and the shards themselves (each a replica set since MongoDB 3.6) — plus the chunk-splitting and balancer machinery that migrates data between shards invisibly to the application, with book-vs-today notes on the 6.0 change from chunk-count to data-size balancing and the new 8.0 config shard deployment shape.",
+    "summary": "How MongoDB divides a collection among servers, which searches go to all of them, and what stops when one falls.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -5632,7 +5632,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "MongoDB's older, broader security layer beneath field-level encryption: SCRAM and x.509 certificate authentication (with a full CA-to-cluster tutorial from the book), role-based authorization from built-in roles like readWrite and dbOwner up to root, and TLS for encryption in transit — plus why Atlas enforces TLS by default while self-managed MongoDB still ships with it off.",
+    "summary": "The four protections of a MongoDB in production, and the application user that can delete everything.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -7130,7 +7130,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "What to actually watch on a running MongoDB deployment (mongostat/mongotop/serverStatus, memory and page faults, working set sizing, replication lag and oplog length, WiredTiger's ticketing system as lock-percentage's successor) and how to get data out safely (mongodump/mongorestore vs filesystem/volume snapshots, plus the sharded-cluster caveats), with book-vs-today notes on Atlas displacing Ops Manager as the default path and Cloud Manager's 2024 deprecation of older-version support.",
+    "summary": "Which numbers to follow in MongoDB, how to find a slow search, and how to recover deleted documents.",
     "publishedAt": "2026-08-20",
     "references": [
       {
