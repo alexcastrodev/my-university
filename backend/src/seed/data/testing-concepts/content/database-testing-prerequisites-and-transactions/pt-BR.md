@@ -1,104 +1,94 @@
 ---
-version: 1.0
-updatedAt: 2026-08-17
+version: 1.1
+updatedAt: 2026-12-24
 title: "Pré-requisitos de Teste de Banco de Dados e Gerenciamento de Transações"
-summary: "Por que o schema e os dados de referência pertencem ao controle de versão, por que a entrega baseada em migração vence a baseada em estado assim que dados reais existem (o argumento de movimentação de dados), e por que testes de integração precisam de uma transação separada por seção de arrange/act/assert em vez de reutilizar uma única sessão."
+summary: Três erros de produção que somem quando o teste tem @Transactional, quando usar a anotação e uma armadilha com classes base.
 ---
 ## Objective
 
-Testar contra um banco de dados real e gerenciado (veja o conceito irmão `managed-vs-unmanaged-dependencies` para entender por que mockar esse tipo de dependência é a decisão errada) exige preparação antes que o primeiro teste de integração seja escrito: o próprio schema precisa ser reproduzível e versionado, e tanto o código de produção quanto o código de teste precisam de disciplinas próprias, e diferentes, em torno das transações de banco de dados. Errar essa disciplina transacional nos testes não só os torna instáveis; faz com que passem quando o caminho real de código de produção teria falhado.
+Colocar `@Transactional` em um teste é prático: os dados somem no fim. Mas o teste passa a rodar dentro de uma transação que **não existe em produção**, e três erros comuns desaparecem. Esta lição mostra cada um, medido, e diz quando usar a anotação.
 
 ## Use Cases
 
-- Escolher entre migrações no estilo Flyway/Liquibase e uma ferramenta de "comparar dois bancos e gerar um script de diff" ao definir como um time entrega mudanças de schema.
-- Revisar uma mudança de schema que divide uma coluna em duas e reconhecer que uma ferramenta de migração precisa de um script de transformação de dados escrito à mão, não apenas de um diff estrutural.
-- Introduzir uma separação repositório/unit-of-work em um controller que atualmente abre uma nova conexão de banco de dados por chamada, para tornar uma operação de negócio de múltiplos passos atômica.
-- Revisar um teste de integração que reutiliza um único `EntityManager`/sessão JPA em suas seções de arrange, act e assert, e reconhecer por que isso esconde bugs que um caminho de código de produção de fato encontraria.
+- Descobrir por que uma função dá certo no teste e não em produção.
+- Provar que um erro desfaz todas as mudanças.
+- Preparar o banco dos testes com as mesmas tabelas da produção.
 
 ## Deep Dive
 
-### Schema e dados de referência pertencem ao controle de versão
+Rodei tudo com Spring Boot 4.2.1 e PostgreSQL 17.
 
-Trate o schema do banco de dados (tabelas, views, índices, stored procedures) como código-fonte: guarde-o no Git, não como uma instância "modelo de banco de dados" isolada que o time compara contra a produção com uma ferramenta de diff. Um banco de dados modelo não tem histórico de mudanças (não dá para reconstruir como o schema estava em um ponto passado, o que importa ao reproduzir um bug de produção) e vira uma segunda fonte de verdade, concorrente com o Git.
+### Primeiro: as mesmas tabelas da produção
 
-**Dados de referência fazem parte do schema, não são dados regulares**, mesmo vivendo em uma tabela ao lado de linhas que a aplicação de fato modifica. O teste distintivo: se a aplicação pode modificar o dado, é dado regular; se só uma migração pode, é dado de referência (uma tabela de consulta tipo enum de tipos de usuário, por exemplo). Dados de referência são entregues como comandos `INSERT` dentro das migrações, da mesma forma que mudanças estruturais.
+Crie as tabelas do teste com as **mesmas migrations** (Flyway ou Liquibase) que rodam em produção. Com `ddl-auto=create`, o Hibernate inventa as tabelas, e um erro na migration só aparece no deploy.
 
-Dê a cada desenvolvedor uma instância de banco de dados local e separada em vez de compartilhar uma: uma instância compartilhada significa que a execução de teste de um desenvolvedor corrompe a de outro, e uma mudança de schema não retrocompatível bloqueia o trabalho de todos os outros simultaneamente.
+Use `spring.jpa.hibernate.ddl-auto=validate`: a aplicação se recusa a iniciar se uma entidade não combina com a tabela.
 
-### Entrega baseada em migração vence a baseada em estado, por causa da movimentação de dados
+### Três erros que o `@Transactional` esconde
 
-```
-Baseada em estado: scripts SQL descrevem o estado final desejado; uma ferramenta de
-                   comparação gera o diff contra o banco de dados ativo e produz o
-                   script de upgrade para você. O estado é explícito, o mecanismo de
-                   migração é implícito.
-
-Baseada em migração: você escreve cada passo de upgrade (Flyway, Liquibase, ou uma
-                   biblioteca de DSL de migração) explicitamente; o estado atual do
-                   banco de dados só é reconstruído reproduzindo as migrações em
-                   ordem. As migrações são explícitas, o estado é implícito.
-```
-
-A ferramenta de diff da abordagem baseada em estado é boa em gerar um diff *estrutural* (adicionar esta coluna, remover aquele índice), mas não tem ideia do que fazer com os *dados* já existentes nas colunas que está reestruturando; dividir uma coluna `name` em `first_name`/`last_name` precisa de um script que de fato redistribua os valores existentes, algo que nenhuma ferramenta de comparação consegue inferir com segurança. Khorikov chama isso de **movimentação de dados** e argumenta que ela domina esse trade-off em qualquer projeto com dados reais de produção: a abordagem baseada em estado é aceitável antes do lançamento (quando ainda não há dado real a preservar), mas a abordagem baseada em migração se torna necessária no momento em que existe dado que não pode simplesmente ser regenerado. Uma vez em migrações: nunca edite uma migração já commitada depois do fato; escreva uma nova para corrigir um erro, a menos que a original arrisque perda real de dados.
-
-### Código de produção: separe "o que atualizar" de "se deve fazer commit"
+Este serviço esqueceu a anotação:
 
 ```java
-public class UserController {
-    private final Transaction transaction;
-    private final UserRepository userRepository;
-    private final CompanyRepository companyRepository;
+@Service
+class Profiles {
+  private final Customers customers;
 
-    public UserController(Transaction transaction, MessageBus messageBus, DomainLogger logger) {
-        this.transaction = transaction;
-        this.userRepository = new UserRepository(transaction);
-        this.companyRepository = new CompanyRepository(transaction);
-        // ...
-    }
+  Profiles(Customers customers) {
+    this.customers = customers;
+  }
 
-    public String changeEmail(long userId, String newEmail) {
-        User user = userRepository.getUserById(userId);
-        String error = user.canChangeEmail();
-        if (error != null) return error;
-
-        Company company = companyRepository.getCompany();
-        user.changeEmail(newEmail, company);
-
-        companyRepository.saveCompany(company);
-        userRepository.saveUser(user);
-        // ...
-
-        transaction.commit();   // only reached on the happy path
-        return "OK";
-    }
+  // falta o @Transactional aqui
+  void rename(Long id, String name) {
+    customers.findById(id).orElseThrow().setName(name);
+  }
 }
 ```
 
-Uma classe `Database` que abre uma conexão nova (e, portanto, uma transação implícita nova) a cada chamada de método significa que uma operação de negócio de múltiplos passos (ler o usuário, ler a empresa, salvar a empresa, salvar o usuário) se espalha por várias transações independentes. Se o processo travar entre os dois `save`, as tabelas de empresa e usuário terminam inconsistentes, sem forma de desfazer a primeira escrita. A correção é dividir responsabilidades: **repositórios** cuidam do acesso a dados e têm vida curta (criados e descartados a cada chamada), enquanto uma **transação** (ou, de forma mais poderosa, uma **unit of work**) abrange a operação de negócio inteira e só recebe commit depois que cada passo tiver dado certo. O `commit()` fica bem no final do método justamente para que qualquer retorno antecipado (um erro de validação, uma exceção) o pule, e a transação desfaça tudo. A maioria dos ORMs (o `EntityManager` do Hibernate/JPA é o análogo direto do `DbContext`/`ISession` do livro) já implementa o padrão unit-of-work para você, adicionalmente adiando todas as escritas para um único flush no final da operação, em vez de emiti-las de forma incremental.
+Sem uma transação, ninguém salva a mudança. Rodei os mesmos testes de duas formas:
 
-### Testes precisam de uma regra mais rígida: nunca reutilize uma transação entre seções
+| Situação | Teste com `@Transactional` | Teste sem ele, como em produção |
+|---|---|---|
+| `rename` sem uma transação no serviço | nome mudou: **passa** | o nome não mudou |
+| ler uma lista `lazy` fora do serviço | **passa** | `LazyInitializationException` |
+| e-mail enviado em um `@TransactionalEventListener` | **0 e-mails** | 1 e-mail |
+
+Nos dois primeiros, o teste empresta a transação dele ao código. No terceiro, é o contrário: a transação do teste nunca é confirmada, então o evento "depois do commit" nunca acontece.
+
+### Quando usar cada um
+
+| O que você testa | `@Transactional` no teste |
+|---|---|
+| uma consulta ou um mapeamento | sim, é prático |
+| um serviço que salva, publica ou pode falhar no meio | **não** |
+| uma aplicação em uma porta real | **não**: não funciona |
+
+Sobre a última linha: com `RANDOM_PORT`, o servidor usa outra thread e outra transação. Salvei um cliente em um teste, e ele continuava lá no seguinte.
+
+### Prove que um erro desfaz tudo
 
 ```java
-// Wrong: one EntityManager spans arrange, act, and assert:
-try (var em = emf.createEntityManager()) {
-    // arrange: save user + company via em
-    // act: run the controller, passing em
-    // assert: query user + company back out via the same em
-}
+@Test
+void aRefusedTransferChangesNothing() {
+  assertThrows(IllegalStateException.class,
+      () -> transfers.transfer(checkingId, closedId, 5_000));
 
-// Right: a fresh EntityManager per section:
-User user = createUser("user@mycorp.com", UserType.EMPLOYEE);   // own EntityManager internally
-String result = execute(controller -> controller.changeEmail(user.getId(), "new@gmail.com"));  // own EntityManager
-User userFromDb = queryUser(user.getId());   // own EntityManager
+  assertEquals(10_000, accounts.findById(checkingId).orElseThrow().getBalanceCents());
+}
 ```
 
-Reutilizar um único `EntityManager`/sessão entre as seções de arrange, act e assert de um teste não corresponde a como o controller de fato é invocado em produção, onde cada operação de negócio recebe sua própria sessão exclusiva, criada imediatamente antes da chamada e descartada logo depois. O descompasso importa concretamente porque uma sessão de ORM costuma armazenar em cache entidades que já carregou; uma seção de assert que compartilha a sessão da seção de arrange pode ler silenciosamente sua própria cópia em cache na memória, em vez de ir de fato ao banco, o que significa que o teste pode passar mesmo quando a linha realmente persistida está errada. A regra: **use pelo menos três transações (ou unidades de trabalho) separadas por teste de integração, uma para cada seção de arrange, act e assert**, para que a seção de assert esteja provadamente lendo o estado real e recém-consultado do banco de dados, não um cache.
+A classe não tem `@Transactional`. Assim, a leitura vai ao banco, depois do fim da transação do serviço. O custo é limpar os dados você mesmo (veja `database-testing-lifecycle-and-scope`).
+
+### Uma armadilha com uma classe base
+
+Coloquei os testes em uma classe base e o `@Transactional` só na subclasse. Os testes herdados rodaram **sem** transação, e os dados ficaram no banco. A anotação vale para os métodos da classe onde ela está e das subclasses dela, mas não para os métodos escritos na classe acima. O mesmo acontece com os seus serviços.
+
+Para ter certeza, o `TestTransaction.isActive()` responde dentro do teste.
 
 ## Trade-offs
 
-- **A otimização de escrita adiada de uma unit of work só compensa quando a maioria dos passos de uma operação de negócio genuinamente precisa fazer commit junto**: para uma operação de escrita única, transações simples por chamada e uma abstração completa de unit of work custam praticamente o mesmo, então o maquinário adicional só vale a pena quando a atomicidade em múltiplos passos é de fato um requisito real.
-- **Entrega de schema baseada em estado é uma escolha legítima e temporária antes do lançamento**: o argumento da movimentação de dados contra ela só morde depois que existe dado real de produção que não pode simplesmente ser regenerado; escolher migrações desde o primeiro dia em um projeto pré-lançamento é rigor opcional, ainda não um requisito obrigatório.
-- **Transações separadas por seção de teste custam tempo real de execução** em comparação a uma sessão compartilhada; aceite esse custo deliberadamente, já que a alternativa (um teste que passa mas não corresponde ao comportamento de produção) é um falso positivo, um dos tipos mais caros de falha de teste para eventualmente rastrear.
+- **Sem `@Transactional`, um teste depende de uma boa limpeza.** Vale a pena: ele roda como em produção.
+- **Você não precisa mudar todos os testes.** Comece pelos de serviços que salvam em mais de uma tabela.
+- **O `open-in-view` esconde o segundo erro na web.** O Spring Boot o deixa ligado, e o erro só aparece em tarefas e filas.
 
 ## Lab
 

@@ -1,101 +1,96 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Testando Aplicações Spring Boot"
-summary: "Inicializando um contexto de aplicação completo com @SpringBootTest: varredura de componentes, auto-configuração e autowiring de beans, além das fatias de teste mais rápidas de hoje (@WebMvcTest, @DataJpaTest) e a mudança @MockBean para @MockitoBean, do JUnit in Action, Third Edition, Cap. 17."
+summary: Quanto da aplicação iniciar em cada teste e por que um mock diferente por classe deixa a suíte lenta, com tempos medidos.
 ---
 ## Objective
 
-O Spring Boot empilha auto-configuração e varredura de componentes sobre o Spring TestContext framework. A anotação única `@SpringBootTest` inicializa um contexto de aplicação completo para um teste: localiza a configuração do Boot, varre o pacote da classe de teste e subpacotes em busca de beans, aplica a auto-configuração e então injeta o que o teste pedir. Isso transforma a configuração multi-anotação do Spring puro (`@ExtendWith(SpringExtension.class)` + `@ContextConfiguration`) em um único ponto de entrada opinativo para teste de integração de uma aplicação Boot.
+O Spring Boot pode iniciar a aplicação inteira para um teste, ou só uma parte dela. Esta lição mostra como escolher e como evitar o principal motivo de suítes lentas: iniciar a aplicação de novo sem necessidade. Eu medi.
 
 ## Use Cases
 
-- Testar uma funcionalidade de ponta a ponta em integração com o grafo real de beans (controllers, services, repositories) carregado exatamente como a aplicação os montaria.
-- Testar um comportamento que atravessa vários beans colaborando (publicar um evento Spring e afirmar que os listeners reagiram), onde mockar tudo derrotaria o propósito.
-- Migrar um teste Spring puro para o Boot: abandonar `@ContextConfiguration` em favor da varredura de componentes do `@SpringBootTest`.
-- Trazer beans de fixture extras para o contexto de um teste via `@Import(SomeBuilder.class)` sem poluir a configuração de produção.
-- Fazer a ponte entre uma configuração XML legada e um teste Boot com `@ImportResource` enquanto se migra a configuração para anotações/config Java.
+- Testar uma compra do serviço até o banco.
+- Testar só um controller ou só uma consulta.
+- Descobrir por que a suíte leva 15 minutos.
 
 ## Deep Dive
 
-### `@SpringBootTest` = contexto + varredura de componentes + auto-config
+Rodei tudo com Spring Boot 4.2.1 e PostgreSQL 17.
 
-`@SpringBootTest` inicia o contexto de aplicação da forma como o Spring Boot faria em tempo de execução. Ele busca no pacote da classe de teste atual e seus subpacotes por definições de bean, então beans ali são descobertos e podem ser injetados diretamente no teste:
+### Escolha quanto iniciar
 
-```java
-@SpringBootTest
-@Import(FlightBuilder.class)               // brings in the Flight + Country fixture beans
-public class FlightTest {
-    @Autowired
-    private Flight flight;                  // discovered/imported and injected
+| Anotação | Inicia | Use para |
+|---|---|---|
+| nenhuma | nada: só `new` | regras de negócio |
+| `@WebMvcTest(X.class)` | o controller, a validação, o tratamento de erros | rotas, JSON, status |
+| `@DataJpaTest`, `@JdbcTest` | a parte do banco | consultas e mapeamento |
+| `@SpringBootTest` | tudo | um caminho completo, configuração |
 
-    @Autowired
-    private RegistrationManager registrationManager;  // found by component scan
+Comece pelo topo da tabela. Se um teste não precisa do Spring, não use o Spring.
 
-    @Test
-    void testFlightPassengersRegistration() {
-        for (Passenger passenger : flight.getPassengers()) {
-            assertFalse(passenger.isRegistered());
-            registrationManager.getApplicationContext()
-                .publishEvent(new PassengerRegistrationEvent(passenger));
-        }
-        for (Passenger passenger : flight.getPassengers()) {
-            assertTrue(passenger.isRegistered());
-        }
-    }
-}
-```
-
-Nenhum `@ExtendWith` é escrito aqui: `@SpringBootTest` é meta-anotado com `@ExtendWith(SpringExtension.class)`, então a extensão é aplicada transitivamente.
-
-### Combinando com configuração existente
-
-Durante a migração, um teste Boot ainda pode consumir beans definidos do jeito antigo. `@ImportResource` traz um contexto XML; `@EnableAutoConfiguration` (implícito em `@SpringBootTest`, mas mostrado aqui explicitamente no passo de migração do livro) dispara a auto-configuração do Boot:
+### Um teste com tudo
 
 ```java
 @SpringBootTest
-@EnableAutoConfiguration
-@ImportResource("classpath:application-context.xml")  // legacy XML beans
-class RegistrationTest {
-    @Autowired
-    private RegistrationManager registrationManager;   // still autowired
+@Import(Database.class)
+class SignUpTest {
+  @Autowired CustomerService service;
+  @Autowired Customers customers;
+
+  @Test
+  void savesTheCustomer() {
+    service.create("ana@example.com");
+
+    assertTrue(customers.findByEmail("ana@example.com").isPresent());
+  }
 }
 ```
 
-Este é o caminho de "migração suave": mantenha os beans XML funcionando sob o Boot, então os mova para config Java aos poucos.
-
-### Livro vs. hoje: fatias de teste em vez de sempre carregar tudo
-
-> O livro (Spring Boot 2.x, 2020) recorre a `@SpringBootTest` para seus exemplos, carregando o contexto inteiro toda vez. O Spring Boot também oferece **fatias de teste (test slices)**: anotações que carregam só os beans de uma camada, deixando os testes muito mais rápidos e focados:
+E o banco, compartilhado por todas as classes de teste:
 
 ```java
-@WebMvcTest(CountryController.class)   // only the web layer (controllers, MVC infra)
-class CountryControllerTest { /* no service/repository beans loaded */ }
-
-@DataJpaTest                            // only JPA repositories + an embedded DB
-class PassengerRepositoryTest { /* controllers/services not loaded */ }
+@TestConfiguration(proxyBeanMethods = false)
+class Database {
+  @Bean
+  @ServiceConnection
+  PostgreSQLContainer postgres() {
+    return new PostgreSQLContainer("postgres:17");
+  }
+}
 ```
 
-> Recorra a `@SpringBootTest` quando genuinamente precisar do contexto completo (integração de ponta a ponta de verdade); recorra a uma fatia quando estiver testando uma única camada. A abordagem do livro ainda funciona, é só mais pesada do que o necessário para testes de camada única.
+O `@ServiceConnection` preenche o endereço, o usuário e a senha. Você não escreve uma URL.
+
+### O Spring guarda a aplicação entre as classes
+
+Iniciar é lento, então o Spring reaproveita a mesma aplicação quando a configuração é **idêntica**. Medi classes com um teste simples cada:
+
+| Classe | Tempo | Aplicação nova? |
+|---|---|---|
+| a primeira | 3,7 s, com o PostgreSQL | sim |
+| a mesma configuração | **0,004 s** | não |
+| com um `@MockitoBean` | 0,29 s | **sim** |
+| com `properties = "a.b=1"` | 0,18 s | **sim** |
+
+A minha aplicação é muito pequena. Em uma real, cada "sim" pode custar de 5 a 20 segundos. Vinte classes com mocks diferentes são vinte aplicações.
+
+### Como manter a suíte rápida
+
+1. Coloque as anotações comuns em **uma** classe base ou anotação e use-a em todas.
+2. Se várias classes precisam do mesmo mock, declare-o na classe base.
+3. Evite o `@DirtiesContext`: ele joga a aplicação fora. Em vez disso, limpe os dados (veja `database-testing-lifecycle-and-scope`).
+4. Para ver quantas aplicações iniciam, conte o logotipo do Spring no log dos testes.
+
+### Com ou sem um servidor real
+
+Por padrão, o `@SpringBootTest` não abre uma porta. Com `webEnvironment = RANDOM_PORT`, há um servidor real, e o teste faz chamadas HTTP. Use quando o servidor importa: filtros, página de erro, cabeçalhos. Nesse modo, o `@Transactional` no teste **não** desfaz o que o servidor salvou (veja `database-testing-prerequisites-and-transactions`).
 
 ## Trade-offs
 
-- **Testes de contexto completo são o tipo mais lento**: `@SpringBootTest` inicializa a aplicação inteira, então uma suíte deles é bem mais lenta do que testes fatiados ou unitários; o contexto é cacheado e reutilizado entre classes com configuração idêntica, mas um contexto completo ainda é caro de construir na primeira vez.
-- **A varredura de componentes depende do posicionamento do pacote**: `@SpringBootTest` varre o pacote da classe de teste e subpacotes, então um bean definido fora dessa árvore simplesmente não é encontrado, e o autowiring falha silenciosamente:
-
-```java
-@Autowired
-private RegistrationManager registrationManager; // fails if the bean lives outside the scanned package tree
-```
-
-- **A conveniência esconde o que foi carregado**: como uma única anotação traz auto-configuração e uma varredura completa, é fácil depender de um bean sem perceber que ele estava ali, tornando a superfície real de dependências do teste maior e mais frágil do que uma fatia que carrega um conjunto conhecido e mínimo.
-- **`@MockBean` seguiu adiante**: o livro substitui beans reais por `@MockBean`; desde o Spring Boot 3.4 / Spring Framework 6.2, `@MockBean` e `@SpyBean` estão obsoletos em favor de `@MockitoBean` e `@MockitoSpyBean` (agora parte do framework, não do Boot):
-
-```java
-// book (Boot 2.x)         →   today (Boot 3.4+ / Framework 6.2+)
-// @MockBean                    @MockitoBean
-private CountryRepository countryRepository;
-```
+- **Uma fatia não prova que as partes se encaixam.** Tenha pelo menos um `@SpringBootTest`.
+- **O `@MockBean` não existe mais.** Ele foi removido no Spring Boot 4. Use o `@MockitoBean`.
+- **O teste precisa estar em um pacote abaixo da classe principal.** O Spring procura a configuração subindo a partir do pacote do teste.
 
 ## Lab
 
