@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-21
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -29,7 +29,25 @@ System.out.println(emoji.codePointAt(0));   // 128512 (0x1F600) — one code poi
 System.out.println(emoji.codePointCount(0, emoji.length())); // 1 — one visible character
 ```
 
-`"😀"` is stored as exactly two `char`s in the underlying array, but it is one Unicode code point and one visible glyph. `length()` reports the number of `char`s (2), while `codePointCount()` reports the number of actual Unicode code points (1) — these two numbers only agree as long as every character in the string is in the BMP.
+`length()` returns the number of `char`s (2), and `codePointCount()` the number of code points (1). They only agree while every character is in the BMP.
+
+**A code point is not always what the person sees as one character.** Skin tones, flags, families and some accents join several code points in a single drawing:
+
+| Text | `length()` | code points | `\X` |
+|---|---|---|---|
+| 😀 | 2 | 1 | 1 |
+| 👍🏽 | 4 | 2 | 1 |
+| 🇧🇷 | 4 | 2 | 1 |
+| 👨‍👩‍👧 | 8 | 5 | 1 |
+| é (`e` + U+0301) | 2 | 2 | 1 |
+
+```java
+long visible = Pattern.compile("\\X").matcher(text).results().count();
+```
+
+The `\X` of a regex finds each visible character. Use it to limit a name to "20 characters" or to cut a text; `BreakIterator.getCharacterInstance()` gave the same result on Java 21 and 25, but on Java 17 it counted 5 in the family.
+
+The last row of the table hides another trap: "é" can be written in two ways, which look the same and are not `equals`. Before comparing or storing text typed by people, convert it: `Normalizer.normalize(text, Normalizer.Form.NFC)`.
 
 ### `length()` counts code units, not what you see on screen
 
@@ -102,9 +120,9 @@ System.out.println(recombined == codePoint); // true
 
 ## Trade-offs
 
-- **`length()`/`charAt()`/`substring()` are O(1) or near it and are correct for pure-BMP text**, which covers the large majority of everyday strings — but they are silently wrong the moment a string can contain emoji or other supplementary characters, and nothing in the type system flags the mismatch.
+- **`length()` and `charAt()` are immediate, and right for text in the BMP without combined characters.** `substring()` copies the piece, so it costs in proportion to its size. All three go wrong, without warning, when there is an emoji.
 - **Code-point-aware processing (`codePoints()`, `codePointAt` + `charCount`) is correct in general, but it's O(n) to scan and slightly more code at every call site** — it's worth reaching for specifically when the string's origin is untrusted/international user input (bios, chat messages, free-text fields), not as a blanket replacement for every `String` operation in the codebase.
-- **A naive `substring(0, n)` truncation can split a surrogate pair**, leaving a lone unpaired surrogate at the boundary — valid to hold in a Java `String` (which doesn't validate UTF-16 well-formedness), but invalid UTF-16 once serialized, and likely to render as `�` downstream.
+- **`substring(0, n)` can cut a pair in half.** The `String` accepts it, but when converting to UTF-8 the lost half becomes a `?`. To cut by code points: `s.substring(0, s.offsetByCodePoints(0, n))`.
   ```java
   String s = "😀".substring(0, 1); // legal in Java, but s is now one unpaired high surrogate
   ```

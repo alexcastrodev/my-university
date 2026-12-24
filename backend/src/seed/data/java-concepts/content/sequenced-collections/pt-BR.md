@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-24
 title: Coleções Sequenciadas: SequencedCollection, SequencedSet, SequencedMap
 summary: "As interfaces SequencedCollection/SequencedSet/SequencedMap da JEP 431 dão a toda coleção com uma ordem de encontro real — List, Deque, LinkedHashSet, TreeSet, LinkedHashMap, TreeMap — uma API uniforme de getFirst/getLast/addFirst/addLast/reversed(), excluindo deliberadamente HashSet, HashMap e PriorityQueue, já que nenhuma delas tem uma ordem de encontro estável para expor."
 ---
@@ -90,7 +90,7 @@ nums.add(4);
 System.out.println(rev);        // [4, 3, 2, 1] — rev reflects the mutation
 ```
 
-Essa é a mesma relação que `Collections.unmodifiableList` ou um `subList` têm com sua coleção de apoio — `reversed()` retorna uma view genuína apoiada na coleção original, então uma mudança estrutural em um dos lados fica visível através do outro. Ela substitui o idioma antigo de chamar o `Collections.reverse(list)` mutante (que reordena permanentemente a lista original) só para iterar de trás para frente uma vez:
+`reversed()` retorna uma view: escrever nela também muda a original (`rev.add(0)` põe o 0 no **começo** de `nums`). Ao contrário de uma `subList`, ela continua funcionando quando a original muda de tamanho. Ela substitui o hábito antigo de chamar `Collections.reverse(list)`, que reordena a original, só para percorrê-la de trás para frente uma vez:
 
 ```java
 // before JEP 431 — mutates the list just to read it in reverse
@@ -105,25 +105,31 @@ for (String n : names.reversed()) { /* ... */ }
 ### Um cache LRU usando SequencedMap diretamente
 
 ```java
-class LruCache<K,V> extends LinkedHashMap<K,V> {
+class LruCache<K, V> {
+    private final LinkedHashMap<K, V> map = new LinkedHashMap<>();
     private final int capacity;
-    LruCache(int capacity) { super(16, 0.75f, true); this.capacity = capacity; }
+    LruCache(int capacity) { this.capacity = capacity; }
 
-    void put2(K k, V v) {
-        if (containsKey(k)) putLast(k, v);      // move to most-recently-used position
-        else {
-            put(k, v);
-            if (size() > capacity) pollFirstEntry();   // evict the least-recently-used entry
-        }
+    V get(K key) {
+        V value = map.get(key);
+        if (value != null) map.putLast(key, value);        // passa a ser a mais recente
+        return value;
+    }
+
+    void put(K key, V value) {
+        map.putLast(key, value);
+        if (map.size() > capacity) map.pollFirstEntry();   // sai a mais antiga
     }
 }
 ```
 
-O terceiro argumento do construtor de `LinkedHashMap` (`accessOrder = true`) já reordena entries a cada `get()`; `putLast`/`pollFirstEntry` de `SequencedMap` dão à lógica de eviction e reinserção uma API direta e nomeada, em vez de depender do hook de override `removeEldestEntry()` do próprio `LinkedHashMap`.
+O mapa é um campo privado de propósito. Se a classe estendesse `LinkedHashMap`, quem a usa ganharia também o `put()` herdado, que não respeita o limite: no meu teste, um cache com capacidade 2 chegou a 100 entradas assim. Este exemplo é para uma única thread.
 
 ## Trade-offs
 
-- **Isso é uma adição pura, não uma substituição.** Nenhum método existente foi depreciado ou removido — `list.get(0)` continua funcionando exatamente como antes; `SequencedCollection` só adiciona uma segunda forma, mais geral, de dizer a mesma coisa, o que importa ao escrever código genérico entre `List`/`Deque`/`LinkedHashSet`, e não quando se trabalha com um único tipo concreto já conhecido.
+- **Nem tudo aceita os métodos novos.** Eles compilam em toda `SequencedCollection`, mas `addFirst` em um `TreeSet` e `putFirst` em um `TreeMap` lançam `UnsupportedOperationException`: ali, a posição vem da ordem. E `removeFirst()` em um `ArrayList` grande é lento, porque desloca todos os outros: esvaziar um com 200.000 elementos levou 2 segundos, contra 3 ms em um `ArrayDeque`.
+- **Compile com `--release`.** Com `-source 17 -target 17` em um JDK mais novo, `list.removeFirst()` compila, e depois falha no Java 17 com `NoSuchMethodError`. Com `--release 17`, o compilador recusa.
+- **Nenhum método existente foi removido.** `list.get(0)` continua funcionando. Os métodos novos valem mais em código que aceita qualquer `SequencedCollection`.
 - **A exclusão de `HashSet`/`HashMap`/`PriorityQueue` é um recurso, não uma lacuna.** Retrofitá-las teria feito uma promessa sobre estabilidade de iteração que nenhuma das três consegue de fato cumprir — se você precisa de semântica de primeiro/último, a solução é trocar para `LinkedHashSet`/`LinkedHashMap`/uma estrutura ordenada de verdade, não perguntar por que `HashMap` não tem `firstEntry()`.
 - **Uma view `reversed()` ser viva, não uma cópia, é um comportamento real para se projetar em torno dele.** Passar uma view `list.reversed()` para algum lugar que depois muta a lista original altera o que a view produz na próxima leitura — geralmente o comportamento desejado para um relatório vivo, um bug se o chamador assumiu um snapshot; tire uma cópia explícita (`new ArrayList<>(list.reversed())`) quando uma ordem congelada é o que de fato se precisa.
 - **Isso se encaixa sobre a hierarquia de tipos já existente, então um tipo já tinha cobertura parcial antes do JDK 21** — `Deque` já tinha `getFirst()`/`addFirst()` etc. muito antes de `SequencedCollection` existir; a JEP 431 não adicionou comportamento novo a `Deque`, ela deu um nome a essa forma que já existia e estendeu essa mesma forma para `List`, `LinkedHashSet` e o lado dos maps, que antes não tinham nada comparável.

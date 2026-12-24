@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-21
+version: 1.1
+updatedAt: 2026-12-24
 title: "Object.clone() e o Anti-Padrão Cloneable"
 summary: Object.clone() e a interface marcadora Cloneable realizam uma cópia rasa que ignora o construtor, com armadilhas estruturais envolvendo herança e campos final, que copy constructors e static factories evitam.
 ---
@@ -219,7 +219,7 @@ error: cannot assign a value to final variable tags
   copy.tags = new ArrayList<>(this.tags);
   // error: cannot assign a value to final variable tags
   ```
-- **Arrays são o único lugar onde `clone()` é genuinamente idiomático.** `array.clone()` retorna uma cópia independente e com tipo covariante, sem nenhum do boilerplate acima — `int[] copy = original.clone();` é mais simples do que qualquer alternativa manual, justamente porque arrays não têm construtor a ignorar nem subclassing a se preocupar.
+- **Arrays são o único lugar onde `clone()` é uma boa escolha**, mas ali a cópia também é rasa. `int[] copy = original.clone()` é independente. Com um `int[][]`, só o array de fora é copiado: mudar `copy[0][0]` mudou também o original. Nesse caso, clone cada linha: `Arrays.stream(grid).map(int[]::clone).toArray(int[][]::new)`.
 - **Um copy constructor ou uma static factory de cópia é a escolha padrão preferível para classes comuns.** `new Team(existing)` ou `Team.copyOf(existing)` passam pelo construtor de verdade — invariantes rodam, campos `final` podem ser atribuídos livremente porque é o construtor quem está atribuindo, e nenhum `Cloneable`, nenhum cast e nenhuma cooperação de subclasses é necessária. Veja "Immutable Classes and Defensive Copying" para como copiar um campo mutável com segurança na entrada, e "Static Factory Methods and the Builder Pattern" para as convenções de nomenclatura que um método de fábrica que produz cópias deve seguir.
 
 ## Documentation Links

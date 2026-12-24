@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-21
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -217,7 +217,7 @@ error: cannot assign a value to final variable tags
   copy.tags = new ArrayList<>(this.tags);
   // error: cannot assign a value to final variable tags
   ```
-- **Arrays are the one place `clone()` is genuinely idiomatic.** `array.clone()` returns a covariantly-typed, independent copy with none of the boilerplate above — `int[] copy = original.clone();` is simpler than any hand-written alternative, precisely because arrays have no constructor to bypass and no subclassing to worry about.
+- **Arrays are the one place where `clone()` is a good choice**, but the copy is shallow there too. `int[] copy = original.clone()` is independent. With an `int[][]`, only the outer array is copied: changing `copy[0][0]` also changed the original. In that case, clone each row: `Arrays.stream(grid).map(int[]::clone).toArray(int[][]::new)`.
 - **A copy constructor or a static factory of copy is the preferable default for ordinary classes.** `new Team(existing)` or `Team.copyOf(existing)` both go through the real constructor — invariants run, `final` fields can be assigned freely because it's the constructor doing the assigning, and no `Cloneable`, no cast, and no cooperation from subclasses is required. See "Immutable Classes and Defensive Copying" for how to copy a mutable field safely on the way in, and "Static Factory Methods and the Builder Pattern" for the naming conventions a copy-producing factory method should follow.
 
 ## Documentation Links

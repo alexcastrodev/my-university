@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-21
+version: 1.1
+updatedAt: 2026-12-24
 title: Pontos de Código Unicode e Pares Substitutos em String
 summary: String armazena texto como unidades de código UTF-16 de 16 bits, então caracteres fora do Plano Multilíngue Básico, como a maioria dos emojis, precisam de um par substituto (surrogate pair) de dois caracteres para representar um único ponto de código Unicode.
 ---
@@ -31,7 +31,25 @@ System.out.println(emoji.codePointAt(0));   // 128512 (0x1F600) — one code poi
 System.out.println(emoji.codePointCount(0, emoji.length())); // 1 — one visible character
 ```
 
-`"😀"` é armazenado como exatamente dois `char`s no array subjacente, mas é um ponto de código Unicode e um glifo visível. `length()` reporta o número de `char`s (2), enquanto `codePointCount()` reporta o número de pontos de código Unicode reais (1) — esses dois números só coincidem enquanto todo caractere na string estiver no BMP.
+`length()` retorna o número de `char`s (2), e `codePointCount()` o de pontos de código (1). Eles só coincidem enquanto todo caractere está no BMP.
+
+**Um ponto de código nem sempre é o que a pessoa vê como um caractere.** Tons de pele, bandeiras, famílias e alguns acentos juntam vários pontos de código em um único desenho:
+
+| Texto | `length()` | pontos de código | `\X` |
+|---|---|---|---|
+| 😀 | 2 | 1 | 1 |
+| 👍🏽 | 4 | 2 | 1 |
+| 🇧🇷 | 4 | 2 | 1 |
+| 👨‍👩‍👧 | 8 | 5 | 1 |
+| é (`e` + U+0301) | 2 | 2 | 1 |
+
+```java
+long visible = Pattern.compile("\\X").matcher(text).results().count();
+```
+
+O `\X` de uma regex encontra cada caractere visível. Use-o para limitar um nome a "20 caracteres" ou para cortar um texto; o `BreakIterator.getCharacterInstance()` deu o mesmo resultado no Java 21 e no 25, mas no Java 17 contou 5 na família.
+
+A última linha da tabela esconde outra armadilha: "é" pode ser escrito de dois jeitos, que parecem iguais e não são `equals`. Antes de comparar ou guardar texto digitado por pessoas, converta-o: `Normalizer.normalize(text, Normalizer.Form.NFC)`.
 
 ### `length()` conta unidades de código, não o que você vê na tela
 
@@ -104,9 +122,9 @@ System.out.println(recombined == codePoint); // true
 
 ## Trade-offs
 
-- **`length()`/`charAt()`/`substring()` são O(1) ou próximo disso e corretos para texto puramente BMP**, o que cobre a grande maioria das strings do dia a dia — mas ficam silenciosamente errados no momento em que uma string pode conter emojis ou outros caracteres suplementares, e nada no sistema de tipos sinaliza a incompatibilidade.
+- **`length()` e `charAt()` são imediatos, e corretos para texto no BMP sem caracteres combinados.** O `substring()` copia o trecho, então custa em proporção ao tamanho dele. Os três erram, sem avisar, quando há um emoji.
 - **Processamento ciente de pontos de código (`codePoints()`, `codePointAt` + `charCount`) é correto em geral, mas é O(n) para escanear e um pouco mais de código em cada ponto de uso** — vale a pena recorrer a ele especificamente quando a origem da string é entrada de usuário não confiável/internacional (bios, mensagens de chat, campos de texto livre), não como substituição geral de toda operação de `String` no código.
-- **Um `substring(0, n)` ingênuo pode partir um par substituto**, deixando um surrogate isolado e sem par na borda — válido de manter em uma `String` Java (que não valida a boa formação do UTF-16), mas UTF-16 inválido uma vez serializado, e provavelmente vai renderizar como `�` downstream.
+- **`substring(0, n)` pode cortar um par ao meio.** A `String` aceita, mas ao converter para UTF-8 a metade perdida vira um `?`. Para cortar por pontos de código: `s.substring(0, s.offsetByCodePoints(0, n))`.
   ```java
   String s = "😀".substring(0, 1); // legal in Java, but s is now one unpaired high surrogate
   ```

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-18
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -241,7 +241,7 @@ var names = new ArrayList<>();   // ArrayList<Object>, though a List<String> was
 names.add(42);                   // no complaint here
 ```
 
-- **Zero runtime cost** — the type is resolved and baked into the class file at compile time, so `var` emits byte-for-byte the same bytecode as the explicit declaration. There is no runtime type check, no reflection, and no effect on binary compatibility of the enclosing class; assuming otherwise is a common misreading of the feature.
+- **No cost at runtime.** The type is decided at compile time. But `var` takes the type from the **right-hand side**: `var l = new ArrayList<String>()` makes `l` an `ArrayList`, while in `List<String> l = ...` it is a `List`. The bytecode is only the same as that of `ArrayList<String> l = ...`. For a local variable that rarely matters.
 
 - **Team convention matters more than the rule** — because the language permits `var` everywhere a local is allowed, consistency has to come from a style agreement (for example: use it when the right-hand side is a constructor or a cast, avoid it for bare method calls). Without one, a codebase ends up mixing both styles line by line for no discernible reason.
 
