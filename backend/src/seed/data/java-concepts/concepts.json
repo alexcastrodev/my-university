@@ -1704,7 +1704,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "Why each thread's stack — its local variables, parameters, and call frames — is private to that thread and never a source of race conditions, while references stored on the stack can still point to shared, racy state on the heap.",
+    "summary": "A program called another and got stuck forever, because nobody read what it wrote. How to run commands with ProcessBuilder, close resources in the right order, sort your own types, and find out who called a method.",
     "publishedAt": "2026-08-19",
     "references": [
       {
@@ -2543,7 +2543,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "The four kinds of class-inside-a-class — static nested, inner, local, and anonymous — differ by how much enclosing context each captures, and knowing which you wrote tells you what it can reach, what it keeps alive in memory, and whether a lambda or record would say it better.",
+    "summary": "An object of a few bytes kept 10 MB in memory, because it was missing the word static. The four types of class inside a class, what each one holds on to, and which one to choose.",
     "publishedAt": "2026-08-19",
     "references": [
       {
@@ -2591,7 +2591,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "Since JDK 25 a constructor may run statements before super(...) or this(...), splitting its body into a prologue that validates arguments and initializes its own fields and an epilogue that can finally use the object under construction.",
+    "summary": "A final field showed null, although the constructor always fills it. Since Java 25 it is possible to write code before super(), which corrects this. What can and cannot come before.",
     "publishedAt": "2026-08-19",
     "references": [
       {
@@ -2964,7 +2964,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "Compare the three ways to write a Java singleton — public field, static factory, single-element enum — and the private-constructor idiom for noninstantiable utility classes.",
+    "summary": "A class made to have a single object ended up with 20 of them, one for each thread. The ways to write a singleton that do not fail, and why, in a project with Spring, you almost never need to write one.",
     "publishedAt": "2026-08-13",
     "references": [
       {

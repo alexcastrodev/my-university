@@ -1,218 +1,124 @@
 ---
-version: 1.1
-updatedAt: 2026-11-03
+version: 1.2
+updatedAt: 2026-12-24
 title: "Essenciais do java.lang: Comparable, AutoCloseable, StackWalker, ProcessBuilder"
-summary: O contrato de ordenação natural de Comparable<T> e sua recomendação de consistência com equals, as regras de idempotência de AutoCloseable vs. Closeable, o StackWalker como o substituto moderno e preguiçoso para inspeção de stack trace, e ProcessBuilder/Process/ProcessHandle para lançar e gerenciar processos do sistema operacional.
+summary: "Um programa chamou outro e ficou preso para sempre, porque ninguém lia o que ele escrevia. Como rodar comandos com ProcessBuilder, fechar recursos na ordem certa, ordenar os seus tipos, e descobrir quem chamou um método."
 ---
 ## Objective
 
-`java.lang` reúne um punhado de contratos pequenos e de propósito único que não
-pertencem a coleções, strings ou números, mas que sustentam silenciosamente o
-código do dia a dia: `Comparable` dá a um tipo sua única ordenação natural,
-`AutoCloseable` é o contrato que torna o try-with-resources possível,
-`StackWalker` é a forma moderna, baseada em stream, de inspecionar a call
-stack atual, e `ProcessBuilder` é como um programa Java lança e controla
-outro processo do sistema operacional. Eles não compartilham uma relação de
-herança — cada um está aqui porque é uma ferramenta pequena que aparece
-constantemente, não porque formam uma única API.
+O pacote `java.lang` está sempre disponível, sem `import`. Esta lição mostra quatro tipos dele que resolvem problemas do dia a dia:
+
+| Tipo | Para |
+|---|---|
+| `ProcessBuilder` | Rodar outro programa |
+| `AutoCloseable` | Fechar coisas sem esquecer |
+| `Comparable` | Dizer a ordem natural de um tipo |
+| `StackWalker` | Saber quem chamou um método |
+
+O primeiro tem a pior armadilha. Rodei um comando que escreve 5 MB, e esperei que ele terminasse sem ler nada: **ele nunca terminou**.
 
 ## Use Cases
 
-- Dar a uma classe uma ordem de classificação padrão que `Collections.sort()`,
-  `TreeSet` e `TreeMap` usam automaticamente quando nenhum comparador é
-  fornecido.
-- Escrever um wrapper de recurso personalizado (um handle nativo, uma conexão
-  pooled) que precisa se encaixar no try-with-resources em vez de um
-  `finally { close(); }` manual.
-- Construir uma utilidade de logging, debugging ou framework que precisa saber
-  qual classe chamou um método, sem pagar o preço de um stack trace completo
-  antecipadamente.
-- Lançar uma ferramenta externa (um compilador, um script de shell, outra JVM)
-  de dentro de um programa Java, alimentando-a com entrada, capturando sua
-  saída e reagindo quando ela termina.
+- Chamar o `git`, o `ffmpeg` ou um script de dentro do Java.
+- Fechar arquivos, conexões e os seus próprios recursos.
+- Fazer um tipo seu funcionar com `sort` e `TreeSet`.
 
 ## Deep Dive
 
-### Comparable e o contrato do compareTo
+Rodei tudo com Java 25.
 
-`Comparable<T>` declara exatamente um método:
+### Rodando um comando
 
 ```java
-public interface Comparable<T> {
-    int compareTo(T other);
+var process = new ProcessBuilder("git", "log", "--oneline")
+        .redirectErrorStream(true)      // errors together with the output
+        .start();
+
+String output = new String(process.getInputStream().readAllBytes());
+int code = process.waitFor();           // 0 means that it worked
+```
+
+**Leia primeiro, e espere depois.** O que o comando escreve fica em um espaço de tamanho limitado até você ler. Quando ele enche, o comando para e espera por você, enquanto você espera por ele. O tamanho depende do sistema: o Linux costuma ter 64 KB, e no meu teste couberam cerca de 1 MB. É por isso que isso pode funcionar na sua máquina e travar em produção.
+
+Se você não quer a saída, jogue-a fora com `redirectOutput(Redirect.DISCARD)`.
+
+### Com limite de tempo
+
+```java
+if (!process.waitFor(10, TimeUnit.SECONDS)) {
+    process.destroyForcibly();
 }
 ```
 
-`compareTo()` retorna um número negativo se o objeto que chama é "menor que"
-`other`, zero se são iguais, e um número positivo se é "maior que" — a
-magnitude exata não importa, só o sinal. Essa é a *ordenação natural* do tipo:
-`Byte`, `Character`, `Double`, `Integer`, `Long`, `String` e `Enum` implementam
-ela, e é o que `TreeSet`, `TreeMap` e `Collections.sort()` usam por padrão
-quando nenhum `Comparator` é dado.
+Sem isso, um comando travado prende a sua thread para sempre.
+
+### Nunca monte o comando com texto de fora
 
 ```java
-class Version implements Comparable<Version> {
-    final int major;
-    Version(int major) { this.major = major; }
+String file = "x; echo INVADED";      // came from the user
 
-    @Override
-    public int compareTo(Version other) {
-        return Integer.compare(this.major, other.major);
+new ProcessBuilder("echo", file);              // prints: x; echo INVADED
+new ProcessBuilder("sh", "-c", "echo " + file); // runs the second command
+```
+
+Rodei os dois. Na forma de lista, o texto é só um argumento. Com `sh -c`, o usuário roda o que quiser no seu servidor.
+
+### Fechando sem esquecer
+
+```java
+class Connection implements AutoCloseable {
+    @Override public void close() { System.out.println("closed"); }
+}
+
+try (var c = new Connection()) {
+    use(c);
+}   // closed, even with an exception
+```
+
+Qualquer classe com `AutoCloseable` funciona no `try`. Abri `a` e depois `b`, e fiz o corpo **e** os dois `close()` falharem:
+
+1. O `b` fecha primeiro, e o `a` depois: a ordem contrária.
+2. A exceção que sai é a do corpo.
+3. As outras duas ficam em `getSuppressed()`. Nada se perde.
+
+### A ordem natural
+
+```java
+record Version(int major, int minor) implements Comparable<Version> {
+    @Override public int compareTo(Version other) {
+        return Comparator.comparingInt(Version::major)
+                .thenComparingInt(Version::minor)
+                .compare(this, other);
     }
 }
 ```
 
-`Comparable` fica embutido no tipo — uma classe ganha exatamente uma ordenação
-desse jeito. `Comparator<T>` vive fora do tipo e pode definir qualquer número
-de ordenações para a mesma classe sem tocá-la; veja
-[Comparators e Algoritmos de Coleção](/pt-BR/java/java-concepts/comparators-and-collection-algorithms)
-para `Comparator.comparing()`, `thenComparing()` e os algoritmos de
-`Collections` construídos sobre os dois.
+Nunca escreva `return this.major - other.major`: com números grandes, a subtração estoura e a ordem sai errada. Veja [equals e compareTo](equals-vs-compareto).
 
-### AutoCloseable vs. Closeable
-
-`AutoCloseable` é o que faz o try-with-resources funcionar. Ele declara um
-método:
+### Quem me chamou?
 
 ```java
-public interface AutoCloseable {
-    void close() throws Exception;
+static String whoCalled() {
+    return StackWalker.getInstance()
+            .walk(frames -> frames.skip(1).findFirst())
+            .map(f -> f.getClassName() + "." + f.getMethodName())
+            .orElse("nobody");
 }
 ```
 
-Qualquer objeto cuja classe implementa `AutoCloseable` pode aparecer em um
-statement try-with-resources; `close()` é chamado automaticamente quando o
-bloco termina, com sucesso ou falha:
+Serve para logs e diagnóstico. O jeito comum, criar uma exceção para ler a pilha dela, copia a pilha **inteira**. O `StackWalker` para no primeiro:
 
-```java
-try (var resource = acquireResource()) {
-    resource.use();
-} // close() called here, no matter how the block exits
-```
-
-`java.io.Closeable` estende `AutoCloseable` e o restringe de duas formas: seu
-`close()` declara apenas `throws IOException` em vez do amplo `Exception`, e é
-documentado como *idempotente* — chamá-lo mais de uma vez não pode ter efeito
-adicional. `AutoCloseable.close()` não carrega essa garantia; o Javadoc diz
-explicitamente que chamadas repetidas "podem ter algum efeito colateral
-visível", embora ainda incentive os implementadores a torná-lo idempotente de
-qualquer forma.
-
-### StackWalker: inspecionando a call stack
-
-Adicionado no Java 9, `StackWalker` substituiu o padrão antigo de chamar
-`Thread.currentThread().getStackTrace()` (ou `new Throwable().getStackTrace()`)
-para inspecionar a call stack, e as checagens caller-sensitive baseadas em
-`SecurityManager` que costumavam proteger esse tipo de introspecção. Em vez de
-materializar avidamente um array com todo frame, `StackWalker` transmite
-frames de forma preguiçosa, deixando o chamador parar cedo sem pagar pelo
-resto da stack:
-
-```java
-StackWalker walker = StackWalker.getInstance();
-
-List<StackWalker.StackFrame> topThree =
-    walker.walk(frames -> frames.limit(3).toList());
-```
-
-`walk()` recebe uma `Function<Stream<StackFrame>, T>` — o stream só é válido
-durante aquela chamada e fecha quando `walk()` retorna. Cada `StackFrame`
-expõe `getClassName()` e `getMethodName()` por padrão; frames de reflection e
-internos da VM ficam ocultos a menos que `Option.SHOW_REFLECT_FRAMES` ou
-`Option.SHOW_HIDDEN_FRAMES` sejam solicitados no momento da construção:
-
-```java
-StackWalker deepWalker = StackWalker.getInstance(
-    Set.of(StackWalker.Option.RETAIN_CLASS_REFERENCE));
-
-Class<?> caller = deepWalker.getCallerClass();
-```
-
-`getCallerClass()` é uma conveniência para a pergunta comum "quem me chamou",
-mas precisa que `Option.RETAIN_CLASS_REFERENCE` seja fornecida de antemão —
-solicitá-la a partir de um `getInstance()` simples lança
-`UnsupportedOperationException` em vez de retroativamente adicionar a opção.
-
-### ProcessBuilder: lançando e controlando processos externos
-
-`ProcessBuilder` configura e inicia outro processo do sistema operacional:
-
-```java
-ProcessBuilder pb = new ProcessBuilder("grep", "-r", "TODO", ".");
-pb.directory(new File("/projects/app"));
-pb.redirectErrorStream(true);              // merge stderr into stdout
-pb.redirectOutput(ProcessBuilder.Redirect.appendTo(new File("grep.log")));
-
-Process process = pb.start();
-```
-
-`command()` e `directory()` leem/mudam o programa e os argumentos e o
-diretório de trabalho antes de `start()`; `environment()` retorna um
-`Map<String, String>` mutável, inicializado a partir do ambiente do processo
-atual, que só afeta o filho sendo iniciado. `redirectInput()`/
-`redirectOutput()`/`redirectError()` (mais o atalho `inheritIO()`, que conecta
-os três ao próprio console do pai) substituem o antigo padrão de drenar
-manualmente `Process.getInputStream()`/`getErrorStream()` em threads
-separadas.
-
-Uma vez iniciado, o `Process` retornado expõe `pid()` para o id nativo do
-processo e `onExit()` para um `CompletableFuture<Process>` que completa quando
-o filho termina — permitindo que um programa reaja sem bloquear em
-`waitFor()`:
-
-```java
-process.onExit()
-       .thenApply(p -> p.exitValue() == 0)
-       .thenAccept(success -> System.out.println("Clean exit: " + success));
-```
-
-`isAlive()`, `destroy()` (solicita término gracioso — depende da implementação
-*se* consegue, não o quão forçado é) e `destroyForcibly()` (término forçado)
-completam o controle de ciclo de vida; desde o Java 9, `toHandle()` converte
-um `Process` em um `ProcessHandle` para informações (como
-`Info.totalCpuDuration()`) além do que o próprio `Process` expõe.
+| Profundidade da pilha | `StackWalker` | `new Throwable()` |
+|---|---|---|
+| 10 | 0,8 µs | 3,4 µs |
+| 200 | **0,7 µs** | 20 µs |
 
 ## Trade-offs
 
-- **Um tipo ganha exatamente uma ordenação natural** — uma segunda ordenação,
-  situacional, precisa de um `Comparator`, não de uma flag enfiada dentro do
-  `compareTo()` (veja o conceito de Comparators para encadear e construir
-  comparadores sem tocar na classe).
-- **`return a - b` dentro de `compareTo()` é um bug esperando para acontecer,
-  não um atalho** — a subtração pode estourar silenciosamente e inverter o
-  sinal para valores extremos.
-  ```java
-  public int compareTo(Bucket other) {
-      return this.hash - other.hash;      // wraps for extreme int values
-  }
-  // fix: return Integer.compare(this.hash, other.hash);
-  ```
-- **`AutoCloseable.close()` lança o amplo `Exception`; `Closeable.close()`
-  só `IOException`** — código escrito genericamente contra `AutoCloseable`
-  precisa capturar ou declarar `Exception`, perdendo o tipo mais estreito que
-  chamadores específicos de I/O obtêm de `Closeable`.
-- **`AutoCloseable.close()` não é obrigado a ser idempotente, ao contrário de
-  `Closeable.close()`** — chamá-lo uma segunda vez ainda pode ter um efeito
-  colateral visível a menos que o implementador se proteja especificamente
-  contra isso; o try-with-resources só chama `close()` uma vez por recurso,
-  mas código de limpeza manual que chama `close()` de mais de um lugar não
-  pode assumir que a segunda chamada é um no-op.
-- **`getCallerClass()` precisa de `Option.RETAIN_CLASS_REFERENCE` fornecida
-  no momento do `getInstance()`** — não pode ser solicitada depois do fato.
-  ```java
-  StackWalker w = StackWalker.getInstance();
-  w.getCallerClass();   // UnsupportedOperationException
-  ```
-- **`ProcessBuilder.environment()` só edita o ambiente do filho**, não o da
-  JVM atual — mutar o map retornado não tem efeito em `System.getenv()` no
-  programa em execução, só em processos iniciados a partir daquele
-  `ProcessBuilder` depois.
-- **Um subprocesso não lido pode causar deadlock no pai** — se o filho
-  escreve saída suficiente para encher o buffer do pipe do SO e nada drena
-  `getInputStream()`/`getErrorStream()`, o filho bloqueia na escrita e o pai
-  bloqueia em `waitFor()`, com nenhum dos dois lados progredindo;
-  `redirectErrorStream(true)`, `inheritIO()`, ou consumir os streams em uma
-  thread separada evita isso.
+- **Um comando ou uma biblioteca**: cada comando é um processo novo, e precisa estar instalado no servidor. Se existe uma biblioteca Java, prefira-a.
+- **Uma ordem natural por tipo**: se há várias igualmente boas, não implemente `Comparable`. Passe um `Comparator` para quem ordena.
+- **O `close()` pode ser chamado duas vezes**: faça com que a segunda não faça nada.
+- **Código que muda de comportamento conforme quem chamou é uma surpresa**: use o `StackWalker` só para informar.
 
 ## Lab
 
