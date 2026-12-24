@@ -1,147 +1,121 @@
 ---
-version: 1.1
-updatedAt: 2026-10-09
+version: 1.2
+updatedAt: 2026-12-24
 title: Java Flight Recorder: Profiling de Produção com Baixo Overhead
-summary: Como a gravação baseada em eventos do JFR, com overhead abaixo de 1%, permite fazer profile de um JVM de produção ao vivo continuamente, e como controlá-lo inteiramente pela linha de comando.
+summary: "Qual método mais usa CPU em produção? O Java já sabe: é só perguntar ao Flight Recorder. Como gravar sem parar a aplicação, ler no terminal, e registrar os seus próprios eventos."
 ---
 ## Objective
 
-Entender o Java Flight Recorder (JFR): um profiler embutido no JVM, baseado em eventos, projetado para rodar em produção continuamente com overhead abaixo de 1%, para que você tenha dados reais do incidente em vez de tentar reproduzi-lo depois.
+O **Java Flight Recorder** (JFR) é como a caixa-preta de um avião: ele vem dentro do Java, e registra o que acontece enquanto a aplicação trabalha. Perguntei a ele quais métodos mais usavam CPU em uma pequena loja de teste:
+
+```text
+Method                                                          Samples Percent
+--------------------------------------------------------------- ------- -------
+Shop.tax(long)                                                      113  66.86%
+jdk.internal.util.DecimalDigits.uncheckedGetCharsLatin1(...)         48  28.40%
+```
+
+Dois terços do tempo estão no cálculo do imposto. O segundo é a conversão de números em texto, ao montar o recibo.
+
+Esta lição mostra como chegar a essa resposta na sua aplicação.
 
 ## Use Cases
 
-- Diagnosticar uma lentidão intermitente em produção sem anexar um profiler de sampling pesado que perturba a própria medição.
-- Descartar automaticamente uma gravação quando algo dá errado (uma requisição que leva mais de 5 minutos, um pico inesperado de exceptions) em vez de torcer para pegar o momento ao vivo.
-- Ler o conteúdo de uma gravação a partir de um container headless ou ambiente de CI onde nenhuma ferramenta gráfica está disponível.
+- A CPU está alta em produção, e isso não acontece na sua máquina.
+- Descobrir o que causou uma lentidão que durou 2 minutos.
+- Medir algo do negócio, como quanto demora cada compra.
 
 ## Deep Dive
 
-### Profiling baseado em eventos, não só sampling
+Rodei tudo com Java 25.
 
-O JFR funciona registrando *eventos* — uma thread bloqueada esperando um lock, uma pausa de GC, uma alocação de objeto que ultrapassa um limite de tamanho, um method amostrado como em execução no momento — num stream, seja mantido num buffer circular em memória ou escrito num arquivo. Como está embutido no próprio JVM em vez de anexado externamente, ele consegue capturar coisas que um profiler externo não vê de forma barata, como os limites exatos de uma pausa de GC e eventos de compilação JIT, a um custo projetado para ficar abaixo de 1% do throughput da aplicação por padrão.
+### Gravando
 
-### Gravação contínua vs. de duração fixa
+```bash
+# desde o início da aplicação
+java -XX:StartFlightRecording:filename=app.jfr -jar app.jar
 
-```
-Duração fixa    — inicia a gravação, roda um teste de carga ou reproduz um cenário, para.
-                  Melhor para análise *proativa*: você sabe quando o trabalho interessante acontece.
-
-Contínua        — sempre rodando, buffer circular mantém só os eventos mais recentes dentro de um
-                  orçamento de tamanho/tempo. Melhor para análise *reativa*: descarte o conteúdo do
-                  buffer no momento em que algo der errado, e você já tem dados de logo antes de
-                  acontecer — sem precisar reproduzir o problema sob demanda.
+# em uma que já está rodando
+jcmd <pid> JFR.start duration=60s filename=/tmp/app.jfr
 ```
 
-### Iniciando uma gravação com jcmd
+Você não precisa reiniciar nem instalar nada.
 
-A forma mais portável de controlar o JFR — funciona identicamente numa workstation ou via SSH dentro de um container — é o `jcmd` contra o process id de um JVM em execução:
+### Lendo no terminal
 
-```
-% jcmd <pid> JFR.start name=diag duration=60s filename=recording.jfr
-% jcmd <pid> JFR.check                     # lista gravações ativas
-% jcmd <pid> JFR.dump name=diag filename=snapshot.jfr   # descarrega uma gravação contínua sob demanda
-% jcmd <pid> JFR.stop name=diag
+```bash
+jfr view hot-methods app.jfr
 ```
 
-`-XX:StartFlightRecording=<options>` inicia uma gravação desde o momento em que o JVM sobe, o que é o que você quer quando o comportamento interessante pode ser o próprio startup, não só o regime permanente.
+| Visão | Responde |
+|---|---|
+| `hot-methods` | Para onde vai a CPU |
+| `gc-pauses` | Quanto tempo o coletor parou a aplicação |
+| `allocation-by-site` | Quem cria mais objetos |
 
-### Lendo uma gravação sem GUI: `jfr view`
+No meu teste, o `gc-pauses` mostrou 32 pausas, 33 ms no total. Para ver gráficos, abra o arquivo no programa **JDK Mission Control**.
 
-O `jfr view` agrega eventos em tabelas prontas, então a primeira olhada num arquivo `.jfr` é um comando no terminal. `jfr summary` mostra quais tipos de evento existem, `jfr view all-views` lista os views do seu JDK, e o nome de um view pode ser trocado por qualquer nome de tipo de evento:
+### Quanto custa
 
+Rodei o teste 3 vezes com ele e 3 sem:
+
+| | Tempo do meio |
+|---|---|
+| Sem JFR | 1.060 ms |
+| Com JFR | 1.107 ms |
+
+Cerca de 4%, em um caso extremo: o próprio teste registrou 60 mil eventos seus nesse segundo. A documentação fala em menos de 1% com a configuração padrão, em aplicações comuns.
+
+### Gravando sempre
+
+Como custa pouco, dá para deixá-lo ligado. Ele guarda só a parte mais recente, e você salva quando algo acontece:
+
+```bash
+java -XX:StartFlightRecording:maxage=30m,maxsize=200m -jar app.jar
+
+jcmd <pid> JFR.dump filename=/tmp/problem.jfr
 ```
-$ jfr summary recording.jfr              # tipos de evento e contagens
-$ jfr view all-views recording.jfr       # todos os views que este JDK conhece
-$ jfr view hot-methods recording.jfr     # onde o tempo amostrado foi parar
-$ jfr view gc-pauses recording.jfr
-$ jfr view allocation-by-site recording.jfr
-$ jfr view contention-by-site recording.jfr
-```
 
-Como a saída é texto puro (e `jfr print --json` entrega dados estruturados), uma gravação também pode ser entregue a um script, ou a um agente de IA, para análise sem nenhuma sessão do Mission Control.
+É o melhor uso dele: quando alguém avisa da lentidão, os dados já estão lá.
 
-### Seus próprios eventos: telemetria da aplicação pelo mesmo mecanismo
-
-Uma aplicação pode emitir eventos que caem na mesma gravação, com os mesmos timestamps e informações de thread dos eventos da própria JVM. Estenda `jdk.jfr.Event`, marque os campos e envolva o trabalho com `begin()` e `commit()`:
+### Os seus próprios eventos
 
 ```java
-import jdk.jfr.*;
-
-@Name("shop.OrderPlaced")
-@Label("Order Placed")
-@Category("Shop")
-@StackTrace(false)
-class OrderPlaced extends Event {
-    @Label("Order Id") long orderId;
-    @Label("Items") int items;
+@Name("shop.Checkout")
+class Checkout extends jdk.jfr.Event {
+    int items;
 }
 
-static void place(long id, int items) throws InterruptedException {
-    OrderPlaced e = new OrderPlaced();
-    e.begin();
-    Thread.sleep(items * 5L);        // o trabalho real
-    e.orderId = id;
-    e.items = items;
-    e.commit();                      // duração = momento do commit menos momento do begin
-}
+var event = new Checkout();
+event.begin();
+processOrder(order);
+event.items = order.size();
+event.commit();
 ```
 
-```
-$ java -XX:StartFlightRecording=filename=orders.jfr Orders.java
-$ jfr view shop.OrderPlaced orders.jfr
-
-Start Time Duration Event Thread Stack Trace Order Id Items
----------- -------- ------------ ----------- -------- -----
-15:48:46    11.3 ms main         N/A                1     2
-15:48:46    18.8 ms main         N/A                2     3
-15:48:46    25.1 ms main         N/A                3     4
+```bash
+jfr view shop.Checkout app.jfr
 ```
 
-### Onde foram o tempo e a CPU: novidades do JDK 25
+Cada compra aparece com o seu tempo e o número de itens, ao lado das pausas do coletor. Quando o evento não está sendo gravado, ele não custa quase nada.
 
-Três JEPs do JDK 25 aumentam o quanto uma gravação diz sobre o código:
+### Cronometrar um método, sem mudar o código
 
-- **Cooperative sampling (JEP 518)** muda como o sampler captura stacks: ele registra apenas o program counter e o stack pointer, e a própria thread alvo monta seu stack trace no próximo safepoint. Isso substitui as heurísticas de percorrer a stack que a thread do sampler usava.
-- **CPU-time profiling (JEP 509, experimental, só Linux)** amostra cada thread que executa código Java em intervalos fixos de tempo de *CPU*, usando o timer de CPU do kernel, e atribui o tempo gasto em código nativo ao método Java chamador. O evento vem desligado por padrão:
+Novo no Java 25:
 
+```bash
+java '-XX:StartFlightRecording:filename=app.jfr,method-timing=Shop::receipt' -jar app.jar
+jfr view method-timing app.jfr
 ```
-$ java -XX:StartFlightRecording=jdk.CPUTimeSample#enabled=true,filename=profile.jfr -jar app.jar
-$ jfr view cpu-time-hot-methods profile.jfr
-```
 
-- **Method timing e tracing (JEP 520)** instrumenta os métodos que você nomeia e reporta contagem exata de invocações e tempo mínimo, médio e máximo (`jdk.MethodTiming`), ou um evento com stack trace por chamada (`jdk.MethodTrace`). Os alvos são `classe`, `classe::metodo`, `::metodo` ou `@anotacao`, separados por ponto e vírgula:
-
-```
-$ java -XX:StartFlightRecording=filename=orders.jfr,method-timing=Orders::place Orders.java
-$ jfr view method-timing orders.jfr
-
-Timed Method            Invocations Minimum Time Average Time Maximum Time
------------------------ ----------- ------------ ------------ ------------
-Orders.place(long, int)          40  6.270000 ms 23.100000 ms 40.500000 ms
-
-$ jcmd <pid> JFR.start method-timing=@jakarta.ws.rs.GET    # numa JVM em execução
-```
+Ele respondeu: 7 mil chamadas, média de 0,013 ms, e a mais lenta com 3,8 ms.
 
 ## Trade-offs
 
-- **Overhead abaixo de 1% é um padrão, não uma garantia** — isso vale para o conjunto de eventos e limites padrão; habilitar mais tipos de evento (especialmente profiling de alocação com um limite baixo) troca overhead de volta por detalhe, então trate "o quanto estou habilitando" como um controle de verdade, não algo para maximizar por padrão.
-- **Eventos customizados são baratos de desligar e não são grátis de ligar**: um tipo de evento desligado foi projetado para custar muito pouco, mas, ligado, cada `commit()` grava um registro. Chame `end()` e proteja a computação cara de campos com `shouldCommit()`, que é falso quando o evento está desabilitado ou sua duração está abaixo do limite configurado:
-
-```java
-OrderPlaced e = new OrderPlaced();
-e.begin();
-// ... trabalho ...
-e.end();
-if (e.shouldCommit()) {          // falso se desabilitado ou abaixo do limite de duração
-    e.orderId = id;              // só agora paga para preencher os campos
-    e.commit();
-}
-```
-
-- **CPU-time sampling é experimental e só roda em Linux; method timing instrumenta bytecode**: `jdk.CPUTimeSample` só está disponível em Linux, e um filtro amplo de method timing (um pacote inteiro, ou uma anotação comum) instrumenta muitos métodos de uma vez, então gasta overhead como qualquer outro detalhe que você habilita. Nomeie os poucos métodos que você suspeita.
-
-- **O buffer circular de uma gravação contínua só guarda o passado *recente*** — dimensionado por `maxage`/`maxsize`, então é excelente para "algo acabou de dar errado, descarregue os últimos minutos", mas inútil para um incidente que aconteceu horas antes de alguém pensar em olhar, a menos que o buffer tenha sido dimensionado generosamente o suficiente para cobrir essa janela.
-- **Book vs today**: no JDK 8, o JFR exigia tanto `-XX:+UnlockCommercialFeatures` quanto `-XX:+FlightRecorder` porque era um recurso licenciado exclusivo da Oracle — **nada disso se aplica mais**. O JFR é totalmente open source e está disponível em toda build mainstream do JDK desde o JDK 11, e em JDKs atuais `jcmd <pid> JFR.start` funciona sem nenhuma flag de unlock. Também pouco enfatizado pelo enquadramento do livro, centrado em GUI: a **ferramenta de CLI `jfr`** empacotada (`jfr print`, `jfr summary`) permite inspecionar o conteúdo de um arquivo `.jfr` direto do terminal — sem precisar da GUI do Java Mission Control — o que importa mais hoje do que em 2020, já que containers headless e pipelines de CI são um lugar muito mais comum para estar depurando um JVM do que um desktop com GUI disponível.
+- **Ele tira amostras**: olha as threads de tempos em tempos. Uma gravação rápida pode perder um método pouco usado. Grave por pelo menos um minuto, com carga.
+- **O arquivo tem dados privados**: propriedades do sistema e variáveis de ambiente vão nele, e podem incluir senhas. Cuidado com quem você o compartilha.
+- **Ele vê uma aplicação**: para seguir uma requisição por vários serviços, use rastreamento.
+- **Gráficos detalhados da CPU**: para código nativo e o sistema operacional, veja o [async-profiler](async-profiler-and-flame-graphs).
 
 ## Documentation Links
 
