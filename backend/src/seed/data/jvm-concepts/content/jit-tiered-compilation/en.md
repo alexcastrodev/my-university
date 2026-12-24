@@ -1,54 +1,76 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand how the JVM turns bytecode into native machine code while the program is already running — why it deliberately waits before compiling, what makes a piece of code "hot," and how the JVM combines a fast-starting compiler with a slower, smarter one instead of picking just one.
+A Java program starts slow and becomes fast by itself. The JVM first interprets the code, and then compiles the parts that run the most. This lesson shows this happening, with numbers, and what it changes in your day to day.
 
 ## Use Cases
 
-- Explaining a "slow first request" or a benchmark's warm-up period as expected JIT behavior, not a bug.
-- Reading `-XX:+PrintCompilation` output or JIT-related JFR events to see what got compiled, when, and at which tier.
-- Deciding whether a short-lived CLI tool or a long-running service benefits more from startup speed or peak throughput — and picking the right compilation strategy for each.
+- Explain why the first requests after a deploy are slow.
+- Avoid measuring performance in the wrong way.
+- Understand why code became slower after a change that seems innocent.
 
 ## Deep Dive
 
-### Bytecode: compiled enough to be portable, interpreted enough to be fast
+I ran everything with JDK 25, on a computer with 14 cores.
 
-`javac` doesn't compile Java straight to a CPU's native instructions the way a C++ compiler does — it compiles to bytecode, a portable intermediate format the JVM then runs. That's what makes "just-in-time" possible: because the `java` binary is executing an idealized instruction set rather than source line-by-line, it can compile that bytecode into real machine code *while the program runs*, mixing an interpreted language's portability with a compiled language's speed.
+### See it happening
 
-### Why the JVM waits: hot spots and profile-guided optimization
+I called a small function 100,000 times per round:
 
-The JVM doesn't compile a method the first time it runs — it interprets it first, for two reasons. First, compiling code that only executes once is wasted work; interpreting it once is cheaper than compiling and then running it once. Second, and more interestingly, running code first lets the JVM *observe* it before deciding how to optimize it.
+| Round | Time |
+|---|---|
+| 1 | 1,107 µs |
+| 2 | 669 µs |
+| 5 | 170 µs |
+| 20 or more | 55 µs |
 
-The classic example is `equals()`. Every object inherits it, and it's usually overridden, so a naive call requires a dynamic lookup of which `equals()` implementation actually applies. If the JVM notices that, every time this call site executes, the argument is always a `String`, it can compile a version that calls `String.equals()` directly — skipping the lookup entirely. That optimization is only possible *after* watching the code run for a while; an ahead-of-time compiler with no runtime profile can't make it. (If a later call passes something other than a `String`, the JVM deoptimizes that compiled code and recompiles to handle the new case.)
+The same code became **20 times** faster. With the compilation turned off (`-Xint`), all the rounds took about 1,700 µs.
 
-### C1 and C2, unified by tiered compilation
+### The steps
 
-The JVM actually ships two JIT compilers, historically called the client compiler (C1) and server compiler (C2):
+1. **Interpreter:** executes the bytecode one instruction at a time. It starts immediately.
+2. **C1:** compiles quickly, with few improvements, and counts how the code is used.
+3. **C2:** compiles slowly, with many improvements, based on what was counted.
+
+Only what runs a lot is compiled. The rest is not worth the cost. To see it, use `-XX:+PrintCompilation`:
 
 ```
-C1 — compiles sooner, less aggressively. Faster to produce code, so it wins during startup/warm-up.
-C2 — waits longer, gathers more runtime profile data, produces more heavily optimized code.
-     Wins once a method is hot enough that the extra optimization pays for itself.
+12    8       3       Jit::price (20 bytes)
+12    9       4       Jit::price (20 bytes)
+12    8       3       Jit::price (20 bytes)   made not entrant: not used
 ```
 
-Older JVMs made you choose one compiler for the whole run via `-client`/`-server` flags (both are no-ops today). Modern JVMs use **tiered compilation** instead: every method starts interpreted, gets promoted to C1-compiled once it's warm, and gets promoted again to C2-compiled once it's hot enough to justify the extra optimization time — the JVM gets C1's fast startup *and* C2's peak throughput from the same run, without you having to choose. It's on by default; `-XX:-TieredCompilation` turns it off.
+The third column is the level: 3 is C1, 4 is C2. The last line is not an error: the version of C1 was discarded because a better one is ready.
+
+### C2 bets, and can lose
+
+I added the area of 1,000 shapes:
+
+| List | Time per sum |
+|---|---|
+| only squares | 644 ns |
+| squares, circles and triangles | 1,490 ns |
+| only squares, **after** seeing the three types | 1,426 ns |
+
+While there was only one type, C2 bet on it and put the calculation directly in the place of the call. When another type appeared, it discarded this version (`made not entrant: uncommon trap`) and made a more general one. The fast version did not return.
+
+Do not avoid interfaces because of this. It matters only in loops that run millions of times.
+
+### What this changes for you
+
+- **After a deploy,** the first requests are slower. Make some calls before receiving real users, and release the traffic little by little.
+- **In a container with little CPU,** the compilation competes with your code, and the slow period lasts longer.
+- **When measuring,** discard the first rounds. Better: use JMH (see `microbenchmarking-and-jmh`).
+- **In a command that lasts one second,** almost everything runs interpreted.
 
 ## Trade-offs
 
-- **Every JVM process pays a warm-up cost** — the first requests hit interpreted (or C1) code before C2 has had a chance to compile the hot paths, which is exactly why a benchmark that only runs a loop once measures interpreter speed, not steady-state throughput:
-
-  ```java
-  // Running this once tells you almost nothing about production performance —
-  // the JIT hasn't had a chance to compile the hot inner loop yet.
-  long start = System.nanoTime();
-  doExpensiveWork();
-  System.out.println(System.nanoTime() - start);
-  ```
-- **The code cache has a fixed size, and a full cache silently stops compilation** — once `-XX:ReservedCodeCacheSize` is exhausted, the JVM logs a warning and falls back to running everything interpreted, which reads like a mysterious slowdown if you don't know to look for that specific message.
-- **Book vs today**: the book (2nd ed., 2020) covers `jaotc`-based ahead-of-time compilation as an "experimental JDK 11 feature" for avoiding warm-up in long-startup REST servers — **`jaotc` and AOT compilation were removed entirely in JDK 17** (JEP 410), so that specific tool no longer exists on any current JDK. What actually solved this problem in production since then is **GraalVM Native Image**, which the book describes as an "Early Adopter" feature producing genuinely fast-starting native binaries at the cost of some peak-throughput optimization and a list of reflection/dynamic-class-loading limitations — that part is still accurate, but native image has since gone fully mainstream via first-class support in Spring Boot 3 (`spring-boot:build-image`, Spring AOT processing) and frameworks built around it from the start (Quarkus, Micronaut), specifically because serverless and fast-autoscaling deployments make JIT warm-up cost a bigger deal today than it was in 2020, not a smaller one.
+- **Do not change the compilation options without measuring.** The default is good for almost everything.
+- **`-XX:TieredStopAtLevel=1`** uses only C1. It starts well and uses less memory, but heavy code does not reach the maximum speed. It can serve for short commands.
+- **Small methods help.** The compiler places them inside those that call them, which allows more improvements.
 
 ## Documentation Links
 

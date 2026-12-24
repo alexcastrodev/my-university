@@ -1,80 +1,88 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 title: "Internals do G1: Regiões, Objetos Humongous e Evacuation Failure"
-summary: "Como o G1 organiza o heap em regiões em vez de gerações fixas, por que uma alocação de 1MB+ pode pular o eden e cair direto na old generation, e como ler uma linha de log de GC o suficiente para distinguir uma young collection saudável de uma evacuation failure."
+summary: Como o G1 divide a memória, por que arrays um pouco maiores que meia região desperdiçam metade do heap e o que fazer quando não há para onde copiar.
 ---
 ## Objective
 
-Entender como o G1 de fato organiza e coleta o heap — regiões em vez de gerações fixas, objetos humongous e o ciclo de marcação concorrente — o suficiente para ler um log de GC linha por linha e distinguir uma evacuation failure real de uma young collection saudável.
+O G1 é o coletor de lixo padrão em servidores. Ele divide a memória em pedaços iguais, chamados de **regiões**. Esta lição explica como isso funciona e mostra dois problemas que medi: objetos grandes que desperdiçam metade da memória e a coleta que não tem mais para onde copiar.
 
 ## Use Cases
 
-- Explicar um pico de latência p99 que não tem query lenta correspondente, nem deploy, nem código fazendo mais trabalho — porque a requisição não estava fazendo mais trabalho, ela foi parada.
-- Diagnosticar um serviço que aloca buffers na escala de megabytes (parsing de arquivos, payloads JSON grandes, importações em lote) e descobrir que esses buffers estão silenciosamente caindo na old generation.
-- Distinguir `MaxGCPauseMillis` e `-XX:G1HeapRegionSize` da década de conselhos de tuning de G1 da era JDK 8 que ativamente combatem o modelo adaptativo no JDK 17+.
+- Entender por que a memória acabou com "metade livre".
+- Ler `Humongous` e `Evacuation Failure` no log.
+- Decidir o tamanho do heap.
 
 ## Deep Dive
 
-### Regiões em vez de gerações fixas
+Rodei tudo com o JDK 25 e um heap de 256 MB.
 
-O G1 divide o heap inteiro em regiões de tamanho igual — uma potência de dois escolhida por ergonomia para que existam aproximadamente 2.048 delas, limitadas entre 1 MB e 32 MB. Um heap de 4 GB ganha regiões de 2 MB. Gerações ainda existem, mas como um *rótulo* numa região em vez de um lugar fixo: a qualquer momento uma região é eden, survivor, old, humongous ou free, e seu papel muda ao longo do tempo. Como as gerações não são contíguas, o G1 pode coletar um subconjunto arbitrário de regiões numa única pausa — o subconjunto com mais garbage pelo menor trabalho — em vez de um espaço inteiro. Essa escolha de subconjunto é toda a ideia do "Garbage-First".
+### As regiões
+
+Cada região é para objetos novos (eden), para os que sobreviveram (survivor) ou para os antigos (old). Em uma coleta, o G1 **copia** o que está vivo para regiões vazias e libera as antigas inteiras. Por isso ele sempre precisa de algum espaço livre.
+
+Por padrão, o tamanho da região depende do heap:
+
+| `-Xmx` | Região |
+|---|---|
+| 1 GB | 1 MB |
+| 4 GB | 2 MB |
+| 16 GB | 8 MB |
+| 32 GB | 16 MB |
+
+### Objetos grandes desperdiçam memória
+
+Um objeto com metade de uma região ou mais é **humongous**. Ele ocupa regiões inteiras, e ninguém usa o que sobra. Com regiões de 1 MB:
+
+| Tamanho de cada array | Quantos cabem | Memória útil |
+|---|---|---|
+| 500 KB | 508 | 248 MB |
+| **520 KB** | **254** | **128 MB** |
+| 1.000 KB | 254 | 248 MB |
+| **1.100 KB** | **127** | **136 MB** |
+
+Com 20 KB a mais por array, **metade** da memória sumiu.
+
+Quem cria objetos assim: arquivos lidos inteiros na memória, JSON grande, uma lista com milhões de itens.
+
+O que fazer, em ordem:
+
+1. Leia e escreva em partes (`InputStream`, blocos de 64 KB).
+2. Dê o tamanho inicial a uma lista grande, para ela não crescer copiando.
+3. Se você não pode mudar o código, aumente a região: `-XX:G1HeapRegionSize=4m`.
+
+### Quando não há para onde copiar
+
+Mantive uma quantidade fixa de objetos vivos e criei outros sem parar:
+
+| Objetos vivos | Coletas | Com `Evacuation Failure` | `Pause Full` |
+|---|---|---|---|
+| 60 MB (23% do heap) | 139 | 0 | 0 |
+| 140 MB (55%) | 272 | 3 | 1 |
+| 200 MB (78%) | 236 | **114** | **55** |
 
 ```
--XX:G1HeapRegionSize=8m   # override the ergonomic default explicitly
+Pause Young (Concurrent Start) (G1 Evacuation Pause) (Evacuation Failure: Allocation) 246M->250M(256M)
 ```
 
-### Objetos humongous: o penhasco baseado em tamanho
+O `Pause Full` é a coleta do heap inteiro com a aplicação parada. Em um heap grande, leva segundos.
 
-Um objeto com pelo menos metade do tamanho de uma região é *humongous*. Ele pula o eden completamente — o G1 encontra uma sequência de regiões livres contíguas grande o bastante para contê-lo e o aloca diretamente ali, contado como old. Num heap de 4 GB com regiões de 2 MB, esse limite é 1 MB: qualquer alocação única de 1 MB ou mais (um array de bytes contendo um pedaço de arquivo parseado, o backing storage de uma `String` grande) cai na old generation já na primeira alocação, não depois de sobreviver a várias young collections.
+Se isso aparece, o heap é pequeno para o que está vivo. Aumente o `-Xmx` ou guarde menos objetos. Uma regra prática: o que está vivo não deve passar de metade do heap.
 
-Duas consequências decorrem disso. Contiguidade é exigida, então um heap com bastante região livre espalhada ainda pode falhar em posicionar um objeto humongous. E a sobra não usada da última região é desperdiçada — um array de 1,1 MB em regiões de 2 MB queima 2 MB. O G1 pode reclamar eagerly uma região humongous durante uma young collection comum quando consegue provar que nada mais a referencia (`-XX:+G1EagerReclaimHumongousObjects`, ligado por padrão), o que ajuda enormemente para buffers grandes de vida curta — mas é uma condição que precisa se sustentar, não uma garantia.
-
-```java
-// 1.5 MB is humongous on a 4GB/2MB-region heap, ordinary on an 8MB-region heap
-byte[] chunk = new byte[1_500_000];
-```
-
-### Lendo uma linha de log de GC do G1
-
-O unified logging (`-Xlog:gc,gc+heap,gc+cpu=debug`) imprime um triplo de `antes->depois(capacidade)` mais contagens de região por papel para toda coleção:
+### Ligue o log
 
 ```
-GC(1841) Pause Young (Normal) (G1 Evacuation Pause) 2846M->1102M(4096M) 41.238ms
-GC(1841) Eden regions: 872->0(844)
-GC(1841) Survivor regions: 26->54(114)
-GC(1841) Old regions: 388->401
-GC(1841) Humongous regions: 96->84
-GC(1841) User=0.14s Sys=0.01s Real=0.04s
+-Xlog:gc*:file=gc.log:time,uptime:filecount=5,filesize=20m
 ```
 
-O triplo de ocupação diz que essa coleção reclamou 1,7 GB em 41 ms — copiar bytes vivos é barato, e objetos mortos não custam nada porque ninguém os visita. `Old regions: 388->401` é o número a observar: 13 regiões (26 MB) foram promovidas numa única young collection. Multiplique pela frequência de coleção e essa é a taxa de promoção que determina com que frequência o ciclo de marcação concorrente precisa rodar. `User=0.14s` contra `Real=0.04s` significa que as threads de GC paralelas tinham aproximadamente 3,5 cores disponíveis; quando `Real` se aproxima de `User`, o limite de CPU do container — não o collector — é o gargalo.
-
-### Evacuation failure: to-space exhausted
-
-Uma young collection copia sobreviventes para regiões novas. Se ela ficar sem regiões livres para copiar no meio da pausa, não pode abandonar a coleção pela metade — em vez disso, marca os objetos restantes no lugar, a um custo muito mais alto, e o G1 recorre a uma compactação completa stop-the-world para se recuperar:
-
-```
-GC(1903) To-space exhausted
-GC(1903) Pause Young (Normal) (G1 Evacuation Pause) 3980M->3902M(4096M) 512.771ms
-GC(1904) Pause Full (G1 Compaction Pause) 3902M->1421M(4096M) 3182.664ms
-```
-
-A pausa que falhou reclamou quase nada (3.980M->3.902M) e custou 512 ms em vez das dezenas usuais de milissegundos. O full GC que segue (paralelo desde o JDK 10, JEP 307 — três segundos em vez dos dez que costumava levar) de fato reclamou corretamente, até 1.421M, o que prova que havia bastante garbage. O collector não estava carente de garbage para reclamar, estava carente de *espaço livre contíguo* no momento em que precisou de algum lugar para copiar os sobreviventes — a assinatura clássica é uma contagem de regiões humongous que permanece estável ao longo da coleção que falhou, porque essas regiões estão ocupadas na old, permanentemente, até um ciclo concorrente as reclamar.
-
-### O ciclo de marcação concorrente e o IHOP
-
-Young collections nunca reclamam regiões old — o ciclo de marcação concorrente faz isso. Ele começa quando a ocupação da old generation ultrapassa `InitiatingHeapOccupancyPercent` (padrão 45%), que o G1 ajusta adaptativamente desde o JDK 9 com base nas taxas observadas de alocação e marcação em vez de usar o default fixo na prática. A marcação roda concorrentemente com a aplicação usando snapshot-at-the-beginning (SATB): uma write barrier registra o valor *anterior* de todo campo de referência sobrescrito, então o collector efetivamente marca contra o grafo de objetos como ele existia quando o ciclo começou. Isso é conservador — pode reter objetos que morreram no meio do ciclo — e é o preço de não parar o mundo para traçar um heap de múltiplos gigabytes. O ciclo produz conhecimento (quais regiões old são majoritariamente garbage), sobre o qual as mixed collections então agem, incorporando um punhado dessas regiões em young collections comuns até espaço suficiente ser reclamado.
+Ele não custa quase nada. Procure por `Humongous`, `Evacuation Failure` e `Pause Full`.
 
 ## Trade-offs
 
-- **`MaxGCPauseMillis` é uma meta à qual o G1 ajusta o tamanho da young generation, não uma promessa que ele cumpre diretamente.** Diminuí-lo encolhe o eden para que cada pausa tenha menos para copiar — não torna a coleção em si mais rápida. Empurrá-lo baixo demais faz coletas ficarem mais frequentes, objetos serem visitados mais cedo em suas vidas (mais deles ainda estão vivos quando o collector chega), e um problema de duração de pausa vira um problema de promoção.
-  ```
-  # smaller MaxGCPauseMillis -> smaller eden target in the next collection's Eden regions: X->0(Y) log line
-  ```
-- **Um heap maior dá ao collector espaço para ser preguiçoso, o que é por que evacuation failures muitas vezes desaparecem ao adicionar headroom em vez de ajustar flags.** Mais heap significa um eden maior, então objetos têm mais tempo para morrer antes de alguém olhar para eles, e mais espaço livre disponível no momento em que o G1 precisa de algum lugar para copiar sobreviventes.
-- **Flags de tamanho fixo de young generation (`-XX:NewSize`, ou fixar `G1NewSizePercent`/`G1MaxNewSizePercent` juntos) desativam a principal alavanca do modelo de pause-time.** Todo o propósito do G1 é redimensionar a young generation para atingir uma meta de pausa; fixá-la produz um Parallel GC pior, não um G1 ajustado.
-- **Book vs today**: a maior parte do conselho de tuning de G1 ainda circulando online foi escrita para o JDK 8, quando o G1 era mais novo e seu maquinário adaptativo mais fraco. No JDK 17+, fixar `ParallelGCThreads`/`ConcGCThreads` ou `InitiatingHeapOccupancyPercent` sem ter medido que os defaults estão errados para sua carga combate um maquinário que desde então ficou bom nisso — os defaults derivam dos processadores disponíveis e das taxas observadas de alocação/marcação por um motivo.
+- **O `-XX:MaxGCPauseMillis` é uma meta, não uma garantia.** Um número muito baixo faz o G1 coletar vezes demais.
+- **Não fixe o tamanho da área jovem (`-Xmn`).** O G1 a ajusta sozinho para cumprir a meta.
+- **Regiões maiores são menos regiões.** Com poucas, o G1 tem menos liberdade para escolher. Mude isso só por causa de objetos humongous.
 
 ## Documentation Links
 

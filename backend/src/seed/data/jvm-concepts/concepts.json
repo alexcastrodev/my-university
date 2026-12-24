@@ -69,7 +69,7 @@
         "feature": "jvm-concepts"
       }
     ],
-    "summary": "How the JVM compiles bytecode to native code while the program runs, why it waits for code to get \"hot\" before compiling it, and how tiered compilation combines a fast-starting compiler (C1) with a slower, smarter one (C2).",
+    "summary": "Why a Java program starts slow and becomes 20 times faster by itself, how to see the compilation, and what this changes after a deploy.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -111,7 +111,7 @@
         "feature": "jvm-concepts"
       }
     ],
-    "summary": "How bytecode's stack-machine arithmetic works — the i/l/f/d mnemonic prefixes, why float and double comparisons need two opcodes to handle NaN correctly, and why narrowing conversions like d2i and i2b lose data silently instead of throwing.",
+    "summary": "Calculations that give a wrong result without an error: overflow, division, double and hidden casts, each with its real result.",
     "publishedAt": "2026-08-19",
     "references": [
       {
@@ -153,7 +153,7 @@
         "feature": "jvm-concepts"
       }
     ],
-    "summary": "Why 'new' is allocate-then-construct as two separate instructions, how field and array access split into distinct opcode families, and why the JVM has five different invoke* instructions instead of one — including why modern javac no longer emits invokespecial for private method calls.",
+    "summary": "Which method runs when there is inheritance, why a final field can be null in a constructor, and how to read the instructions in javap.",
     "publishedAt": "2026-08-19",
     "references": [
       {
@@ -284,7 +284,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "How to use heap histograms and heap dumps to find out what's consuming memory, and how to read the different flavors of OutOfMemoryError instead of just adding more heap.",
+    "summary": "How to read each OutOfMemoryError message, find a leak with the histogram and the dump, and avoid an application that is alive but does not work.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -645,7 +645,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How G1 lays out the heap as regions instead of fixed generations, why a 1MB+ allocation can skip eden and land straight in old, and how to read a GC log line well enough to tell a healthy young collection from an evacuation failure.",
+    "summary": "How G1 divides the memory, why arrays a little larger than half a region waste half of the heap, and what to do when it has nowhere to copy.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -687,7 +687,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "How ZGC's colored pointers and load barrier keep pauses sub-millisecond by moving objects concurrently, what generational ZGC changed in JDK 21-24, and why an allocation stall — not a pause — is ZGC's actual failure mode to monitor.",
+    "summary": "How ZGC keeps pauses below one millisecond, a measured comparison with G1, and why the application can still wait when memory is lacking.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -813,7 +813,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "Why Java servers moved from one-thread-per-connection to NIO selectors and async response patterns, and how virtual threads have since made most of that ceremony unnecessary to write by hand.",
+    "summary": "A thread pool, NIO and virtual threads serving 1,000 connections: the time of each one, and what happens when you block the event loop.",
     "publishedAt": "2026-08-13",
     "references": [
       {

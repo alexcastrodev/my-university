@@ -1,73 +1,94 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 title: Análise de Heap e Como Ler o OutOfMemoryError Corretamente
-summary: Como usar histogramas de heap e heap dumps para descobrir o que está realmente consumindo memória, e como interpretar os diferentes tipos de OutOfMemoryError em vez de simplesmente aumentar o heap e torcer.
+summary: Como ler cada mensagem de OutOfMemoryError, achar um vazamento com o histograma e o dump e evitar uma aplicação viva que não funciona.
 ---
 ## Objective
 
-Entender como descobrir o que está realmente consumindo memória de heap num JVM em execução — via histogramas e heap dumps — e como ler corretamente as diferentes variações de `OutOfMemoryError`, em vez de reflexivamente aumentar `-Xmx` e torcer.
+O `OutOfMemoryError` tem várias causas, e aumentar o `-Xmx` só resolve uma delas. Esta lição mostra como ler a mensagem, achar o que está ocupando a memória e preparar a aplicação para que o erro deixe pistas.
 
 ## Use Cases
 
-- Diagnosticar um serviço que vaza memória lentamente ao longo de dias antes de cair, sem chutar.
-- Ler o texto exato da mensagem de um `OutOfMemoryError` para saber se mais heap realmente resolve ou só adia um crash inevitável.
-- Tirar um histograma de heap em poucos segundos durante um incidente, em vez de já ir direto para um heap dump completo que leva minutos para analisar.
+- Achar um vazamento de memória em produção.
+- Decidir entre aumentar a memória e corrigir o código.
+- Evitar uma aplicação que continua viva, mas não funciona mais.
 
 ## Deep Dive
 
-### Histogramas de heap: uma primeira olhada barata
+Rodei tudo com o JDK 25.
 
-Um histograma conta objetos vivos por classe, sem o custo de um heap dump completo:
+### Leia o fim da mensagem
+
+| Mensagem | O que acabou | Onde olhar |
+|---|---|---|
+| `Java heap space` | o heap | um vazamento ou um heap pequeno |
+| `Requested array size exceeds VM limit` | um array grande demais para o Java | o cálculo do tamanho |
+| `Cannot reserve ... direct buffer memory` | a memória fora do heap | buffers de rede, `-XX:MaxDirectMemorySize` |
+| `Metaspace` | o espaço das classes | código que gera classes sem parar |
+
+Provoquei os quatro. Aumentar o `-Xmx` só ajuda no primeiro, e só se não for um vazamento.
+
+Se o processo some **sem** mensagem, provavelmente foi o sistema ou o container que o matou: procure por `OOMKilled` (veja `native-memory-and-footprint`).
+
+### O erro pode não derrubar a aplicação
+
+Fiz uma thread secundária usar toda a memória:
 
 ```
-% jcmd 8998 GC.class_histogram
+Exception in thread "worker" java.lang.OutOfMemoryError: Java heap space
+```
 
+A thread morreu, e a aplicação **continuou viva**, com código de saída 0 no fim. Em produção, isso significa um servidor que responde "saudável" sem a thread que processa a fila. Com `-XX:+ExitOnOutOfMemoryError`, o processo termina com o código 3, e o orquestrador inicia outro.
+
+Use as duas opções em produção:
+
+```
+-XX:+ExitOnOutOfMemoryError
+-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/dumps
+```
+
+### Primeiro olhar: o histograma
+
+Criei um cache que nunca remove sessões e pedi:
+
+```bash
+jcmd <pid> GC.class_histogram | head
+```
+
+```
  num     #instances         #bytes  class name
-----------------------------------------------
-   1:        789087       31563480  java.math.BigDecimal
-   2:        172361       14548968  [C
-   3:         13224       13857704  [B
-   4:        184570        5906240  java.util.HashMap$Node
+   1:        608519       14783032  [B
+   2:        608441       14602584  java.lang.String
+   3:        301016        9632512  java.util.HashMap$Node
+   4:        300000        7200000  Leak$Session
 ```
 
-Arrays de caracteres (`[C`) e `String` quase sempre aparecem no topo — isso é normal. O que vale a pena investigar é uma classe aparecendo em números que não batem com o que o código deveria estar fazendo, como o count de `BigDecimal` acima, se a aplicação só espera `BigDecimal`s transitórios que não deveriam se acumular. `GC.class_histogram` força um full GC por padrão, então só conta objetos vivos; adicione `-all` para pular o GC e ver o lixo também. `jmap -histo:live process_id` faz a mesma coisa via a ferramenta mais antiga.
+Os primeiros são quase sempre textos (`[B` são os bytes das `String`). Procure a primeira classe que é **sua**: 300.000 sessões. Repita depois de alguns minutos. O que só cresce é o suspeito.
 
-### Heap dumps: shallow, deep e retained size
+### Segundo olhar: o dump
 
-Quando um histograma não é suficiente, um heap dump completo (`jcmd process_id GC.heap_dump /path/to/dump.hprof`) captura todo objeto e referência para análise offline numa ferramenta como Eclipse Memory Analyzer (MAT) ou VisualVM. Três tamanhos importam ao ler um:
-
-```
-shallow size    — só o próprio objeto (referências contam como 4-8 bytes cada, não o que elas apontam)
-deep size       — shallow size + tudo que ele referencia, incluindo objetos que outras coisas também referenciam
-retained size   — shallow size + só o que seria realmente liberado se este objeto virasse lixo
+```bash
+jcmd <pid> GC.heap_dump /tmp/heap.hprof
 ```
 
-A diferença entre deep e retained size é exatamente os objetos que o alvo *compartilha* com outra coisa — liberar o alvo não liberaria esses objetos, então eles não contam para o que você realmente recuperaria. Objetos com o maior retained size são os **dominadores** do heap — livre-se deles primeiro (ou reduza, ou encurte o tempo de vida), já que respondem pela maior parte da memória recuperável.
+Abra no Eclipse MAT ou no VisualVM. Duas ideias bastam para começar:
 
-### Lendo mensagens de OutOfMemoryError corretamente
+- **Tamanho retido:** quanta memória ficaria livre se esse objeto sumisse. Ordene por ele.
+- **Caminho até a raiz:** quem está segurando o objeto. Aqui, é o campo `static` `cache`.
 
-O texto exato depois de `OutOfMemoryError:` diz qual dos quatro problemas diferentes de fato ocorreu — confundi-los desperdiça um incidente:
+### As causas de sempre
 
-```
-"Java heap space"              — o próprio heap está cheio; ou está subdimensionado ou realmente vazando.
-"Metaspace"                    — metadados de classe não cabem; sintoma clássico de vazamento de classloader
-                                   (por exemplo, fazer redeploy de um app server repetidamente sem que os
-                                   classloaders antigos nunca saiam de escopo).
-"GC overhead limit exceeded"   — o JVM decidiu que o GC está em thrashing: >98% do tempo em GC, recuperando
-                                   <2% do heap a cada vez, por 5 full GCs consecutivos — um sinal forte de
-                                   um vazamento real, não só um heap subdimensionado.
-[native OOM, no Java text]     — não é o Java heap; o SO recusou uma requisição de memória nativa
-                                   (overhead do próprio JVM, direct ByteBuffers, JNI, thread stacks).
-```
-
-Só "Java heap space" e "Metaspace" costumam ser resolvidos de forma confiável dando mais memória ao JVM *se* a aplicação estiver simplesmente subdimensionada para sua carga — para um vazamento real, mais memória só adia o mesmo erro.
+- Um mapa `static` usado como cache, sem limite. Use o Caffeine com um tamanho máximo.
+- Um `ThreadLocal` sem `remove()` em um pool.
+- Um listener que é registrado e nunca removido.
+- Uma consulta sem limite que carrega a tabela inteira. Esta não é um vazamento: é um pico.
 
 ## Trade-offs
 
-- **Um histograma custa segundos e é barato; um heap dump custa minutos e é caro** — recorra ao histograma primeiro (ele também dispara um full GC, então não o rode durante uma medição de regime permanente sensível a latência), e só tire um dump completo depois que o histograma indicar qual classe investigar.
-- **Mais heap não resolve um vazamento, só adia o crash** — o indício está na mensagem: `GC overhead limit exceeded` existe especificamente para falhar rápido em vez de deixar uma aplicação moendo a 98% de tempo em GC indefinidamente, justamente para que um vazamento apareça como um crash em vez de como latência silenciosamente degradada.
-- **Book vs today**: os comandos específicos de `jcmd`/`jmap` e o vocabulário shallow/deep/retained aqui não mudaram e ainda são exatamente como o MAT e viewers de heap dump de IDEs modernas (por exemplo, o analisador embutido do IntelliJ Ultimate) descrevem as coisas. Um detalhe datado: o `jvisualvm` vinha empacotado com o JDK até o JDK 8, mas **não é mais distribuído com o JDK desde o JDK 9** — hoje é um download separado do projeto VisualVM standalone, não um comando que simplesmente já está lá.
+- **O dump pausa a aplicação** e tem o tamanho da memória em uso. Tire o servidor do tráfego primeiro.
+- **O dump contém dados pessoais e senhas.** Trate o arquivo como você trata o banco.
+- **O histograma também pausa,** porque faz uma coleta antes. É curto, mas não o deixe em um laço.
 
 ## Documentation Links
 

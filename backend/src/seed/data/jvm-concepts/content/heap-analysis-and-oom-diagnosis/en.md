@@ -1,71 +1,92 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand how to find out what's actually consuming heap memory in a running JVM — via histograms and heap dumps — and how to read the different flavors of `OutOfMemoryError` correctly instead of reflexively bumping `-Xmx` and hoping.
+`OutOfMemoryError` has several causes, and increasing `-Xmx` only solves one of them. This lesson shows how to read the message, find what is occupying the memory and prepare the application so that the error leaves clues.
 
 ## Use Cases
 
-- Diagnosing a service that slowly leaks memory over days before it crashes, without guessing.
-- Reading an `OutOfMemoryError`'s exact message text to know whether more heap will genuinely fix it or just delay an inevitable crash.
-- Pulling a heap histogram in a few seconds during an incident, instead of jumping straight to a full heap dump that takes minutes to analyze.
+- Find a memory leak in production.
+- Decide between increasing the memory and correcting the code.
+- Avoid an application that stays alive, but no longer works.
 
 ## Deep Dive
 
-### Heap histograms: a cheap first look
+I ran everything with JDK 25.
 
-A histogram counts live objects by class, without the cost of a full heap dump:
+### Read the end of the message
+
+| Message | What ended | Where to look |
+|---|---|---|
+| `Java heap space` | the heap | a leak or a small heap |
+| `Requested array size exceeds VM limit` | an array too large for Java | the calculation of the size |
+| `Cannot reserve ... direct buffer memory` | memory outside the heap | network buffers, `-XX:MaxDirectMemorySize` |
+| `Metaspace` | the space of the classes | code that generates classes without stopping |
+
+I provoked the four. Increasing `-Xmx` helps only in the first one, and only if it is not a leak.
+
+If the process disappears **without** a message, it was probably the system or the container that killed it: look for `OOMKilled` (see `native-memory-and-footprint`).
+
+### The error may not bring the application down
+
+I made a secondary thread use all the memory:
 
 ```
-% jcmd 8998 GC.class_histogram
+Exception in thread "worker" java.lang.OutOfMemoryError: Java heap space
+```
 
+The thread died, and the application **stayed alive**, with exit code 0 at the end. In production, this means a server that answers "healthy" without the thread that processes the queue. With `-XX:+ExitOnOutOfMemoryError`, the process ends with code 3, and the orchestrator starts another one.
+
+Use the two options in production:
+
+```
+-XX:+ExitOnOutOfMemoryError
+-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/dumps
+```
+
+### First look: the histogram
+
+I created a cache that never removes sessions and asked:
+
+```bash
+jcmd <pid> GC.class_histogram | head
+```
+
+```
  num     #instances         #bytes  class name
-----------------------------------------------
-   1:        789087       31563480  java.math.BigDecimal
-   2:        172361       14548968  [C
-   3:         13224       13857704  [B
-   4:        184570        5906240  java.util.HashMap$Node
+   1:        608519       14783032  [B
+   2:        608441       14602584  java.lang.String
+   3:        301016        9632512  java.util.HashMap$Node
+   4:        300000        7200000  Leak$Session
 ```
 
-Character arrays (`[C`) and `String` are almost always near the top — that's normal. What's worth investigating is a class showing up in numbers that don't match what the code should be doing, like the `BigDecimal` count above if the application only expects transient `BigDecimal`s that shouldn't accumulate. `GC.class_histogram` forces a full GC by default, so it only counts live objects; add `-all` to skip the GC and see garbage too. `jmap -histo:live process_id` does the same thing via the older tool.
+The first ones are almost always texts (`[B` are the bytes of the `String`). Look for the first class that is **yours**: 300,000 sessions. Repeat after some minutes. What only grows is the suspect.
 
-### Heap dumps: shallow, deep, and retained size
+### Second look: the dump
 
-When a histogram isn't enough, a full heap dump (`jcmd process_id GC.heap_dump /path/to/dump.hprof`) captures every object and reference for offline analysis in a tool like Eclipse Memory Analyzer (MAT) or VisualVM. Three sizes matter when reading one:
-
-```
-shallow size    — the object itself only (references count as 4-8 bytes each, not what they point to)
-deep size       — shallow size + everything it references, including objects other things also reference
-retained size   — shallow size + only what would actually be freed if this object became garbage
+```bash
+jcmd <pid> GC.heap_dump /tmp/heap.hprof
 ```
 
-The gap between deep and retained size is exactly the objects your target *shares* with something else — freeing the target wouldn't free those, so they don't count toward what you'd actually reclaim. Objects with the largest retained size are the heap's **dominators** — free (or shrink, or shorten the lifetime of) those first, since they account for the most reclaimable memory.
+Open it in Eclipse MAT or in VisualVM. Two ideas are enough to start:
 
-### Reading OutOfMemoryError messages correctly
+- **Retained size:** how much memory would be free if this object disappeared. Order by it.
+- **Path to the root:** who is holding the object. Here, it is the `static` field `cache`.
 
-The exact text after `OutOfMemoryError:` tells you which of four different problems actually occurred — conflating them wastes an incident:
+### The usual causes
 
-```
-"Java heap space"              — the heap itself is full; either undersized or genuinely leaking.
-"Metaspace"                    — class metadata won't fit; classic symptom of a classloader leak
-                                   (e.g. redeploying an app server repeatedly without old
-                                   classloaders ever going out of scope).
-"GC overhead limit exceeded"   — the JVM decided GC is thrashing: >98% of time in GC, reclaiming
-                                   <2% of the heap each time, for 5 consecutive full GCs — a strong
-                                   signal of a real leak, not just an undersized heap.
-[native OOM, no Java text]     — not the Java heap at all; the OS refused a native memory request
-                                   (JVM's own overhead, direct ByteBuffers, JNI, thread stacks).
-```
-
-Only "Java heap space" and "Metaspace" are reliably fixed by giving the JVM more memory *if* the application is simply undersized for its workload — for a real leak, more memory only postpones the same error.
+- A `static` map used as a cache, without a limit. Use Caffeine with a maximum size.
+- A `ThreadLocal` without `remove()` in a pool.
+- A listener that is registered and never removed.
+- A query without a limit that loads the whole table. This one is not a leak: it is a peak.
 
 ## Trade-offs
 
-- **A histogram is seconds and cheap; a heap dump is minutes and expensive** — reach for the histogram first (it also triggers a full GC, so don't run it during a latency-sensitive steady-state measurement), and only pull a full dump once the histogram tells you which class to investigate.
-- **More heap doesn't fix a leak, it postpones the crash** — the tell is in the message: `GC overhead limit exceeded` specifically exists to fail fast instead of let an application grind at 98% GC time indefinitely, precisely so a leak surfaces as a crash instead of as silently-degraded latency.
-- **Book vs today**: the specific `jcmd`/`jmap` commands and the shallow/deep/retained vocabulary here are unchanged and still exactly how MAT and modern IDE heap-dump viewers (e.g. IntelliJ Ultimate's built-in analyzer) describe things. One dated detail: `jvisualvm` was bundled with the JDK through JDK 8 but **has not shipped with the JDK since JDK 9** — it's now a separate download from the standalone VisualVM project, not a command that's just there.
+- **The dump pauses the application** and has the size of the memory in use. Take the server out of the traffic first.
+- **The dump contains personal data and passwords.** Treat the file as you treat the database.
+- **The histogram also pauses,** because it does a collection first. It is short, but do not leave it in a loop.
 
 ## Documentation Links
 
