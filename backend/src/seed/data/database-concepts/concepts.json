@@ -1127,7 +1127,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Find contiguous runs in a sparse numeric sequence, collapse each run to its start and end, and generate the dense sequence that reveals what's missing.",
+    "summary": "How to find missing numbers, consecutive days and visits to a site in SQL, and what breaks when there are repeated values.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -1242,7 +1242,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "Splitting a result set into fixed-size buckets with ROW_NUMBER and CEILING versus a fixed number of buckets with NTILE, then rendering the distribution as a horizontal or vertical text histogram.",
+    "summary": "How to divide rows into equal groups or into price ranges, and why empty ranges disappear from the chart.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -1307,7 +1307,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Produce subtotal and grand-total rows alongside detail rows in a single query — ROLLUP for a hierarchy, CUBE or GROUPING SETS for every combination of grouping columns — and use GROUPING() to tell a manufactured subtotal NULL apart from a real one, with MySQL Server still limited to ROLLUP alone.",
+    "summary": "Subtotals and a grand total in one query with ROLLUP, without confusing a subtotal with a sale without a store.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -1357,7 +1357,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Computing several different partition-level aggregates side by side in one query, and moving windows framed symmetrically or by value range rather than by trailing row count.",
+    "summary": "How to choose which rows enter each window calculation, and why last_value does not return the last value.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -1411,7 +1411,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Adding intervals to dates and measuring the distance between two dates in days, months, years, or sub-day units — and why SQL Server counts calendar boundaries where PostgreSQL and MySQL truncate elapsed units.",
+    "summary": "Age, monthly due dates and hours between two moments: calculations with dates that get it right, and why dividing by 365 fails.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -1465,7 +1465,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Counting working days between two dates and tallying weekday occurrences across a year — generating one row per day with generate_series, recursive CTEs, or a numbers table, and avoiding SQL Server's session-dependent @@DATEFIRST weekday numbering.",
+    "summary": "How to count and add business days with holidays, and why a calendar table is better than a formula.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -1519,7 +1519,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Decomposing a date into leap-year status, days-in-year, individual units of time, and month boundaries — and where EOMONTH, LAST_DAY, and DATETRUNC have replaced the manual arithmetic.",
+    "summary": "How to group by month without mixing years, filter one day using the index, and what the time zone changes in a report.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -1573,7 +1573,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Manufacturing date rows that no table stores — a full calendar grid, or a fiscal quarter's start and end dates — with generate_series, recursive CTEs, and SQL Server 2022's numeric-only GENERATE_SERIES.",
+    "summary": "How to show zero in the months without sales, create due dates and calculate quarters with generate_series.",
     "publishedAt": "2026-08-05",
     "references": [
       {
