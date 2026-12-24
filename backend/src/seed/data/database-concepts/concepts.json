@@ -6828,7 +6828,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "OS-level sysctl and /sys tuning that keeps PostgreSQL online under stress rather than just faster — byte-based vm.dirty_background_bytes/vm.dirty_bytes to avoid a huge emergency write flush, vm.swappiness=1 to keep backends out of swap, and disabling Transparent Huge Pages, whose khugepaged defragmentation can stall PostgreSQL for tens of seconds — a recommendation current PostgreSQL documentation now states explicitly.",
+    "summary": "The Linux settings that avoid sudden stops of PostgreSQL, and which ones in the old guides you can ignore.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -7083,7 +7083,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "A push-based monitoring pipeline where Telegraf polls PostgreSQL (including arbitrary custom SQL via the extensible plugin) and pushes to InfluxDB for storage, with Grafana rendering dashboards — replication slot lag, XID wraparound age, and session-state counts as the metrics worth collecting.",
+    "summary": "Six numbers that anticipate the serious problems of PostgreSQL, with the queries, the limits and the connection to Grafana.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -7672,7 +7672,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How to move a PostgreSQL database to new hardware with minimal downtime by building a streaming replica with pg_basebackup, waiting for it to catch up, then promoting it to primary — plus two gaps in the book's own PostgreSQL 12-era recipe: pg_stat_replication's sent_location/replay_location columns were already renamed to sent_lsn/replay_lsn back in PostgreSQL 10, and pg_basebackup's -R flag already automated the manual standby.signal/primary_conninfo setup the recipe walks through by hand.",
+    "summary": "How to take PostgreSQL to a new machine stopping for less than a second, and how to return if something goes wrong.",
     "publishedAt": "2026-08-04",
     "references": [
       {
@@ -7721,7 +7721,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How to patch PostgreSQL on both nodes of a primary/replica pair without ever taking the database fully offline, by upgrading the idle replica first, cutting over to it as the new primary, then rebuilding the old primary as a fresh replica — plus why pg_rewind, already available at the book's own PostgreSQL 12 target, replaces the recipe's wasteful full pg_basebackup re-copy of the demoted node.",
+    "summary": "How to apply the PostgreSQL corrections with a stop of about one second, with and without a replica.",
     "publishedAt": "2026-08-04",
     "references": [
       {
@@ -7824,7 +7824,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How PostgreSQL builds log shipping, streaming replication, hot standby, replication slots, and synchronous replication all on top of the WAL — pg_basebackup/pg_receivewal, FIRST vs ANY synchronous_standby_names, hot_standby_feedback, and slot-based WAL retention safety valves.",
+    "summary": "How to create a PostgreSQL replica, what the commit really guarantees, and the slot that can fill the disk of the primary.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -7893,7 +7893,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Row-level replication built into PostgreSQL since v10 — CREATE PUBLICATION/CREATE SUBSCRIPTION with no third-party tools, why DDL and sequences don't replicate, the replica-identity requirement for UPDATE/DELETE, and what PostgreSQL 15-19 added (row/column filters, conflict logging, pg_createsubscriber).",
+    "summary": "How to send some tables to another PostgreSQL, and four traps that stop the replication without warning the application.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -7957,7 +7957,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How Barman (centralized fleet backup via SSH/streaming, near-zero-RPO capability) and pgBackRest (self-contained, compressed, incremental/differential backups) go beyond pg_basebackup with catalogs, retention policies, and PITR — plus native cloud storage support and the PostgreSQL 15 removal of exclusive backup mode.",
+    "summary": "A PostgreSQL backup that returns to any second, with a real recovery after a delete without a where.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -8114,7 +8114,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "Cross-server queries via postgres_fdw (CREATE SERVER, user mappings, foreign tables, IMPORT FOREIGN SCHEMA), building a hand-rolled sharding scheme with a bit-packed unique-ID generator, and why Citus is the more pragmatic path to real horizontal sharding today.",
+    "summary": "How to query another server with postgres_fdw without bringing the whole table, and what to do before thinking of sharding.",
     "publishedAt": "2026-08-05",
     "references": [
       {
