@@ -1,8 +1,10 @@
 ---
+version: 1.1
+updatedAt: 2026-12-24
 title: CAP Theorem
-description: Why a distributed system can't give you consistency and availability at the same time during a network partition — and why that framing is both essential and incomplete.
+description: "I isolated one of three etcd nodes. It refused to write and to read, and the other two continued after about 1 second. What the CAP theorem really says, and the question to ask in place of choosing two letters."
 difficulty: Beginner
-readingTime: 8
+readingTime: 5
 tags:
   - Distributed Systems
   - Consistency Models
@@ -21,74 +23,83 @@ related:
 
 ## Overview
 
-Any distributed data system — a multi-node database, a cache cluster, a replicated key-value store — has to make a choice the moment a network partition happens: a node can't reach the rest of the cluster, but a client is still asking it to read or write data. Does it answer anyway (possibly with stale or divergent data), or does it refuse until it can confirm it's not isolated? The CAP theorem, formalized by Eric Brewer in 2000 and proven by Seth Gilbert and Nancy Lynch in 2002, says you can't have all three of Consistency, Availability, and Partition tolerance at once — and in practice, partitions happen, so the real choice is between C and A.
+I had three etcd nodes and cut the network of one of them. On that node, writing failed and reading failed, although the machine was healthy and the data was on its disk. It preferred **not to answer** to risking a wrong answer.
 
-## The Three Properties
+This is the choice of the CAP theorem. When the network breaks between the copies of a piece of data, each copy has two paths: refuse, or answer with what it has.
 
-- **Consistency (C)** — every read receives the most recent write, or an error. This is *linearizability*, not the "C" in ACID (which is about transaction invariants, not cross-node freshness) — a common point of confusion in interviews.
-- **Availability (A)** — every request to a non-failing node receives a (non-error) response, without guaranteeing it's the most recent write.
-- **Partition tolerance (P)** — the system keeps operating despite an arbitrary number of messages being dropped or delayed between nodes.
+I ran the test with etcd 3.5.
 
-## Why You Don't Actually Get to Choose "C or A" Freely
+## The Three Letters
 
-The theorem is often taught as "pick 2 of 3," which is misleading. Partition tolerance isn't optional — a network of independent machines *will* partition eventually (a switch fails, a cable is cut, a data center loses connectivity), and no software choice prevents that. So P is a given, not a choice. The actual, forced decision only happens *during* a partition: when a node can't confirm it's in sync with the rest of the cluster, does it keep serving requests (choosing A, at the risk of returning stale data) or does it refuse to serve until it can confirm consistency (choosing C, at the cost of availability)? Outside of a partition, a well-designed system can be both consistent and available — CAP says nothing about the common case, only about the failure case.
+- **C, consistency**: every read sees the last write. It is not the C of ACID.
+- **A, availability**: every node that is working answers, without an error.
+- **P, partition tolerance**: the system continues when the network between the nodes breaks.
 
-## CP vs. AP: What Each Choice Looks Like in Practice
+"Choose two of the three" is a bad summary. The network **will** break at some moment, and you do not choose that. The real choice is:
+
+> When the network breaks, do I refuse or answer with data that may be old?
+
+And while the network is good, you can have both.
+
+## What I Saw
 
 ```mermaid
-flowchart TD
-    P["Network partition:<br/>Node A can't reach quorum"] --> Q{"Does Node A answer<br/>the client anyway?"}
-    Q -->|No: choose C| CP["CP — refuse the request<br/>(ZooKeeper, etcd, HBase)"]
-    Q -->|Yes: choose A| AP["AP — answer with<br/>possibly-stale data<br/>(Cassandra, DynamoDB)"]
-    CP --> CPr["Client sees an error/timeout,<br/>never a wrong value"]
-    AP --> APr["Client always gets a response,<br/>reconciled later once healed"]
+flowchart LR
+    subgraph M["Majority"]
+        B["Node 2"] --- C["Node 3"]
+    end
+    A["Node 1, isolated"] -.-x M
 ```
 
-**CP (Consistent + Partition-tolerant, sacrifices Availability):**
+I wrote `old`, isolated node 1, and wrote `new` through the other side:
 
-```
-Client -> Node A (isolated from cluster)
-Node A: "I can't confirm quorum. I will not answer this write."
-Client: request fails / times out
-```
+| Operation | Majority side | Isolated node |
+|---|---|---|
+| Write | worked | error, after 3 s of waiting |
+| Normal read | `new` | error, after 3 s of waiting |
+| Read accepting old data | `new` | **`old`** |
 
-ZooKeeper, etcd, and HBase are commonly cited CP systems: a ZooKeeper ensemble that loses quorum stops serving writes (and often reads) rather than risk returning a value that a majority of nodes never agreed to.
+The isolated node was the leader. The other two chose a new one, and the first write worked again between 0.8 and 1.1 seconds later.
 
-**AP (Available + Partition-tolerant, sacrifices Consistency):**
+The last line is the other choice: with the option `serializable`, etcd answers with what it has. It answered, and the answer was old. The **same system** makes both choices, depending on the request.
 
-```
-Client -> Node A (isolated from cluster)
-Node A: "I don't know if I'm current, but here's what I have."
-Client: gets a response, possibly stale
-```
+## Which One to Use
 
-Cassandra and DynamoDB default to this: every reachable replica answers, and conflicting writes made during the partition are reconciled later (last-write-wins, vector clocks, or application-level merge logic) once the partition heals.
+| Data | When the network breaks |
+|---|---|
+| Account balance, last item in stock | refuse |
+| Who is the leader, who has the lock | refuse |
+| Number of likes, feed | answer with old data |
+| Shopping cart | accept, and join the versions later |
 
-Neither is "correct" in the abstract — a payments ledger typically needs CP (an unconfirmed balance is worse than an unavailable one), while a shopping cart or a social feed typically prefers AP (showing a slightly stale cart beats showing an error page).
+Decide for each type of data, and not for the whole system. Cassandra and DynamoDB let you choose in each request.
 
-## PACELC: The Extension Nobody Mentions in Interviews
+If you accept writes on both sides, you need to say how to join them afterwards. "The last one wins" is simple and **loses** one of them.
 
-Daniel Abadi pointed out in 2010 that CAP only describes behavior *during a partition* (P), but says nothing about the trade-off that exists all the rest of the time, when there's **E**lse no partition — every system still has to choose between **L**atency and **C**onsistency on every request, partition or not. A system that synchronously replicates a write to every node before acknowledging it (strong consistency) pays for that with latency; a system that acknowledges after the local write and replicates asynchronously (lower latency) is only eventually consistent. This is why "PACELC" is a strictly more useful mental model in an interview than CAP alone: it forces you to also state your consistency/latency trade-off in the *normal* case, not just the partition case.
+## And When the Network Is Good
 
-## Common Misreadings of CAP
+CAP says nothing about normal days, which are almost all of them. There is another choice there: **a quick answer or a recent answer**. To be sure of the last value, the node needs to ask the others, and this takes time.
 
-- **"NoSQL means AP, SQL means CP"** — false as a blanket rule. A single-node PostgreSQL instance isn't meaningfully "CP" (there's nothing to partition), and plenty of NewSQL/distributed SQL systems (CockroachDB, Google Spanner) are CP by design, using consensus (Raft/Paxos) to keep every committed write linearizable across regions.
-- **"You must pick one of C or A for your entire system"** — the choice is usually made *per subsystem*, not globally. An e-commerce platform can run its inventory count as CP (never oversell) while running its recommendation feed as AP (a slightly stale "customers also bought" is harmless).
-- **"Eventual consistency means unreliable"** — eventual consistency is a precise guarantee (all replicas converge to the same value *given no new writes*), not a synonym for "occasionally wrong." The trade-off is a bounded staleness window, which many domains can tolerate entirely.
+This extension is called **PACELC**. In practice it weighs more than CAP: you pay for it in every request, and the network breaks a few times per year.
+
+## Common Mistakes
+
+- **"NoSQL is AP and SQL is CP."** It depends on the configuration. PostgreSQL with replicas answers old data in the replicas.
+- **"My database is CA."** With one machine there is no network between copies, and the theorem does not apply. With more than one, it does not exist.
+- **"Eventual consistency is random."** It is a promise: without new writes, all copies become equal.
 
 ## Trade-offs
 
-- **CP costs availability exactly when you need it most** — the moment a partition happens is also the moment traffic can't be evenly rebalanced, so a CP system's "safe" refusal to answer often coincides with the worst possible time for an outage.
-- **AP costs correctness in a way that has to be resolved somewhere** — conflicting writes accepted by different partitions during a split don't disappear; something (vector clocks, CRDTs, "last write wins," or a human) has to reconcile them once the partition heals, and that reconciliation logic is real, often-skipped engineering work.
-- **The interview mistake isn't picking C or A — it's not stating which subsystem you're talking about.** "Is this system CP or AP?" almost never has one answer for a whole architecture; naming the specific data (inventory count vs. product description) you're making the trade-off for is what separates a strong answer from a memorized one.
+- **Refusing** protects the data, and the user sees an error.
+- **Answering** keeps the site working, and somebody has to deal with old or conflicting data.
+- **With three nodes**, one can fail. With two, none: there is no majority without both.
 
 ## Interview Questions
 
-- Why is "partition tolerance" not really a third option you can decline?
-- For a URL shortener, is the write path (creating a short code) CP or AP, and why might the read path (redirect) make a different choice?
-- What does PACELC add that CAP doesn't cover?
-- Give an example of a single system that is CP for one kind of data and AP for another.
-- How would conflicting writes made on both sides of a partition get reconciled in an AP system once the partition heals?
+- Why is "choose two of three" a bad summary?
+- Why did an isolated node, healthy and with the data on disk, refuse a read?
+- Give an example of data that should refuse and one that should answer.
+- What does PACELC add?
 
 ## References
 

@@ -1,8 +1,10 @@
 ---
+version: 1.1
+updatedAt: 2026-12-24
 title: Transações, ACID, e Níveis de Isolamento
-description: O que ACID realmente garante por trás do termo de marketing, as condições de corrida específicas (leituras sujas, atualizações perdidas, write skew, fantasmas) que níveis fracos de isolamento permitem passar, e por que o "repeatable read" do PostgreSQL e o "repeatable read" do MySQL não significam a mesma coisa.
+description: "Dez conexões somaram 1 ao mesmo número 500 vezes, dentro de transações, e o resultado foi 66. O que cada nível de isolamento protege, medido em PostgreSQL e MySQL, e o jeito mais simples de corrigir."
 difficulty: Intermediate
-readingTime: 13
+readingTime: 7
 tags:
   - Bancos de Dados
   - Consistência de Dados
@@ -23,102 +25,97 @@ related:
 
 ## Visão Geral
 
-"ACID" é usado como um selo de aprovação, mas na prática é majoritariamente um termo de marketing — a implementação de atomicidade, consistência, isolamento e durabilidade de um banco de dados raramente coincide exatamente com a de outro, e *isolamento* em particular esconde um espectro de garantias, não uma coisa fixa. Um banco de dados alegando "serializable" ou "repeatable read" pode significar coisas genuinamente diferentes dependendo de qual produto você está falando. Conhecer as condições de corrida específicas que cada nível de isolamento previne e não previne é o que separa "eu sei que transações existem" de realmente conseguir raciocinar sobre um bug de concorrência.
+Dez conexões somaram 1 ao mesmo contador, 500 vezes no total. Cada uma dentro de uma transação. O resultado esperado era 500. Foi **66**, sem nenhum erro.
 
-## O Que ACID Realmente Promete
+Uma transação garante que tudo é gravado ou nada é. Ela **não** garante, por padrão, que duas transações juntas deem o resultado certo. Esta lição mostra o que cada nível protege.
 
-- **Atomicidade** — não é sobre concorrência de forma alguma, apesar do nome; é sobre falha parcial. Se uma transação é abortada no meio (um crash, uma violação de restrição), o banco de dados descarta toda escrita que fez — uma garantia tudo-ou-nada, não uma afirmação sobre visibilidade para outras transações.
-- **Consistência** — a palavra mais sobrecarregada neste espaço. Em ACID significa que os próprios invariantes da aplicação (ex.: "a soma de todos os saldos de conta nunca muda") permanecem verdadeiros através de uma transação — mas o banco de dados só aplica os invariantes que você realmente declara como restrições. Um invariante não declarado pode ser silenciosamente violado; o "C" é na verdade uma propriedade da aplicação, não algo que um banco de dados pode garantir por si só.
-- **Isolamento** — transações rodando concorrentemente não observam o trabalho em progresso uma da outra. A forma mais forte é *serializabilidade*: o resultado final é como se as transações tivessem rodado uma de cada vez, em alguma ordem, mesmo que na verdade tenham se sobreposto.
-- **Durabilidade** — uma vez confirmada, uma escrita sobrevive a um crash. Na prática isso significa "em disco" (via `fsync` e um write-ahead log) para sistemas de nó único, ou "replicada para nós suficientes" para distribuídos — e mesmo assim, "durável" é uma alegação de redução de risco, não absoluta (falhas correlacionadas, bugs de firmware, e SSDs ruins ainda acontecem).
+Fiz os testes com o PostgreSQL 18 e o MySQL 8.4.
 
-## Read Committed: A Linha de Base que Quase Todo Mundo Roda
+## ACID
 
-O nível de isolamento mais comum em produção faz duas promessas estreitas: sem *leituras sujas* (você nunca vê as escritas não confirmadas de outra transação) e sem *escritas sujas* (você nunca sobrescreve a escrita não confirmada de outra transação). É isso — não diz nada sobre o que acontece entre duas leituras na *mesma* transação.
+- **Atomicidade**: tudo, ou nada.
+- **Consistência**: as regras que você declarou, como `UNIQUE` e `CHECK`, são sempre respeitadas.
+- **Isolamento**: quanto uma transação vê das outras. É o assunto desta lição.
+- **Durabilidade**: depois do `COMMIT`, uma queda não apaga o dado.
 
-```
-Transação A                    Transação B
---------------                   --------------
-BEGIN
-                                  BEGIN
-                                  UPDATE accounts SET balance = 400 WHERE id = 1
-SELECT balance FROM accounts
-  WHERE id = 1        -- vê 500, NÃO 400 (sem leitura suja)
-                                  COMMIT
-SELECT balance FROM accounts
-  WHERE id = 1        -- agora vê 400 — mesma transação, resposta diferente
-COMMIT
-```
+## A Atualização Perdida
 
-Isso já é suficiente para um bug sutil: se A está lendo dois saldos relacionados para computar um total, pode ver um antes da transferência de B e um depois — os números parecem internamente inconsistentes mesmo que nenhuma leitura individual jamais tenha estado "errada".
+O código do começo lia o valor, somava 1 na aplicação e gravava:
 
-## Snapshot Isolation: Corrigindo o Problema de Leitura Inconsistente
+| No PostgreSQL | Valor final, de 500 | Repetições |
+|---|---|---|
+| `read committed` (o padrão): lê e grava | **66** | 0 |
+| `UPDATE ... SET v = v + 1` | 500 | 0 |
+| `SELECT ... FOR UPDATE`, depois grava | 500 | 0 |
+| `repeatable read`: lê e grava | 500 | 2.665 |
 
-Snapshot isolation (o que o PostgreSQL chama de `REPEATABLE READ`) dá a toda transação uma visão consistente do banco de dados como era no momento em que a transação começou — implementado via *multi-version concurrency control* (MVCC), onde o banco de dados mantém múltiplas versões de uma linha e cada transação lê a versão que foi confirmada antes dela começar. Isso corrige o exemplo de read skew acima completamente: ambas as leituras dentro de uma transação veem o mesmo snapshot, então os números são sempre auto-consistentes.
+Duas transações leem 10, as duas gravam 11, e uma soma some.
 
-O que ele **não** corrige são duas transações escrevendo em *linhas diferentes* baseadas em uma leitura do *mesmo* snapshot — que é exatamente o que torna atualizações perdidas e write skew possíveis.
+A melhor solução é a mais simples: **deixe o banco fazer a conta**, com `v = v + 1`. Quando a conta precisa ficar na aplicação, use `FOR UPDATE`: quem chega depois espera.
 
-## Atualizações Perdidas e Write Skew: As Anomalias que Snapshot Isolation Permite
+Com `repeatable read`, o PostgreSQL percebe o conflito e devolve um erro (`40001`). Seu código precisa repetir a transação inteira.
 
-Uma **atualização perdida** acontece quando duas transações ambas leem um valor, computam um novo valor, e o escrevem de volta — a segunda escrita atropela a primeira, e um dos dois incrementos efetivamente nunca aconteceu:
+**No MySQL, o mesmo nome não protege.** Com `repeatable read`, que é o padrão dele, sobraram 51 de 500 e não houve erro nenhum.
 
-```
--- Ambas começam de balance = 100
-A: lê balance (100) -> computa 100+50=150 -> escreve 150
-B: lê balance (100) -> computa 100+30=130 -> escreve 130   -- a escrita de B vence, o +50 de A se perde
-```
+## Quando as Linhas São Diferentes
 
-**Write skew** é a mesma causa raiz — duas transações lendo dados sobrepostos e escrevendo em *objetos diferentes* — generalizada para mais de uma linha:
-
-```
--- Regra: pelo menos um médico de plantão por turno. Dois médicos, ambos de plantão.
-A: SELECT count(*) FROM doctors WHERE on_call AND shift=1  -- vê 2
-B: SELECT count(*) FROM doctors WHERE on_call AND shift=1  -- vê 2
-A: UPDATE doctors SET on_call=false WHERE name='Aaliyah'   -- "2 de plantão, seguro sair"
-B: UPDATE doctors SET on_call=false WHERE name='Bryce'     -- "2 de plantão, seguro sair"
--- ambas confirmam: zero médicos de plantão, invariante violado, nenhuma transação viu a escrita da outra
-```
+Uma regra: cada plantão precisa de pelo menos uma médica. Ana e Bia estão de plantão, e as duas pedem para sair no mesmo momento. Cada transação conta duas, pensa "posso sair" e altera a **sua própria** linha.
 
 ```mermaid
 sequenceDiagram
-    participant A as Transação A
-    participant DB
-    participant B as Transação B
-
-    A->>DB: SELECT count(*) on_call -- vê 2
-    B->>DB: SELECT count(*) on_call -- vê 2
-    Note over A,B: ambos os snapshots mostram 2 médicos de plantão
-    A->>DB: UPDATE Aaliyah on_call=false
-    B->>DB: UPDATE Bryce on_call=false
-    A->>DB: COMMIT
-    B->>DB: COMMIT
-    Note over DB: ambas têm sucesso — zero médicos de plantão,<br/>invariante silenciosamente violado
+    participant A as Ana
+    participant D as Banco
+    participant B as Bia
+    A->>D: quantas há? 2
+    B->>D: quantas há? 2
+    A->>D: Ana sai
+    B->>D: Bia sai
+    Note over D: ninguém de plantão
 ```
 
-Write skew é fácil de perder precisamente porque nenhuma linha única foi escrita duas vezes — cada médico só atualizou sua *própria* linha. A anomalia está no invariante entre linhas, que snapshot isolation nunca foi projetado para proteger.
+Repeti isso em 200 plantões:
 
-## Serializabilidade: Fazendo as Anomalias Realmente Desaparecerem
+| Nível | Plantões sem médica |
+|---|---|
+| `read committed` | 200 |
+| `repeatable read` | **200** |
+| `serializable` | 0, com 200 erros para repetir |
 
-Três abordagens genuinamente eliminam write skew, atualizações perdidas, e fantasmas (uma escrita que muda o resultado de uma consulta de busca de outra transação) em vez de apenas reduzir sua probabilidade:
+Como as linhas são diferentes, não há conflito visível. Isso se chama *write skew*. Só o `serializable` percebeu.
 
-- **Execução serial real** — rodar transações uma de cada vez, single-threaded, em um dataset em memória (VoltDB, Redis, Datomic). Contorna bugs de concorrência removendo concorrência; a troca é throughput limitado por um único núcleo, então transações precisam ser pequenas e rápidas.
-- **Two-phase locking (2PL)** — toda transação adquire um lock compartilhado para ler e um lock exclusivo para escrever, mantendo todos os locks até o commit. Correto e estabelecido há muito tempo (a única opção viável por décadas), mas escritores bloqueiam leitores *e* leitores bloqueiam escritores, o que produz latência instável, às vezes muito alta sob contenção.
-- **Serializable snapshot isolation (SSI)** — uma técnica otimista: transações rodam contra um snapshot MVCC normal sem bloqueio, e o banco de dados verifica no momento do commit se a execução foi realmente serializável. Se não, uma das transações conflitantes aborta e tenta de novo. É isso que o nível `SERIALIZABLE` real do PostgreSQL (não seu `REPEATABLE READ`) usa, e obtém serializabilidade completa a um custo de performance pequeno em relação ao snapshot isolation puro.
+## O Que Cada Nível Protege
+
+No PostgreSQL:
+
+| Problema | `read committed` | `repeatable read` | `serializable` |
+|---|---|---|---|
+| Ver dado ainda não confirmado | protege | protege | protege |
+| Duas leituras com respostas diferentes | não | protege | protege |
+| Atualização perdida | não | protege, com erro | protege, com erro |
+| Write skew | não | **não** | protege, com erro |
+
+## Como Escolher
+
+1. **Coloque a regra no banco** quando couber: `UNIQUE`, `CHECK`, `v = v + 1`. Funciona em qualquer nível.
+2. **Trave a linha** com `FOR UPDATE` quando precisa ler, decidir e gravar.
+3. **Use `serializable`** quando a regra envolve várias linhas. E repita no erro `40001`.
+
+Para o plantão, há outro jeito sem `serializable`: travar uma linha que representa o plantão antes de contar.
+
+Mantenha as transações curtas. Não chame outro serviço dentro de uma: veja [Travas no Nível da Aplicação](application-level-locks-for-external-io-critical-sections).
 
 ## Trade-offs
 
-- **Read Committed é o padrão amplamente implantado por uma razão: é barato e previne a anomalia mais obviamente perigosa (leituras sujas), mas não é remotamente suficiente para nada envolvendo dinheiro, estoque, ou qualquer invariante entre linhas** — read skew, atualizações perdidas, e write skew passam direto por ele.
-- **O `REPEATABLE READ` (snapshot isolation) do PostgreSQL e o `REPEATABLE READ` do MySQL/InnoDB não são a mesma garantia**, apesar do nome idêntico do padrão SQL — o PostgreSQL detecta automaticamente atualizações perdidas neste nível via first-committer-wins (o segundo escritor conflitante é abortado), enquanto o InnoDB não: a escrita de uma segunda transação em uma linha já confirmada por outra prossegue silenciosamente, sem erro e sem verificação automática de first-committer-wins. O próprio padrão SQL nunca definiu snapshot isolation (é anterior ao conceito). Nunca assuma que uma string `SET TRANSACTION ISOLATION LEVEL` significa a mesma coisa entre dois bancos de dados diferentes sem verificar a documentação de cada um.
-- **Isolamento serializável está disponível em quase todo lugar hoje (PostgreSQL, CockroachDB, FoundationDB, Db2 todos o oferecem), e a suposição antiga de que "serializable é lento demais para realmente usar" está desatualizada** — SSI em particular tem um overhead pequeno o suficiente sobre snapshot isolation que "apenas use serializable e pare de raciocinar sobre anomalias manualmente" é um padrão legítimo para qualquer coisa onde correção importa mais que espremer throughput máximo.
-- **Um lock `SELECT ... FOR UPDATE` (locking explícito) é o fallback pragmático exatamente quando isolamento serializável não está disponível ou é caro demais para um caminho quente** — não generaliza tão limpamente quanto uma restrição imposta pelo banco de dados, e é fácil esquecer de adicionar o lock em algum lugar em uma base de código grande, silenciosamente reintroduzindo a anomalia que deveria prevenir.
+- **Um nível mais alto** protege mais, e exige um código que repete.
+- **Travas não geram erros**, e fazem as pessoas esperar. Em ordem diferente, duas transações podem se bloquear (*deadlock*).
+- **O nome do nível não diz tudo.** Veja a documentação do seu banco.
 
 ## Perguntas de Entrevista
 
-- O que especificamente "Consistência" significa em ACID, e por que é fundamentalmente diferente de consistência em CAP?
-- Percorra um exemplo concreto de read skew sob isolamento Read Committed, e explique por que snapshot isolation o corrige.
-- Qual é a diferença entre uma atualização perdida e write skew — e por que write skew sobrevive à detecção automática de atualização perdida?
-- O PostgreSQL usa Read Committed por padrão; que bug específico você esperaria em um fluxo "verifique saldo, depois insira um registro de gasto" se a equipe assumiu que `REPEATABLE READ` já era o padrão?
-- Por que controle de concorrência otimista (SSI) geralmente é um padrão melhor que 2PL quando a contenção é baixa, e por que isso se inverte sob alta contenção?
+- Por que 500 somas em transações resultaram em 66?
+- Qual é a diferença entre `repeatable read` no PostgreSQL e no MySQL?
+- Por que `repeatable read` não protege a regra do plantão?
+- O que seu código precisa fazer com o erro `40001`?
 
 ## Referências
 
