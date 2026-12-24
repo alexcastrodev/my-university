@@ -1,65 +1,114 @@
 ---
-version: 1.0
-updatedAt: 2026-09-01
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand the monotonic stack: a stack kept in strictly increasing or strictly decreasing order by popping any element that would violate that order *before* pushing the new one. It turns "for every element, scan the rest of the array for the nearest larger (or smaller) value" from O(n²) into O(n) — and the O(n) bound is not a new argument, it's [Amortized Analysis](amortized-analysis)'s own stack-with-multipop example, applied to a real problem instead of a textbook toy.
+For each day, how many days until a **warmer** one? With 200 thousand days, in Java 25:
+
+| Temperatures | Looking ahead from each day | Stack |
+|---|---|---|
+| Random | 57 ms | 1.3 ms |
+| Always getting colder | **2,480 ms** | **0.16 ms** |
+
+With random ones, a warmer day appears soon, and two loops are not so bad. When it always gets colder, each day looks until the end and finds nothing.
+
+The stack looks at the question from the other side: instead of each day looking for the next one, **each new day answers for those who were waiting**.
+
+This lesson shows how it works, and how to use the same idea in a harder problem.
 
 ## Use Cases
 
-- **Daily Temperatures** — for each day, how many days until a warmer one.
-- **Next Greater Element / Next Smaller Element** — the direct generalization of the above.
-- **Largest Rectangle in Histogram** — the widest rectangle that fits under a skyline of bars.
-- **Trapping Rain Water** — a stack-based alternative to the two-pointer solution, tracking bars that could form a container.
+- The next larger or next smaller item, for each item of a list.
+- For each day, how many days in a row the price was lower.
+- The largest rectangle inside a bar chart.
 
 ## Deep Dive
 
-### The invariant: never let the stack stop being sorted
+### Who is still waiting
 
-Scan the array once, left to right, keeping a stack of *indices*. Before pushing the current index, pop every index off the top whose value would break the stack's order (for "next greater element," pop while the top's value is ≤ the current value) — each popped index has just found its answer: the current element is exactly the "next greater" it was waiting for. Then push the current index. Whatever survives on the stack at any point is precisely the set of elements still waiting for their answer, in sorted order.
+Go through the days. The stack stores the days that have not found a warmer one yet. When a new day arrives:
+
+1. While the day on top is colder than today, it has found its answer. Remove it.
+2. Today enters the stack, to wait.
+
+With 23, 24, 25, 21, 19, 22, 26, 23:
+
+| Day | Temperature | Who gets an answer | Who is still waiting |
+|---|---|---|---|
+| 0 | 23 | | 23 |
+| 1 | 24 | day 0: 1 day | 24 |
+| 2 | 25 | day 1: 1 day | 25 |
+| 3 | 21 | | 25, 21 |
+| 4 | 19 | | 25, 21, 19 |
+| 5 | 22 | day 4: 1 day, day 3: 2 days | 25, 22 |
+| 6 | 26 | day 5: 1 day, day 2: 4 days | 26 |
+| 7 | 23 | | 26, 23 |
+
+Look at the last column: it always goes from the warmest to the coldest. This is what **monotonic** means. And that is why checking the top is enough: if today is not warmer than the top, it is not warmer than anyone below.
+
+### The code
 
 ```java
-public static int[] dailyTemperatures(int[] temps) {
-    int[] answer = new int[temps.length];
-    Deque<Integer> stack = new ArrayDeque<>();   // indices, decreasing temps
-    for (int i = 0; i < temps.length; i++) {
-        while (!stack.isEmpty() && temps[stack.peek()] < temps[i]) {
-            int prev = stack.pop();
-            answer[prev] = i - prev;
+static int[] daysUntilWarmer(int[] temperature) {
+    int n = temperature.length, top = 0;
+    int[] answer = new int[n];
+    int[] waiting = new int[n];   // a stack of days that did not find a warmer one
+    for (int day = 0; day < n; day++) {
+        while (top > 0 && temperature[waiting[top - 1]] < temperature[day]) {
+            int before = waiting[--top];
+            answer[before] = day - before;
         }
-        stack.push(i);
+        waiting[top++] = day;
     }
-    return answer;   // indices left on the stack never found a warmer day: answer stays 0
+    return answer;   // 0 for whoever is still waiting
 }
 ```
 
-### Watch it happen: daily temperatures on [73, 74, 75, 71, 69, 72]
+The stack stores the **day**, and not the temperature. With the day, you find the temperature, and also calculate the distance.
 
-| i | temp | pops (index: gap recorded) | stack after |
-|---|---|---|---|
-| 0 | 73 | — | [0] |
-| 1 | 74 | 0: 1−0=1 | [1] |
-| 2 | 75 | 1: 2−1=1 | [2] |
-| 3 | 71 | — | [2, 3] |
-| 4 | 69 | — | [2, 3, 4] |
-| 5 | 72 | 4: 5−4=1; 3: 5−3=2 | [2, 5] |
+### Why it is linear
 
-Index 2 (value 75) is never popped — there's no warmer day later, so its answer stays 0. That's the entire algorithm; no element is ever re-examined once it's popped.
+There is a `while` inside the `for`, but each day enters the stack once and leaves at most once. In total, there are at most 2n operations. It is the reasoning of [amortized analysis](amortized-analysis).
 
-### Why this is O(n): CLRS's multipop-stack argument, transplanted
+### Largest rectangle
 
-Each index is pushed exactly once (in the main loop) and popped at most once (ever, by any iteration) — so the total number of pushes plus pops across the *entire* run is at most 2n, no matter how unevenly the pops are distributed across iterations (some iterations pop nothing, one could pop many). That is verbatim the aggregate-method proof [Amortized Analysis](amortized-analysis) gives for a stack supporting a `MULTIPOP` operation: a single expensive step is fine as long as the *total* work across all steps stays linear, and here it provably does.
+Bars side by side, each one with a height. What is the largest rectangle that fits inside them? With `[2, 1, 5, 6, 2, 3]`, it is 10: height 5, over the bars 5 and 6.
 
-### Harder relatives: same skeleton, different quantity per pop
+For each bar, ask: how far can a rectangle with **my** height go? Until the first lower bar on each side. Now the bars that wait are the ones that can still grow, from the lowest to the highest:
 
-`Largest Rectangle in Histogram` and `Trapping Rain Water` reuse the identical push/pop-while-violating skeleton; what changes is what gets computed at each pop. For the histogram problem, popping a bar computes the largest rectangle that bar could anchor, using the *current* index and the *new* stack top as its left/right boundaries — a direct payoff of storing indices rather than values, covered next.
+```java
+static long largestRectangle(int[] height) {
+    int n = height.length, top = 0;
+    int[] stack = new int[n];
+    long best = 0;
+    for (int i = 0; i <= n; i++) {
+        int now = i == n ? 0 : height[i];   // a 0 at the end empties the stack
+        while (top > 0 && height[stack[top - 1]] >= now) {
+            long h = height[stack[--top]];
+            int left = top == 0 ? 0 : stack[top - 1] + 1;
+            best = Math.max(best, h * (i - left));
+        }
+        if (i < n) stack[top++] = i;
+    }
+    return best;
+}
+```
+
+When a lower bar arrives, the one on top cannot continue. Its right limit is the bar that arrived. Its left limit is the one below it in the stack.
+
+With 200 thousand random bars, testing all the stretches took **10 seconds**, and the stack, 1.3 ms.
+
+### Equal values
+
+Decide what to do with ties. In "warmer", an equal day does not count, so the code uses `<`. If "equal or warmer" were enough, it would be `<=`. It does not cause an error: it only gives another answer. Test with repeated values.
 
 ## Trade-offs
 
-- **One direction per pass** — a single left-to-right scan finds the nearest qualifying element to the *right* of each position; "nearest greater on both sides" needs either two passes (one from each direction) or careful bookkeeping in one pass, not a single stack alone.
-- **Strict vs. non-strict comparison changes correctness with duplicates** — popping on `<` versus `<=` decides whether an equal-valued element counts as "greater," and picking the wrong one silently mishandles ties; this has to be decided per-problem, the same way binary search's `<` vs `<=` boundary conditions do.
-- **Store indices, not values** — the value alone can't recover a position, gap, width, or span once other elements have been popped around it; nearly every real use of this technique needs the index precisely because the answer is a distance or an area, not the value itself.
+- **It solves "the next one that..."**: for the largest value of any stretch, you need another structure.
+- **One direction at a time**: for the previous one, instead of the next one, look at who stays on top when the item enters.
+- **An array as a stack**: here it avoids creating objects, as an `ArrayDeque<Integer>` would. In common code, `ArrayDeque` is clearer.
+- **Window that moves**: for the largest one among the last k, use the same idea with a queue with two ends. See [sliding window](sliding-window).
 
 ## Documentation Links
 
