@@ -1,55 +1,94 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 title: "Os Quatro Pilares de um Bom Teste Unitário"
-summary: "Proteção contra regressões, resistência à refatoração, feedback rápido e manutenibilidade: os quatro atributos que julgam qualquer teste automatizado, e por que nenhum teste consegue maximizar os quatro ao mesmo tempo."
+summary: Quatro perguntas para decidir se um teste vale a pena e um experimento que mostra quais tipos de teste encontram erros reais e quais só quebram quando você refatora.
 ---
 ## Objective
 
-Entender os quatro atributos que Khorikov usa para julgar *qualquer* teste automatizado (proteção contra regressões, resistência à refatoração, feedback rápido e manutenibilidade) e por que nenhum teste consegue maximizar os quatro ao mesmo tempo, o que é a verdadeira razão pela qual "simplesmente escreva mais testes" não é uma estratégia de teste completa.
+Alguns testes encontram erros. Outros só quebram quando você reorganiza o código, sem nenhum erro real. Esta lição compara quatro formas de testar a mesma classe e dá quatro perguntas para decidir se um teste vale a pena. As quatro perguntas vêm do livro *Unit Testing*, de Vladimir Khorikov.
 
 ## Use Cases
 
-- Explicar, com precisão, *por que* uma suíte de testes que passa 100% das vezes mas ainda deixa bugs passarem não está de fato protegendo ninguém.
-- Diagnosticar uma suíte de testes que fica vermelha a cada refatoração, mesmo quando nada de fato quebrou, e nomear o que está errado nela (um problema de resistência à refatoração, não um bug no código).
-- Decidir onde um novo teste deve ficar no espectro unidade/integração/ponta a ponta, raciocinando sobre qual dos quatro atributos aquela camada está mais bem posicionada para fornecer.
+- Decidir se um teste antigo deve ser corrigido ou apagado.
+- Entender por que cada refatoração quebra dezenas de testes.
+- Explicar em uma revisão por que um teste com muitos mocks protege pouco.
 
 ## Deep Dive
 
-### Pilar 1: Proteção contra regressões
+### As quatro perguntas
 
-A capacidade de um teste de capturar um bug real depende de três coisas: quanto código roda durante o teste, quão complexo esse código é, e quão significativo ele é para o domínio de negócio. Um getter de propriedade de uma linha quase não tem onde um bug se esconder; testá-lo protege contra quase nada. Lógica de negócio complexa é o oposto: há espaço real para erro, e um bug ali é caro, então um teste que a exercita vale muito mais do que o teste do getter, mesmo que ambos sejam "um teste".
+| Pergunta | Um mau sinal |
+|---|---|
+| Ele encontra erros? (*proteção contra regressões*) | ele testa um getter |
+| Ele sobrevive a uma refatoração? (*resistência à refatoração*) | ele quebra quando você renomeia ou divide um método |
+| Ele é rápido? (*feedback rápido*) | ninguém o roda antes do commit |
+| Ele é fácil de ler? (*manutenibilidade*) | 40 linhas de preparação |
 
-### Pilar 2: Resistência à refatoração, e o falso positivo
+A segunda é a mais esquecida. Quando os testes falham sem um erro, o time aprende a ignorá-los, e um dia ignora um de verdade.
 
-Refatorar significa mudar código sem mudar seu comportamento observável: renomear um método, extrair uma classe. Um **falso positivo** é um teste que falha durante uma refatoração mesmo quando nada de fato quebrou. A história de campo do próprio livro: os testes de um time continuavam ficando vermelhos a cada tentativa de limpar código antigo (algumas falhas eram reais, a maioria não era) até que os desenvolvedores pararam de confiar na suíte por completo e começaram a desabilitar testes que falhavam por reflexo. Na próxima vez que um teste *corretamente* capturou um bug real, ele foi desabilitado junto com o ruído, e o bug foi para produção.
+### O experimento
 
-A causa raiz de falsos positivos é sempre a mesma: **o teste está acoplado a detalhes de implementação em vez de comportamento observável.** Um teste que afirma *como* o código fez algo (qual método privado foi chamado, em que ordem) quebra no momento em que esse "como" muda, mesmo quando o *quê* (o resultado real) continua correto.
+Uma classe soma preços, dá 10% de desconto a partir de 10.000 e pede os impostos a outra classe. Testei pelo resultado:
 
-### Pilar 3: Feedback rápido
+```java
+@Test
+void appliesDiscountAndTaxes() {
+  var checkout = new Checkout(new RealTaxes());
 
-Quão rápido um teste avisa que algo está errado. Uma suíte de testes que leva uma hora para rodar é executada uma vez por dia; uma que leva dez segundos é executada a cada gravação de arquivo. Isso não é só conveniência: uma suíte lenta muda *quando* você descobre um problema, e o custo de corrigir um bug cresce quanto mais tempo ele fica sem ser descoberto.
+  int total = checkout.total(List.of(new Item("desk", 6000), new Item("chair", 4000)));
 
-### Pilar 4: Manutenibilidade
+  assertEquals(10800, total);
+}
+```
 
-Quão caro é entender e manter o teste funcionando: quão difícil é lê-lo, e quanto custa atualizá-lo toda vez que o código ao redor muda legitimamente. Um teste com muitos colaboradores para preparar e desmontar custa mais para manter do que um sem nenhum, independentemente do que ele realmente verifica.
+E com um mock:
+
+```java
+@Test
+void asksForTheTaxes() {
+  Taxes taxes = mock(Taxes.class);
+  when(taxes.on(9000)).thenReturn(1800);
+
+  int total = new Checkout(taxes).total(List.of(new Item("desk", 6000), new Item("chair", 4000)));
+
+  assertEquals(10800, total);
+  verify(taxes).on(9000);
+}
+```
+
+Também testei o método privado por reflexão, e um getter. Depois mudei a classe de três formas e rodei tudo com JUnit 6.1:
+
+| Mudança | Pelo resultado | Com mock | Método privado | Getter |
+|---|---|---|---|---|
+| refatoração, **sem nenhum erro** | passa | **falha** | **falha** | passa |
+| erro no limite do desconto | **falha** | **falha** | **falha** | passa |
+| erro na classe de impostos | **falha** | passa | passa | passa |
+
+O comportamento certo é: passar na primeira linha e falhar nas outras duas. **Só o primeiro teste faz isso.**
+
+- O mock falhou na refatoração porque a classe passou a calcular o imposto de cada item. O total era o mesmo.
+- O mock não viu o erro nos impostos, porque a classe real não estava lá.
+- O getter nunca falha. Ele não protege nada.
+
+### Ele também foi rápido
+
+Mil execuções do teste pelo resultado levaram 1,2 milissegundo. Usar a classe real não foi mais lento: ela não acessa rede nem banco.
+
+### E os testes que usam banco ou rede?
+
+Eles encontram mais erros e são mais lentos. Não dá para ter o máximo dos quatro em um teste só. Uma boa divisão:
+
+- **Muitos testes rápidos** para as regras.
+- **Alguns com um banco real,** para as consultas e os caminhos principais (veja `test-pyramid-strategy`).
+
+A única coisa de que você não deve abrir mão é sobreviver a uma refatoração.
 
 ## Trade-offs
 
-- **Nenhum teste consegue maximizar os quatro atributos, os três primeiros são mutuamente exclusivos**: não dá para maximizar proteção contra regressões, resistência à refatoração *e* feedback rápido ao mesmo tempo; todo teste sacrifica um pouco de um para ganhar mais dos outros dois. Isso não é uma falha para contornar com engenharia, é um fato estrutural sobre teste que molda toda a pirâmide de testes.
-- **Testes ponta a ponta maximizam proteção mais resistência, sacrificam velocidade**: eles exercitam a maior quantidade de código (incluindo bibliotecas de terceiros e infraestrutura) e, por verificarem apenas comportamento observável externamente, são quase imunes a falsos positivos. O custo: são lentos, então uma suíte que é *só* de testes ponta a ponta não consegue dar feedback rápido, e poucos times conseguem se dar ao luxo de rodá-la o tempo todo.
-- **Testes triviais maximizam resistência mais velocidade, sacrificam proteção**: um teste que afirma que um getter retorna o que acabou de ser definido roda instantaneamente e essencialmente nunca dá um falso positivo, mas também não protege contra nada, já que não há espaço real naquele código para um bug se esconder:
-
-  ```java
-  @Test
-  void setterStoresName() {
-      User user = new User();
-      user.setName("John Smith");
-      assertEquals("John Smith", user.getName());  // fast, stable, protects against ~nothing
-  }
-  ```
-- **Testes frágeis maximizam proteção mais velocidade, sacrificam resistência**: um teste unitário rápido que afirma pesadamente sobre detalhes de implementação (sequências exatas de chamadas de mock, estado interno) pode genuinamente capturar regressões com rapidez, mas também falha constantemente em refatorações legítimas, que é exatamente a armadilha de falso positivo descrita pela história de campo acima.
-- **Um teste que zera em qualquer atributo é inútil, não apenas mais fraco**: como os quatro atributos se combinam multiplicativamente, e não aditivamente, um teste com ótima proteção e velocidade mas resistência zero à refatoração não é "razoavelmente bom", ele ativamente corrói a confiança na suíte inteira, o que é pior do que simplesmente não ter o teste.
+- **Apague sem culpa um teste que nunca falha por um bom motivo.** Ele custa leitura e manutenção.
+- **Um teste que falha com uma refatoração deve ser reescrito,** e não só ajustado para passar.
+- **Mocks continuam certos nas bordas,** como enviar um e-mail ou cobrar um cartão (veja `observable-behavior-and-mock-fragility`).
 
 ## Lab
 

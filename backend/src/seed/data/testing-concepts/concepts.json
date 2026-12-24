@@ -441,7 +441,7 @@
     "session": "Writing Good Unit Tests",
     "category": "Java",
     "title": "The Four Pillars of a Good Unit Test",
-    "summary": "Protection against regressions, resistance to refactoring, fast feedback, and maintainability — the four attributes that judge any automated test, and why no test can maximize all four at once.",
+    "summary": "Four questions to decide if a test is worth keeping, and an experiment that shows which kinds of tests find real errors and which only break when you refactor.",
     "publishedAt": "2026-08-13",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/testing-concepts/four-pillars-of-a-good-unit-test",
     "references": [
@@ -461,7 +461,7 @@
     "slug": "three-styles-of-unit-testing",
     "category": "Java",
     "title": "Output-Based, State-Based, and Communication-Based Testing",
-    "summary": "The three ways a unit test can verify behavior — checking a returned output, checking resulting state, or checking a call made to a collaborator — and why output-based testing produces the highest-quality tests but only works for side-effect-free code, leaving state-based testing as the reasonable default and communication-based testing (mocks) as the rare exception.",
+    "summary": "A test can verify the result, the state or a call to another object: when to use each one, and how to need fewer mocks.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -487,7 +487,7 @@
     "slug": "functional-architecture-and-testability",
     "category": "Java",
     "title": "Functional Architecture: Separating Decisions from Side Effects for Testability",
-    "summary": "Learn the functional-core/imperative-shell pattern for pulling business decisions out of side-effect-laden code so the decision logic becomes trivially output-based testable with zero mocks, and understand the real costs — a shell that still needs integration tests, allocation overhead from immutability in hot paths, and domain logic that can't always be cleanly separated this way.",
+    "summary": "How to separate the code that decides from the code that acts, so that a business rule is tested with many cases and no mocks.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -508,7 +508,7 @@
     "slug": "unit-testing-anti-patterns",
     "category": "Java",
     "title": "Unit Testing Anti-Patterns: Private Methods, Leaked Domain Knowledge, and Time",
-    "summary": "Why testing private methods, exposing private state, reimplementing the SUT's logic in a test, polluting production code with test-only switches, mocking concrete classes, and calling the system clock directly all trace back to the same root cause — from Khorikov, Chapter 11 \"Unit testing anti-patterns\".",
+    "summary": "Six habits that make tests pass with an error or fail without one, such as copying the formula to the test, and what to do instead.",
     "publishedAt": "2026-08-13",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/testing-concepts/unit-testing-anti-patterns",
     "references": [
@@ -535,7 +535,7 @@
     "slug": "unit-test-structure-aaa-and-naming",
     "category": "Java",
     "title": "Structuring and Naming Unit Tests: AAA and Plain-English Names",
-    "summary": "The AAA pattern's real rules beyond \"use three sections\": never write multiple act sections or an if statement in a test, treat a multi-line act section as a production-code smell not a test problem, and reject rigid MethodUnderTest_Scenario_Result naming for plain-English test names.",
+    "summary": "How to organize a test in three parts, what each part reveals about your code, and how to choose a name that explains the failure.",
     "publishedAt": "2026-08-17",
     "references": [
       {

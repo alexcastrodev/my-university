@@ -1,53 +1,92 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand the four attributes Khorikov uses to judge *any* automated test — protection against regressions, resistance to refactoring, fast feedback, and maintainability — and why no test can maximize all four at once, which is the real reason "just write more tests" isn't a complete testing strategy.
+Some tests find errors. Others only break when you reorganize the code, without any real error. This lesson compares four ways of testing the same class and gives four questions to decide if a test is worth keeping. The four questions come from the book *Unit Testing*, by Vladimir Khorikov.
 
 ## Use Cases
 
-- Explaining, precisely, *why* a test suite that passes 100% of the time but still lets bugs through isn't actually protecting anyone.
-- Diagnosing a test suite that turns red on every refactor even when nothing is actually broken, and naming what's wrong with it (a resistance-to-refactoring problem, not a bug in the code).
-- Deciding where a new test should sit on the unit/integration/end-to-end spectrum by reasoning about which of the four attributes that layer is best suited to provide.
+- Decide if an old test should be corrected or deleted.
+- Understand why each refactoring breaks dozens of tests.
+- Explain in a review why a test with many mocks protects little.
 
 ## Deep Dive
 
-### Pillar 1: Protection against regressions
+### The four questions
 
-A test's ability to catch a real bug depends on three things: how much code runs during the test, how complex that code is, and how significant it is to the business domain. A one-line property getter has almost nowhere for a bug to hide — testing it protects against almost nothing. Complex business logic is the opposite: there's real room for a mistake, and a bug there is expensive, so a test that exercises it is worth far more than the getter test, even though both are "a test."
+| Question | A bad sign |
+|---|---|
+| Does it find errors? (*protection against regressions*) | it tests a getter |
+| Does it survive a refactoring? (*resistance to refactoring*) | it breaks when you rename or divide a method |
+| Is it fast? (*fast feedback*) | nobody runs it before the commit |
+| Is it easy to read? (*maintainability*) | 40 lines of preparation |
 
-### Pillar 2: Resistance to refactoring — and the false positive
+The second is the most forgotten. When tests fail without an error, the team learns to ignore them, and one day ignores a real one.
 
-Refactoring means changing code without changing its observable behavior — renaming a method, extracting a class. A **false positive** is a test that fails during a refactor even though nothing actually broke. The book's own field story: a team's tests kept turning red on every attempt to clean up old code — some failures were real, most weren't — until developers stopped trusting the suite entirely and started disabling failing tests reflexively. The next time a test *correctly* caught a real bug, it got disabled right along with the noise, and the bug shipped.
+### The experiment
 
-The root cause of false positives is always the same: **the test is coupled to implementation details instead of observable behavior.** A test that asserts on *how* the code did something (which private method got called, in what order) breaks the moment that "how" changes, even when the *what* — the actual result — is still correct.
+A class adds prices, gives a 10% discount from 10,000 on and asks another class for the taxes. I tested it by the result:
 
-### Pillar 3: Fast feedback
+```java
+@Test
+void appliesDiscountAndTaxes() {
+  var checkout = new Checkout(new RealTaxes());
 
-How quickly a test tells you something is wrong. A test suite that takes an hour to run gets run once a day; one that takes ten seconds gets run on every save. This isn't just convenience — a slow suite changes *when* you find out about a problem, and the cost of fixing a bug grows the longer it sits undiscovered.
+  int total = checkout.total(List.of(new Item("desk", 6000), new Item("chair", 4000)));
 
-### Pillar 4: Maintainability
+  assertEquals(10800, total);
+}
+```
 
-How expensive the test is to understand and to keep working — how hard it is to read, and how much it costs to update every time the surrounding code legitimately changes. A test with many collaborators to set up and tear down costs more to maintain than one with none, independent of what it's actually verifying.
+And with a mock:
+
+```java
+@Test
+void asksForTheTaxes() {
+  Taxes taxes = mock(Taxes.class);
+  when(taxes.on(9000)).thenReturn(1800);
+
+  int total = new Checkout(taxes).total(List.of(new Item("desk", 6000), new Item("chair", 4000)));
+
+  assertEquals(10800, total);
+  verify(taxes).on(9000);
+}
+```
+
+I also tested the private method by reflection, and a getter. Then I changed the class in three ways and ran everything with JUnit 6.1:
+
+| Change | By the result | With mock | Private method | Getter |
+|---|---|---|---|---|
+| refactoring, **without any error** | passes | **fails** | **fails** | passes |
+| error in the discount limit | **fails** | **fails** | **fails** | passes |
+| error in the taxes class | **fails** | passes | passes | passes |
+
+The correct behavior is: pass in the first line and fail in the other two. **Only the first test does this.**
+
+- The mock failed in the refactoring because the class started to calculate the tax of each item. The total was the same.
+- The mock did not see the error in the taxes, because the real class was not there.
+- The getter never fails. It does not protect anything.
+
+### It was also fast
+
+A thousand executions of the test by the result took 1.2 millisecond. Using the real class was not slower: the class does not access a network or a database.
+
+### And the tests that use a database or the network?
+
+They find more errors and are slower. You cannot have the maximum of the four in one test. A good division:
+
+- **Many fast tests** for the rules.
+- **Some with a real database,** for the queries and the main paths (see `test-pyramid-strategy`).
+
+The one thing you should not give up is surviving a refactoring.
 
 ## Trade-offs
 
-- **No test can maximize all four attributes — the first three are mutually exclusive** — you can't max out protection against regressions, resistance to refactoring, *and* fast feedback simultaneously; every test sacrifices some of one to get more of the other two. This isn't a flaw to engineer around, it's a structural fact about testing that shapes the whole test pyramid.
-- **End-to-end tests max out protection + resistance, sacrifice speed** — they exercise the most code (including third-party libraries and infrastructure) and, because they only check externally observable behavior, they're nearly immune to false positives. The cost: they're slow, so a suite that's *only* end-to-end tests can't give fast feedback, and few teams can afford to run it constantly.
-- **Trivial tests max out resistance + speed, sacrifice protection** — a test asserting a getter returns what was just set runs instantly and essentially never gives a false positive, but it's not protecting against anything either, since there's no real room in that code for a bug to hide:
-
-  ```java
-  @Test
-  void setterStoresName() {
-      User user = new User();
-      user.setName("John Smith");
-      assertEquals("John Smith", user.getName());  // fast, stable, protects against ~nothing
-  }
-  ```
-- **Brittle tests max out protection + speed, sacrifice resistance** — a fast unit test that asserts heavily on implementation details (exact mock call sequences, internal state) can genuinely catch regressions quickly, but it also fails constantly on legitimate refactors, which is exactly the false-positive trap the field story above describes.
-- **A test that scores zero on any single attribute is worthless, not merely weaker** — because the four attributes combine multiplicatively rather than additively, a test with great protection and speed but zero resistance to refactoring isn't "pretty good" — it actively erodes trust in the whole suite, which is worse than not having the test at all.
+- **Delete without guilt a test that never fails for a good reason.** It costs reading and maintenance.
+- **A test that fails with a refactoring should be rewritten,** and not only adjusted to pass.
+- **Mocks continue to be correct at the edges,** such as sending an e-mail or charging a card (see `observable-behavior-and-mock-fragility`).
 
 ## Lab
 
