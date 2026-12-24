@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-24
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -15,24 +15,66 @@ The OpenAPI Generator Maven plugin turns an OpenAPI spec (YAML/JSON) into Java s
 
 ## Deep Dive
 
-### Wiring the plugin into the build
+### The contract
 
-The plugin binds to Maven's `generate-sources` phase by default, so generated sources exist before `compile` runs:
+Everything starts from this file, `src/main/resources/api.yaml`:
+
+```yaml
+openapi: 3.0.3
+info: { title: Pets, version: "1" }
+paths:
+  /pets/{petId}:
+    get:
+      tags: [pet]
+      operationId: getPetById
+      parameters:
+        - name: petId
+          in: path
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Pet" }
+components:
+  schemas:
+    Pet:
+      type: object
+      required: [name]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string, minLength: 2 }
+```
+
+### The plugin, for Spring Boot 4
+
+The plugin runs before the compilation. I tested this configuration with Spring Boot 4.2.1:
 
 ```xml
 <plugin>
     <groupId>org.openapitools</groupId>
     <artifactId>openapi-generator-maven-plugin</artifactId>
-    <version>7.24.0</version>
+    <version>7.28.0</version>
     <executions>
         <execution>
             <goals><goal>generate</goal></goals>
             <configuration>
                 <inputSpec>${project.basedir}/src/main/resources/api.yaml</inputSpec>
                 <generatorName>spring</generatorName>
+                <apiPackage>com.example.api</apiPackage>
+                <modelPackage>com.example.model</modelPackage>
                 <configOptions>
-                    <sourceFolder>src/gen/java/main</sourceFolder>
                     <interfaceOnly>true</interfaceOnly>
+                    <skipDefaultInterface>true</skipDefaultInterface>
+                    <useTags>true</useTags>
+                    <useSpringBoot4>true</useSpringBoot4>
+                    <useJackson3>true</useJackson3>
+                    <useSpringBuiltInValidation>true</useSpringBuiltInValidation>
+                    <documentationProvider>none</documentationProvider>
+                    <openApiNullable>false</openApiNullable>
+                    <useRecords>true</useRecords>
                 </configOptions>
             </configuration>
         </execution>
@@ -40,52 +82,80 @@ The plugin binds to Maven's `generate-sources` phase by default, so generated so
 </plugin>
 ```
 
-### Choosing the Spring flavor: `library`
+The project needs only `spring-boot-starter-webmvc` and `spring-boot-starter-validation`. What each option does:
 
-`generatorName=spring` targets "a Java SpringBoot server application using the SpringDoc integration," but three `library` values change what that server code looks like:
+| Option | Effect |
+|---|---|
+| `interfaceOnly` | generates the interface, and you write the controller |
+| `skipDefaultInterface` | the compiler requires you to implement every operation |
+| `useTags` | the name of the interface comes from the tag: `PetApi` |
+| `useSpringBoot4`, `useJackson3` | code for Spring Boot 4 and Jackson 3 |
+| `documentationProvider=none`, `openApiNullable=false` | no extra libraries |
+| `useRecords` | models as Java records |
 
-- `spring-boot` (default) — a standard Spring Boot server: generated `@RestController`-annotated classes (or interfaces, see below).
-- `spring-cloud` — a Feign client with Spring Cloud auto-configuration, for calling another service's documented API.
-- `spring-http-interface` — Spring 6's declarative HTTP interfaces (requires Spring Boot 3+), a lighter alternative to a full Feign client.
+With only `interfaceOnly`, the code **did not compile**: the generated classes use annotations from Swagger, and the project does not have that library.
 
-### `interfaceOnly` and the delegate pattern
-
-By default the generator produces a full controller implementation. Setting `interfaceOnly=true` generates just the API interface (e.g. `PetApi`, with abstract methods matching each operation) and leaves the implementation to you:
-
-```java
-// generated: PetApi.java (interface, method signatures only)
-public interface PetApi {
-    @Operation(summary = "Find pet by ID")
-    @GetMapping("/pet/{petId}")
-    ResponseEntity<Pet> getPetById(@PathVariable Long petId);
-}
-```
+### You write only the controller
 
 ```java
-// hand-written: implement the generated contract in your own bean
 @RestController
 public class PetController implements PetApi {
+
     @Override
     public ResponseEntity<Pet> getPetById(Long petId) {
-        return ResponseEntity.ok(petService.find(petId));
+        return ResponseEntity.ok(new Pet(petId, "Rex"));
     }
 }
 ```
 
-This is the pattern that keeps hand-written business logic out of generated code entirely — regenerating the spec never risks overwriting a controller method you edited by hand. `delegatePattern=true` goes a step further, generating an intermediate delegate interface between the controller and your service, useful when several implementations of the same API need to be swapped.
+The paths, the parameters and the validation are in the generated interface.
 
-### Naming and version knobs
+### The validation can answer 500 instead of 400
 
-- `useTags=true` derives generated class/method names from OpenAPI tags instead of `operationId` — matters for how the generated interfaces are organized when a spec groups operations by tag.
-- `useSpringBoot3=true` (the current default) generates `jakarta.*` imports instead of `javax.*`; `useSpringBoot4` exists for Spring Boot 4.x.
-- `dateLibrary=java8` (default) maps OpenAPI `date`/`date-time` to `java.time.LocalDate`/`OffsetDateTime` (JSR-310) rather than Joda-Time or legacy `java.util.Date`.
+The contract says `minimum: 1` for `petId`. I called `/pets/0` with two configurations:
+
+| `useSpringBuiltInValidation` | Answer to `/pets/0` |
+|---|---|
+| `false`, the default | **500** |
+| `true` | 400 |
+
+With `false`, the interface receives `@Validated`. The error becomes a `ConstraintViolationException`, which Spring Boot does not turn into a 400. For the body of a `POST`, the two configurations answered 400.
+
+**The response is not checked.** I returned a pet with the name `x`, which breaks `minLength: 2`, and the client received 200. Write a test for the responses.
+
+### When the contract changes, the build fails
+
+I changed `operationId` from `getPetById` to `findPet`, and the compilation stopped:
+
+```
+PetController is not abstract and does not override abstract method findPet(Long)
+```
+
+This is the biggest advantage: the difference appears in the build, and not in production.
+
+### The client side
+
+With `<library>spring-http-interface</library>`, the same contract generates a client interface. Spring creates the implementation:
+
+```java
+@Configuration
+@ImportHttpServices(group = "pets", types = PetApi.class)
+public class ClientConfig {
+}
+```
+
+```properties
+spring.http.serviceclient.pets.base-url=https://pets.example.com
+```
+
+Here `PetApi` is the interface generated for the client. This needs `spring-boot-starter-restclient`. Then receive `PetApi` in the constructor and call `getPetById(3L)`.
 
 ## Trade-offs
 
-- **Generated code is the contract, not a suggestion** — editing a generated `PetApi.java` directly is a trap: the next `mvn generate-sources` overwrites it silently. `interfaceOnly=true` plus implementing the interface yourself is the only way to add logic that survives regeneration.
-- **Swagger v2 and v3 annotations are not binary compatible** — mixing a `swagger-annotations` (v2) dependency with generated code expecting `swagger-core`/`swagger-parser` (v3) fails at runtime or compile time depending on the mismatch; pin one major version project-wide.
-- **A generated client couples your code to someone else's spec version** — regenerating against a newer upstream OpenAPI document can silently change method signatures (a field becomes required, an enum gains a value), which is a compile break, not a runtime surprise — arguably the point, but it means CI needs to regenerate and rebuild on every upstream spec change to catch it early.
-- **`library=spring-cloud` pulls in Feign and its auto-configuration machinery** — convenient if the project already uses Spring Cloud, but overkill for a single client call in a project that otherwise has nothing to do with Spring Cloud; `spring-http-interface` is the lighter-weight choice on Spring Boot 3+.
+- **Never edit a generated file.** I added a line to `PetApi.java`, and the next build erased it. Your code goes in the class that implements the interface.
+- **You depend on the generator.** A new version can change the code that it creates. Fix the version of the plugin, and read the difference when you update it.
+- **The contract needs care.** The names of the operations become the names of the methods. A bad `operationId` becomes a bad API in Java.
+- **It is not worth it for a small internal API.** If only one team writes and calls it, controllers and DTOs written by hand are simpler.
 
 ## Documentation Links
 
