@@ -3819,7 +3819,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "The vocabulary DynamoDB is built from — tables, items, attributes, simple vs. composite primary keys, LSIs vs. GSIs — and the concept that ties it together: an item collection is every item sharing a partition key, which is why they live on one storage node and why Query is the operation your whole model is designed around.",
+    "summary": "Partition key, sort key and the two types of index, with the limits of a single key.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -3878,7 +3878,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "With no joins available, a parent/child relationship in DynamoDB is modeled by picking one of five strategies per access pattern — embed the children in a complex attribute, duplicate the parent's data onto each child, pre-join them in one item collection behind a composite primary key, rebuild that collection in a secondary index, or smash a deep hierarchy into a composite sort key — each gated by a specific question the book makes you answer.",
+    "summary": "Four ways to keep \"a customer has many orders\" in DynamoDB, and how to choose.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -3932,7 +3932,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Many-to-many is DynamoDB's hardest shape because you want to query both directions with no linking table to join through, and the book's four strategies — shallow duplication, adjacency list, materialized graph, and normalization with multiple requests — form a gradient ordered by how much mutable relationship data each can tolerate.",
+    "summary": "Students and courses in DynamoDB: one item per relation, and an index that reads it backwards.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -3979,7 +3979,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Alex DeBrie's full GitHub data model — nine entity types, 24 access patterns, one table — shows the adjacency list and GSI overloading surviving contact with a real design: three separate GSIs each dedicated to a different relationship, the same Repo item overloading GSI2 with two different meanings depending on whether it's a fork, and Users-to-Organizations split so each many-to-many direction gets a different strategy instead of one pattern forced onto both.",
+    "summary": "A complete DynamoDB design, similar to GitHub: from the list of searches to the keys.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -4028,7 +4028,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "The mechanics beneath the DynamoDB vocabulary: Streams give you change-data-capture for free via a shard-per-partition log consumed by Lambda or Kinesis; TTL deletes items on a background sweep that AWS now describes as 'within a few days,' not the book's 48 hours; partitions turn out to be three physical nodes (one primary, two secondary) whose async replication is the literal source of eventual consistency; and ConsistentRead lets you trade half the read cost for a guarantee that only the base table and LSIs can ever make.",
+    "summary": "Notices of each change, data that expires, strong reading and busy partitions in DynamoDB.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -4087,7 +4087,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "DynamoDB's API splits cleanly into three cost tiers — item-based actions (GetItem/PutItem/UpdateItem/DeleteItem, O(1), one item) — Query (hash lookup plus B-tree seek within one item collection, the operation single-table design is built around) — and Scan (a full-table walk the book sums up in three words: 'don't use Scans') — with PartiQL added later as a SQL-shaped syntax over the same three tiers, not a new one.",
+    "summary": "What Get, Query and Scan read and charge in DynamoDB, and the limits that split the answer.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -4146,7 +4146,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "DynamoDB's whole API is written in five expression types (KeyCondition, Filter, Projection, Condition, Update) glued together by a #name/:value placeholder syntax that exists because attribute values are typed and DynamoDB refuses to parse them out of a string — and the book's sharpest opinion in this pair of chapters, \"I would not recommend using an ODM in DynamoDB,\" because a relational-style ORM hides the exact access-pattern decision that makes a Query cheap in the first place.",
+    "summary": "How to write updates and conditions in DynamoDB, the common errors, and when to use a library.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -4215,7 +4215,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How to evolve a live single-table design without downtime: the one question that determines migration difficulty (purely additive, or does it require editing existing items?), the Scan-and-UpdateItem backfill pattern for adding new key attributes to old items, and — since a GSI's own automatic backfill only projects existing attributes and can't invent key values your application hasn't written yet — why that AWS-managed indexing step was never a substitute for the migration script the book teaches, then or now, plus newer escape hatches (Import from S3, the key-violation detector) AWS added since 2020.",
+    "summary": "How to change a DynamoDB table in production without stopping, and the error that deletes changes of the users.",
     "publishedAt": "2026-08-20",
     "references": [
       {
