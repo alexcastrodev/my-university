@@ -325,7 +325,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "In a queue of 100 thousand items, ArrayList took 852 ms and ArrayDeque 1.3 ms. It is a stack and a queue at the same time, and replaces Stack and LinkedList. How it works, and the two things it does not accept.",
+    "summary": "How ArrayList's resizable-array storage gives O(1) indexed access at the cost of O(n) inserts/removes away from the end, and how to manage its capacity directly.",
     "publishedAt": "2026-08-07",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/java-concepts/array-list",
     "references": [
@@ -570,7 +570,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "How ArrayDeque's array-backed, capacity-unrestricted storage makes it the JDK-recommended stack/queue over legacy Stack or LinkedList when null elements aren't needed.",
+    "summary": "In a queue of 100 thousand items, ArrayList took 852 ms and ArrayDeque 1.3 ms. It is a stack and a queue at the same time, and replaces Stack and LinkedList. How it works, and the two things it does not accept.",
     "publishedAt": "2026-08-07",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/java-concepts/array-deque",
     "references": [
@@ -1101,7 +1101,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "4 threads took 92 ms to do what one did in 56 ms. The lock made them wait in a queue. Four ways to make the queue shorter, from the simplest to the most laborious, all measured.",
+    "summary": "How lock-ordering deadlocks happen between threads, and how consistent lock ordering, open calls, and timed lock attempts prevent and diagnose them.",
     "publishedAt": "2026-08-13",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/java-concepts/deadlock-lock-ordering-and-avoidance",
     "references": [
@@ -1458,7 +1458,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "Concrete techniques for shrinking a contended lock's impact — narrowing its scope, splitting or striping it, avoiding hot fields, and when to swap it for a read-write lock or atomic instead.",
+    "summary": "4 threads took 92 ms to do what one did in 56 ms. The lock made them wait in a queue. Four ways to make the queue shorter, from the simplest to the most laborious, all measured.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -1704,7 +1704,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "A program called another and got stuck forever, because nobody read what it wrote. How to run commands with ProcessBuilder, close resources in the right order, sort your own types, and find out who called a method.",
+    "summary": "Why each thread's stack — its local variables, parameters, and call frames — is private to that thread and never a source of race conditions, while references stored on the stack can still point to shared, racy state on the heap.",
     "publishedAt": "2026-08-19",
     "references": [
       {
@@ -1904,7 +1904,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "A public class that nobody outside can use: this is what a module does. What module-info.java says, the errors that it causes, and why most applications work well without having one.",
+    "summary": "The first Java program is now one method: the final Java 25 rules for files with no class, which main the launcher picks, why println alone does not compile, and how to resolve the ambiguous names that import module creates.",
     "publishedAt": "2026-12-23",
     "references": [
       {
@@ -4091,7 +4091,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "The Comparable<T> natural-ordering contract and its equals-consistency recommendation, AutoCloseable vs. Closeable idempotency rules, StackWalker as the lazy, modern replacement for stack-trace inspection, and ProcessBuilder/Process/ProcessHandle for launching and managing OS processes.",
+    "summary": "A program called another and got stuck forever, because nobody read what it wrote. How to run commands with ProcessBuilder, close resources in the right order, sort your own types, and find out who called a method.",
     "publishedAt": "2026-08-05",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/java-concepts/java-lang-essential-utility-types",
     "references": [
@@ -4368,7 +4368,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "What module-info.java actually declares — requires, requires transitive, exports, opens, uses/provides — and why a non-exported package is invisible to other modules even when every type in it is public. Covers the unnamed module (where most application code still runs, with none of the enforcement), automatic modules as a migration bridge, jlink for minimal runtime images, and the honest trade-offs: forbidden split packages, the tension between opens and strong encapsulation, and how slow real-world adoption has been.",
+    "summary": "A public class that nobody outside can use: this is what a module does. What module-info.java says, the errors that it causes, and why most applications work well without having one.",
     "publishedAt": "2026-08-18",
     "references": [
       {
@@ -4804,7 +4804,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "A Java of 253 MB became one of 41 MB. But the smaller one started to show R$ 1,234.50 instead of R$ 1.234,50, without any error. How to use jdeps and jlink, and what is lost along the way.",
+    "summary": "GraalVM bundles a JIT (the Graal compiler) plus native-image, an ahead-of-time compiler that turns a Java app into a self-contained native executable — trading a closed-world assumption over reflection, proxies, and resources for near-instant startup and a much smaller footprint.",
     "publishedAt": "2026-08-19",
     "references": [
       {
@@ -4867,7 +4867,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "jlink links JDK and application modules into a self-contained runtime image containing only what's reachable, with jdeps discovering the real module list first — shipping a stripped-down Java runtime instead of a full JDK.",
+    "summary": "A Java of 253 MB became one of 41 MB. But the smaller one started to show R$ 1,234.50 instead of R$ 1.234,50, without any error. How to use jdeps and jlink, and what is lost along the way.",
     "publishedAt": "2026-08-19",
     "references": [
       {
