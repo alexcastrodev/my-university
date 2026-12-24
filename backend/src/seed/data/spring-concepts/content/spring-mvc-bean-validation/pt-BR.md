@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-31
+version: 1.1
+updatedAt: 2026-12-24
 title: Validação de Formulário no Spring MVC com a Bean Validation API
 summary: Como declarar regras de validação com anotações da Bean Validation em uma classe de domínio e aplicá-las no binding do formulário com @Valid e Errors/BindingResult, e por que o spring-boot-starter-validation agora é uma dependência separada e explícita em vez de transitiva.
 ---
@@ -40,7 +40,7 @@ public class Taco {
     @Size(min = 5, message = "Name must be at least 5 characters long")
     private String name;
 
-    @Size(min = 1, message = "You must choose at least 1 ingredient")
+    @NotEmpty(message = "You must choose at least 1 ingredient")
     private List<String> ingredients;
 }
 ```
@@ -95,6 +95,67 @@ Se `errors.hasErrors()` for verdadeiro, o método retorna o nome da view do
 formulário de novo em vez de processar os dados (inválidos) — o mesmo padrão
 se aplica a qualquer outro command object anotado com `@Valid`, como o
 `Taco` vinculado num handler separado.
+
+### Três casos que as anotações simples deixam passar
+
+**`null` é válido para quase todas.** `@Size`, `@Pattern`, `@Min` e `@Email` só olham o valor quando ele existe. Com `@Size(min = 1)` na lista, um formulário sem ingredientes deu 0 erros. Use `@NotEmpty` para listas, `@NotBlank` para textos e `@NotNull` para o resto.
+
+**Um objeto dentro de outro não é validado sozinho.** O de dentro precisa do próprio `@Valid`:
+
+```java
+public record OrderRequest(@NotBlank String name, @Valid @NotNull Address address) {}
+public record Address(@NotBlank String street) {}
+```
+
+Sem esse `@Valid`, um pedido com a rua vazia foi aceito, com 200. Com ele, a resposta foi 400. Para uma lista, escreva `List<@Valid Item>`.
+
+**Uma regra entre dois campos precisa de uma anotação na classe.** Você escreve a anotação e o código que a confere:
+
+```java
+@Target(ElementType.TYPE)
+@Retention(RetentionPolicy.RUNTIME)
+@Constraint(validatedBy = CardNumberValidator.class)
+public @interface CardNumberWhenCard {
+    String message() default "ccNumber is required for CARD";
+    Class<?>[] groups() default {};
+    Class<? extends Payload>[] payload() default {};
+}
+
+public class CardNumberValidator
+        implements ConstraintValidator<CardNumberWhenCard, Payment> {
+    @Override
+    public boolean isValid(Payment p, ConstraintValidatorContext ctx) {
+        if (!"CARD".equals(p.type()) || (p.ccNumber() != null && !p.ccNumber().isBlank())) {
+            return true;
+        }
+        ctx.disableDefaultConstraintViolation();               // erro no campo, e não na classe
+        ctx.buildConstraintViolationWithTemplate(ctx.getDefaultConstraintMessageTemplate())
+           .addPropertyNode("ccNumber").addConstraintViolation();
+        return false;
+    }
+}
+
+@CardNumberWhenCard
+public record Payment(String type, String ccNumber) {}
+```
+
+### Regras diferentes para criar e para alterar
+
+Ao criar, o cliente não pode mandar o `id`. Ao alterar, ele é obrigatório. Os grupos de validação permitem as duas regras na mesma classe:
+
+```java
+interface OnCreate extends Default {}      // jakarta.validation.groups.Default
+interface OnUpdate extends Default {}
+
+public record UserRequest(
+        @Null(groups = OnCreate.class) @NotNull(groups = OnUpdate.class) Long id,
+        @NotBlank String name) {}
+
+@PostMapping User create(@Validated(OnCreate.class) @RequestBody UserRequest r) { ... }
+@PutMapping  User update(@Validated(OnUpdate.class) @RequestBody UserRequest r) { ... }
+```
+
+Os grupos estendem `Default` para que as anotações sem grupo, como `@NotBlank`, continuem valendo. Sem isso elas são ignoradas. Se os dois pedidos diferem em muitos campos, dois records separados são mais fáceis de ler.
 
 ### Records e validação: annotations declarativas vs. o construtor compacto
 
@@ -167,11 +228,7 @@ biblioteca de template).
   precisa de uma constraint em nível de classe customizada ou de um bean
   `Validator` — a Bean Validation não é um substituto completo para
   validação de regras de negócio.
-- **O parâmetro `Errors`/`BindingResult` precisa vir imediatamente depois
-  do argumento `@Valid` a que corresponde** — o Spring MVC o resolve
-  posicionalmente, então reordenar os parâmetros do método quebra
-  silenciosamente a captura de erros em vez de falhar ruidosamente na
-  inicialização.
+- **`Errors` precisa vir logo depois do argumento `@Valid`.** Com outro parâmetro no meio, um formulário válido funciona e um inválido responde 400 antes de entrar no método. Então o erro só aparece quando alguém preenche o formulário errado. Teste o caso inválido.
 - **Annotations de constraint não validam nada por si mesmas.** São
   metadados declarativos que um `Validator` precisa ler ativamente —
   `@Valid` é um gatilho, mas a mesma classe (ou record) pode ser construída

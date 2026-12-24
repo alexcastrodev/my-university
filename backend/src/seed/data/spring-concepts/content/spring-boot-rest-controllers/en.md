@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-04
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -63,10 +63,15 @@ be added to every single method. The class-level `@RequestMapping`'s
 requests whose `Accept` header actually asks for JSON — which also means a
 *different* controller can handle the same path for non-JSON requests (e.g.
 an HTML-rendering controller from elsewhere in the app) without conflicting.
-`@CrossOrigin` opts the controller into CORS, letting a frontend hosted on a
-different origin (a different port during development, a different domain in
-production) actually call it — without it, the browser's same-origin policy
-blocks the request before it ever reaches the server.
+`@CrossOrigin`
+lets a page from another origin (another domain or port) read the answers.
+
+**CORS does not protect the server.** Without `@CrossOrigin`, a simple `GET` from
+another origin reached my controller and ran normally: it is the browser that hides
+the answer from the page. For `PUT`, `DELETE` or JSON, the browser first asks with an
+`OPTIONS`, and gives up if the answer does not allow it. A client such as `curl`
+ignores all this. To protect data, use authentication. And replace `origins="*"` with
+the addresses that you know.
 
 ### Reading a single resource, and returning a real 404
 
@@ -108,6 +113,7 @@ successful empty response.
 @PostMapping(consumes="application/json")
 @ResponseStatus(HttpStatus.CREATED)
 public Taco postTaco(@RequestBody Taco taco) {
+    taco.setId(null);                // without this, an id in the body overwrites a taco
     return tacoRepo.save(taco);
 }
 ```
@@ -130,7 +136,11 @@ actually honor the distinction:
 ```java
 // PUT: semantically a wholesale replacement — omitted fields become null
 @PutMapping("/{orderId}")
-public Order putOrder(@RequestBody Order order) {
+public Order putOrder(@PathVariable("orderId") Long orderId, @RequestBody Order order) {
+    if (!repo.existsById(orderId)) {
+        throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    }
+    order.setId(orderId);            // the id comes from the URL, never from the body
     return repo.save(order);
 }
 ```
@@ -141,7 +151,8 @@ public Order putOrder(@RequestBody Order order) {
 public Order patchOrder(@PathVariable("orderId") Long orderId,
                         @RequestBody Order patch) {
 
-    Order order = repo.findById(orderId).get();
+    Order order = repo.findById(orderId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     if (patch.getDeliveryName() != null) {
         order.setDeliveryName(patch.getDeliveryName());
     }
@@ -162,26 +173,27 @@ annotations only declare *which HTTP method* a handler responds to — they
 say nothing about *how* the update should behave, so PATCH's partial-update
 semantics have to be hand-written into the method body every time.
 
+**Be careful with the `id` in the body.** I tested the shorter versions of these methods, which only call `save()`:
+
+| Request | What happened |
+|---|---|
+| `POST` with `{"id":1, ...}` | overwrote item 1, which already existed |
+| `PUT /1` without an `id` in the body | created a new item, and item 1 did not change |
+| `PATCH /999`, with `findById(...).get()` | 500, and not 404 |
+
+There is another limit in this `PATCH`: sending `null` changes nothing, because the code cannot tell "sent null" from "did not send". If the client must be able to clear a field, receive a `JsonNode` or use JSON Merge Patch.
+
 ### Deleting a resource
 
 ```java
 @DeleteMapping("/{orderId}")
 @ResponseStatus(code=HttpStatus.NO_CONTENT)
 public void deleteOrder(@PathVariable("orderId") Long orderId) {
-    try {
-        repo.deleteById(orderId);
-    } catch (EmptyResultDataAccessException e) {}
+    repo.deleteById(orderId);
 }
 ```
 
-`@DeleteMapping` handles `DELETE` requests the same way the other annotations
-handle their respective methods. `@ResponseStatus(NO_CONTENT)` sets the
-response to `204 No Content` — appropriate here because there's no resource
-left to describe in the body once it's deleted. Catching (and ignoring)
-`EmptyResultDataAccessException` treats "delete something that's already
-gone" the same as "delete something that existed" — the end state (the
-resource doesn't exist) is identical either way, so the method doesn't
-distinguish the two cases.
+`@DeleteMapping` handles `DELETE`, and `204 No Content` says that it worked and there is no body. Deleting something that no longer exists also gives 204, because the final result is the same. Since Spring Data 3.0, `deleteById` ignores an unknown `id` by itself. Old code still has a `catch (EmptyResultDataAccessException e) {}` here, which can be removed.
 
 ## Trade-offs
 
@@ -207,7 +219,7 @@ distinguish the two cases.
   domain object, as shown here, vs. a dedicated patch-instruction format) —
   it's a per-API design decision, not something HTTP or Spring MVC dictates.
 - **Book vs. today: Spring Framework 6 (Spring Boot 3+) added `ProblemDetail`,
-  a built-in RFC 7807 "Problem Details for HTTP APIs" representation** —
+  a built-in RFC 9457 (which replaced RFC 7807) "Problem Details for HTTP APIs" representation**,
   giving an error response a structured, self-describing JSON body instead of
   the book's empty-bodied `new ResponseEntity<>(null, HttpStatus.NOT_FOUND)`:
   ```java

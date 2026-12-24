@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-31
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -36,7 +36,7 @@ public class Taco {
     @Size(min = 5, message = "Name must be at least 5 characters long")
     private String name;
 
-    @Size(min = 1, message = "You must choose at least 1 ingredient")
+    @NotEmpty(message = "You must choose at least 1 ingredient")
     private List<String> ingredients;
 }
 ```
@@ -87,6 +87,67 @@ public String processOrder(@Valid Order order, Errors errors) {
 If `errors.hasErrors()` is true, the method returns the form's view name again
 instead of processing the (invalid) data — the same pattern applies to any other
 `@Valid`-annotated command object, such as the `Taco` bound in a separate handler.
+
+### Three cases that the simple annotations let through
+
+**`null` is valid for almost all of them.** `@Size`, `@Pattern`, `@Min` and `@Email` only look at the value when there is one. With `@Size(min = 1)` on the list, a form without ingredients gave 0 errors. Use `@NotEmpty` for lists, `@NotBlank` for text and `@NotNull` for the rest.
+
+**An object inside another is not validated by itself.** The inner one needs its own `@Valid`:
+
+```java
+public record OrderRequest(@NotBlank String name, @Valid @NotNull Address address) {}
+public record Address(@NotBlank String street) {}
+```
+
+Without this `@Valid`, an order with an empty street was accepted, with 200. With it, the answer was 400. For a list, write `List<@Valid Item>`.
+
+**A rule between two fields needs an annotation on the class.** You write the annotation and the code that checks it:
+
+```java
+@Target(ElementType.TYPE)
+@Retention(RetentionPolicy.RUNTIME)
+@Constraint(validatedBy = CardNumberValidator.class)
+public @interface CardNumberWhenCard {
+    String message() default "ccNumber is required for CARD";
+    Class<?>[] groups() default {};
+    Class<? extends Payload>[] payload() default {};
+}
+
+public class CardNumberValidator
+        implements ConstraintValidator<CardNumberWhenCard, Payment> {
+    @Override
+    public boolean isValid(Payment p, ConstraintValidatorContext ctx) {
+        if (!"CARD".equals(p.type()) || (p.ccNumber() != null && !p.ccNumber().isBlank())) {
+            return true;
+        }
+        ctx.disableDefaultConstraintViolation();               // error on the field, not on the class
+        ctx.buildConstraintViolationWithTemplate(ctx.getDefaultConstraintMessageTemplate())
+           .addPropertyNode("ccNumber").addConstraintViolation();
+        return false;
+    }
+}
+
+@CardNumberWhenCard
+public record Payment(String type, String ccNumber) {}
+```
+
+### Different rules to create and to update
+
+When creating, the client must not send the `id`. When updating, it must. Validation groups allow both rules in the same class:
+
+```java
+interface OnCreate extends Default {}      // jakarta.validation.groups.Default
+interface OnUpdate extends Default {}
+
+public record UserRequest(
+        @Null(groups = OnCreate.class) @NotNull(groups = OnUpdate.class) Long id,
+        @NotBlank String name) {}
+
+@PostMapping User create(@Validated(OnCreate.class) @RequestBody UserRequest r) { ... }
+@PutMapping  User update(@Validated(OnUpdate.class) @RequestBody UserRequest r) { ... }
+```
+
+The groups extend `Default` so that the annotations without a group, such as `@NotBlank`, keep working. Without this they are ignored. If the two requests differ in many fields, two separate records are easier to read.
 
 ### Records and validation: declarative annotations vs. the compact constructor
 
@@ -152,10 +213,7 @@ template-library-agnostic).
   multiple fields (e.g., "if payment type is credit card, then `ccNumber` is
   required") needs a custom class-level constraint or a `Validator` bean —
   Bean Validation isn't a full replacement for business-rule validation.
-- **The `Errors`/`BindingResult` parameter must come immediately after the
-  `@Valid` argument it corresponds to** — Spring MVC resolves it positionally, so
-  reordering method parameters silently breaks error capture instead of failing
-  loudly at startup.
+- **`Errors` must come right after the `@Valid` argument.** With another parameter in between, a valid form works and an invalid one answers 400 before entering the method. So the mistake only appears when someone fills in the form wrongly. Test the invalid case.
 - **Constraint annotations validate nothing by themselves.** They're declarative
   metadata a `Validator` has to actively read — `@Valid` is one trigger, but the
   same class (or record) can be constructed anywhere else in the codebase, fully

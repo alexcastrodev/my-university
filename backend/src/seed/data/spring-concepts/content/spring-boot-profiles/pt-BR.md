@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-04
+version: 1.1
+updatedAt: 2026-12-24
 title: Configuração Específica por Ambiente com Spring Profiles
 summary: Como os profiles do Spring permitem que propriedades e beans diferentes se apliquem conforme o profile ativo, por que definir spring.profiles.active fora do application.yml mantém a configuração de cada ambiente bem separada, e como a sintaxe YAML multidocumento spring.profiles: prod do livro foi substituída por spring.config.activate.on-profile.
 ---
@@ -155,6 +155,9 @@ seed) que deveria rodar em todo lugar exceto em produção.
   anotado com `@Profile("!prod")` *é* criado (já que `prod` não está ativo) —
   vale a pena conferir contra o conjunto real de profiles ativos num dado
   ambiente em vez de assumir só pela annotation.
+- **Um nome de profile errado não dá erro.** Com `--spring.profiles.active=prdo`, a
+  aplicação iniciou com as configurações padrão. Confira no log a linha `The following 1
+  profile is active`.
 - **Livro vs. hoje: a sintaxe YAML multi-documento do livro para declarar a
   qual profile pertence cada seção não faz mais parse.** O livro mostra
   `spring.profiles: prod` sob um documento separado por `---` como a forma de
@@ -185,9 +188,13 @@ seed) que deveria rodar em todo lugar exceto em produção.
     config:
       activate:
         on-profile: "prod"
-  datasource:
-    url: jdbc:mysql://localhost/tacocloud
+    datasource:
+      url: jdbc:mysql://localhost/tacocloud
   ```
+  Mantenha `datasource` dentro de `spring:`. Quando ele estava fora, a aplicação
+  iniciou sem nenhum erro e `spring.datasource.url` ficou vazio: uma propriedade que
+  ninguém conhece é ignorada.
+
   Arquivos `application-{profile}.yml` separados (a outra técnica do livro,
   descrita acima) não são afetados — esse mecanismo permanece inalterado.
 - **Livro vs. hoje (capacidade nova, não uma correção): grupos de profile.**

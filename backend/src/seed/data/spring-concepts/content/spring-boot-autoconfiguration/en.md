@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-27
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -8,7 +8,7 @@ Understand how Spring Boot removes almost all explicit wiring from a Spring appl
 
 ## Use Cases
 
-- Bootstrapping a new web application without writing a `DispatcherServlet`, embedded server, or `ObjectMapper` configuration by hand — adding `spring-boot-starter-web` is enough.
+- Bootstrapping a new web application without writing a `DispatcherServlet`, embedded server, or `ObjectMapper` configuration by hand: adding `spring-boot-starter-webmvc` is enough.
 - Letting the presence of a driver JAR (e.g., a JDBC driver) on the classpath decide whether a `DataSource` bean gets created, instead of wiring it manually in every project.
 - Overriding one autoconfigured piece (a custom `PasswordEncoder`, a custom `ObjectMapper`) while leaving everything else on the default path — autoconfiguration backs off when you supply your own bean.
 - Reasoning about a dependency in terms of the *capability* it adds (web, security, data JPA) rather than memorizing which individual libraries and versions must be declared together.
@@ -44,12 +44,12 @@ public class TacoCloudApplication {
 
 ### Starter dependencies bundle capabilities, not just libraries
 
-A starter (`spring-boot-starter-web`, `spring-boot-starter-data-jpa`, …) is a dependency descriptor with no library code of its own — it transitively pulls in everything needed for that capability, at versions the parent `spring-boot-starter-parent` POM has already validated together:
+A starter (`spring-boot-starter-webmvc`, `spring-boot-starter-data-jpa`, …) is a dependency descriptor with no library code of its own: it transitively pulls in everything needed for that capability, at versions the parent `spring-boot-starter-parent` POM has already validated together:
 
 ```xml
 <dependency>
   <groupId>org.springframework.boot</groupId>
-  <artifactId>spring-boot-starter-web</artifactId>
+  <artifactId>spring-boot-starter-webmvc</artifactId>
 </dependency>
 ```
 
@@ -57,10 +57,10 @@ Adding this one dependency brings in Spring MVC, an embedded servlet container, 
 
 ### Autoconfiguration only acts when nothing else already did the job
 
-Autoconfiguration classes are ordinary `@Configuration` classes, but every `@Bean` method inside them is guarded by conditional annotations — most commonly `@ConditionalOnClass` (a class must be on the classpath) and `@ConditionalOnMissingBean` (no bean of that type has been defined yet):
+Autoconfiguration classes are `@Configuration` classes listed in a file inside the JAR: `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`. Spring Boot reads the list and applies conditions to each one. The most common are `@ConditionalOnClass` (a class must be on the classpath) and `@ConditionalOnMissingBean` (you have not defined a bean of that type):
 
 ```java
-@Configuration
+@AutoConfiguration
 @ConditionalOnClass(DataSource.class)
 class DataSourceAutoConfiguration {
 
@@ -98,11 +98,16 @@ Because `HomeController` sits in the same package as the `@SpringBootApplication
 
 ### Book vs. today
 
-The book (5th edition, 2019) targets Spring Boot 2.0.4 and Java 8 — the Initializr screenshots show a `1.8` Java version dropdown and `javax.*` imports. Current Spring Boot (3.x) requires Java 17+ as a baseline, moved to the `jakarta.*` namespace (Jakarta EE 9+), and the Initializr's dependency list has grown accordingly (native image / GraalVM support, `spring-boot-docker-compose`, and so on). The *mechanism* described here — `@SpringBootApplication`, starters, `@ConditionalOnClass`/`@ConditionalOnMissingBean` — is unchanged; only the concrete package names and minimum Java version have moved on.
+The book (2019) uses Spring Boot 2 and Java 8. What changed since then:
+
+- **Spring Boot 3:** needs Java 17, and the packages went from `javax.*` to `jakarta.*`.
+- **Spring Boot 4:** `spring-boot-starter-web` became `spring-boot-starter-webmvc`. The old name still works, but is deprecated. The autoconfiguration was also split into one module per technology, so an `import` of an autoconfiguration class usually changes: `DataSourceAutoConfiguration` is now in `org.springframework.boot.jdbc.autoconfigure`.
+
+The way it works, with starters and conditions, is the same.
 
 ## Trade-offs
 
-- **Convention over visibility** — autoconfiguration eliminates boilerplate, but "why is this bean here?" is genuinely harder to answer than with explicit `@Bean` methods; you have to know the conditional rules to predict the outcome for a given classpath.
+- **It is harder to know why a bean exists.** Start the application with `--debug` and Spring Boot prints a report with each autoconfiguration, whether it was applied, and the condition that decided it.
 - **`@ConditionalOnMissingBean` is the escape hatch** — defining your own bean of the same type is enough to override an autoconfigured one, so the framework is fully overridable, one bean at a time:
 
 ```java
