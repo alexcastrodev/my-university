@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 title: "Varargs: Custo de Performance e Heap Pollution com Generics"
 summary: "Varargs alocam implicitamente um array em toda chamada e, combinados com generics, podem deixar um ClassCastException escapar do compilador — o motivo, e o que @SafeVarargs de fato promete."
 ---
@@ -89,11 +89,20 @@ static <T> List<T> listOf(T... elements) {
 
 O contrato: um método só pode carregar `@SafeVarargs` se ele nem armazenar nada no array de varargs nem deixar uma referência a esse array escapar para código não confiável (retorná-lo, atribuí-lo a um campo visível, passá-lo para outro método que possa fazer qualquer uma das duas coisas). O `dangerous` acima continuaria inseguro mesmo com a anotação colada nele — `@SafeVarargs` suprime o aviso, não verifica a afirmação.
 
+Retornar o array é o erro que mais pega as pessoas. Compila, e quebra longe dali:
+
+```java
+static <T> T[] toArray(T... a) { return a; }                  // vaza o array
+static <T> T[] pair(T a, T b)  { return toArray(a, b); }      // aqui T foi apagado: cria um Object[]
+
+String[] s = pair("a", "b");   // ClassCastException: Object[] cannot be cast to String[]
+```
+
 De acordo com a JLS e o Javadoc atuais, `@SafeVarargs` fica restrito a declarações que não podem ser sobrescritas — métodos `static`, métodos de instância `final`, métodos de instância `private`, e construtores — porque uma sobrescrita poderia reintroduzir comportamento inseguro por baixo de um chamador que confia na anotação da declaração base. Aplicá-la a um método varargs que não é `final`, não é `private`, não é `static` e não é construtor é um erro de compilação. Note a única mudança em relação aos primeiros releases da linguagem: métodos de instância `private` se tornaram um alvo legal a partir do Java 9 (eles não eram sobrescrevíveis desde o início, mas o compilador só passou a reconhecer isso a partir de então) — antes disso, um método varargs `private` que precisasse da anotação também tinha que ser marcado `final` para se qualificar.
 
 ## Trade-offs
 
-- **A conveniência do varargs custa uma alocação de array em toda chamada.** Ok para `String.format` ou um método de configuração raramente chamado; vale medir antes de usar em um laço que roda milhões de vezes.
+- **Toda chamada cria um array, mas o JIT muitas vezes o elimina.** Em um laço de 10 milhões de chamadas a `sum(i, 2)`, medi 0 byte alocado por chamada depois que o código esquentou, porque o método é pequeno e o array não sai dele (veja `escape-analysis-and-scalar-replacement`). Não é assim com métodos grandes: `String.format("%d", 1)` alocou 329 bytes. Meça antes de criar sobrecargas.
   ```java
   static int sum(int... args) { /* ... */ }
   sum(1, 2);   // allocates a new int[2] just for this call

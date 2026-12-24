@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 title: Padrões de Enum: Corpos com Strategy, EnumSet e EnumMap
 summary: Use corpos de método específicos por constante para comportamento individual por constante, e EnumSet/EnumMap em vez de campos de bits e arrays indexados por ordinal.
 ---
@@ -19,10 +19,10 @@ Vá além de `enum` como uma lista de constantes nomeadas: use corpos de método
 
 ### Corpos de método específicos por constante: o padrão strategy-enum
 
-Um `switch` sobre `this` dentro de um método de enum compila, mas nada obriga que todas as constantes sejam cobertas — adicione uma constante, esqueça o `case`, e ela falha silenciosamente em tempo de execução:
+Um `switch` sobre `this` dentro de um método de enum funciona, e se o compilador ajuda ou não depende da **forma** do `switch`:
 
 ```java
-// Fragile: compiler won't catch a missing case
+// Switch expression: precisa cobrir todas as constantes
 public enum Operation {
     PLUS, MINUS, TIMES, DIVIDE;
 
@@ -32,13 +32,23 @@ public enum Operation {
             case MINUS  -> x - y;
             case TIMES  -> x * y;
             case DIVIDE -> x / y;
-            // add a new constant above and forget a branch here -> MatchException at runtime
+            // acrescente POWER acima e esqueça aqui: erro de compilação
         };
     }
 }
 ```
 
-Declarar o método como `abstract` e dar a cada constante seu próprio corpo move essa checagem para o momento da compilação — o compilador se recusa a compilar um enum com uma constante que não sobrescreve um método abstrato:
+Esquecer uma constante tem três resultados possíveis, que testei no Java 25:
+
+| Situação | Resultado |
+|---|---|
+| `switch` expression sem `default` | **erro de compilação**: "does not cover all possible input values" |
+| `switch` antigo, como comando (`case PLUS:`) | compila, e não faz **nada** para a constante nova |
+| o enum está em outro JAR, e só ele foi recompilado | `MatchException` ao rodar |
+
+Um `default` na expression desliga a ajuda do compilador: a constante nova cai nele, em silêncio. Deixe-o de fora quando quiser ser avisado.
+
+O outro jeito é pôr o comportamento na própria constante. Com um método `abstract`, um enum com uma constante que não o implementa não compila, e tudo sobre cada operação fica junto:
 
 ```java
 public enum Operation {
@@ -65,9 +75,9 @@ A desvantagem aparece quando constantes precisam *compartilhar* lógica em vez d
 
 ```java
 enum PayrollDay {
-    MONDAY(WEEKDAY), TUESDAY(WEEKDAY), WEDNESDAY(WEEKDAY),
-    THURSDAY(WEEKDAY), FRIDAY(WEEKDAY),
-    SATURDAY(WEEKEND), SUNDAY(WEEKEND);
+    MONDAY(PayType.WEEKDAY), TUESDAY(PayType.WEEKDAY), WEDNESDAY(PayType.WEEKDAY),
+    THURSDAY(PayType.WEEKDAY), FRIDAY(PayType.WEEKDAY),
+    SATURDAY(PayType.WEEKEND), SUNDAY(PayType.WEEKEND);
 
     private final PayType payType;
     PayrollDay(PayType payType) { this.payType = payType; }
@@ -134,17 +144,19 @@ text.applyStyles(EnumSet.noneOf(Style.class));                 // empty set
 
 ### EnumMap em vez de indexação por ordinal
 
-Usar `ordinal()` para indexar um array funciona até o enum mudar — reordenar constantes reembaralha silenciosamente em qual posição cada uma cai, e nada sinaliza a quebra:
+`ordinal()` é a posição da constante na declaração. Usá-lo para indexar um array funciona, e é frágil:
 
 ```java
 enum Type { ANNUAL, PERENNIAL, BIENNIAL }
 
 Set<Herb>[] herbsByType = (Set<Herb>[]) new Set[Type.values().length]; // unchecked cast
 for (int i = 0; i < herbsByType.length; i++) herbsByType[i] = new HashSet<>();
-for (Herb h : garden) herbsByType[h.type().ordinal()].add(h); // wrong index -> wrong bucket, no error
+for (Herb h : garden) herbsByType[h.type().ordinal()].add(h);
 ```
 
-Reordene `Type` para `{ BIENNIAL, ANNUAL, PERENNIAL }` e esse código ainda compila e ainda executa — só que arquiva cada erva sob o tipo errado, silenciosamente. `EnumMap` remove `ordinal()` da equação por completo:
+Enquanto tudo usa o mesmo `ordinal()`, este código está certo, mesmo que você reordene as constantes. O perigo é quando o número **sai** do programa ou encontra outra ordem: uma coluna do banco com `@Enumerated(EnumType.ORDINAL)`, um arquivo, ou um array de rótulos escrito à mão na ordem antiga. Aí reordenar `Type` muda o significado do que já estava salvo, sem erro nenhum. No banco, salve o nome (`EnumType.STRING`).
+
+Em memória, o `EnumMap` dá o mesmo resultado sem índice e sem cast não verificado:
 
 ```java
 Map<Type, Set<Herb>> herbsByType = new EnumMap<>(Type.class);

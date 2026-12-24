@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 title: Os Contratos de equals(), hashCode() e toString()
 summary: Os contratos documentados por trás dos três métodos mais sobrescritos de Object, por que quebrar a simetria ou pular hashCode() falha silenciosamente em vez de na compilação, e como records satisfazem os três de graça.
 ---
@@ -170,7 +170,19 @@ a.hashCode() == b.hashCode(); // true — always, for equal records
 a.toString();     // "Point[x=1, y=2]"
 ```
 
-Para um tipo de valor simples, isso substitui toda a receita acima por zero código escrito à mão. Mas não substitui o julgamento — o problema de simetria no estilo `ColorPoint` ainda se aplica se um record for comparado com um tipo de formato diferente, e a ressalva de "referência própria vs. conteúdo mutável" sobre campos de record ainda se aplica ao que está dentro deles. A mecânica geral de records (construtores compactos, hierarquias seladas com records) é coberta no conceito Records e Tipos Selados; este aqui é só o ângulo equals/hashCode/toString.
+Para um tipo de valor simples, isso substitui toda a receita acima. O problema do `ColorPoint` também não acontece: um record não pode ser estendido, e só é igual a outro do mesmo tipo.
+
+Mas cada componente é comparado com o `equals()` **dele**, e dois tipos surpreendem:
+
+```java
+record Tags(String name, String[] values) {}
+new Tags("a", new String[]{"x"}).equals(new Tags("a", new String[]{"x"}));   // false
+
+record Price(BigDecimal value) {}
+new Price(new BigDecimal("2.0")).equals(new Price(new BigDecimal("2.00")));  // false
+```
+
+Um array é comparado por referência: use `List.of(...)`. No `BigDecimal`, `2.0` e `2.00` são diferentes: normalize no construtor compacto, com `setScale`. A mecânica dos records está em `records-and-sealed-types`.
 
 ## Trade-offs
 

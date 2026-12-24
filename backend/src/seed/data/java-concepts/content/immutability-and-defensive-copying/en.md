@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -133,6 +133,20 @@ public int[] scores() {
 Every non-zero-length array is mutable — there's no such thing as a `final` array whose *contents* are protected by that keyword — so any accessor that hands one back verbatim has handed out a way to rewrite the object's internals. `clone()` is fine here specifically because the field's runtime type is known exactly (`int[]`, not a subclassable reference type); it's the `Date`-style clone that's unsafe, not array cloning.
 
 `java.time` types sidestep this entire sub-topic. `LocalDate`, `Instant`, and the rest of `java.time` are immutable — every "mutator" (`plusDays`, `withYear`, …) returns a new instance and leaves the original untouched — so a field of type `LocalDate` needs no defensive copy in the constructor and no defensive copy in the accessor: returning the field directly is safe, because there is no operation that could mutate what the caller receives. `java.util.Date` needs the copying specifically *because* it's mutable in a way `java.time` deliberately isn't.
+
+### Lists: `List.copyOf`, and not `unmodifiableList`
+
+For collections, the defensive copy is one call. The two methods look alike, and only one makes a copy:
+
+```java
+var source = new ArrayList<>(List.of("a"));
+var view = Collections.unmodifiableList(source);
+var copy = List.copyOf(source);
+source.add("b");
+// view: [a, b]    copy: [a]
+```
+
+`unmodifiableList` prevents changes **through it**, but shows the changes made in the original. `List.copyOf` is independent, and one call in the constructor is enough: the accessor can return the field directly. If the list is already immutable, it returns the same object, with no copy. It refuses `null` elements, and does not copy the elements themselves: if they are mutable, they remain mutable.
 
 ## Trade-offs
 
