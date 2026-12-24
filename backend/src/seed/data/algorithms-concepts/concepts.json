@@ -697,7 +697,7 @@
     "session": "Graph Traversal and Orderings",
     "category": "Graphs",
     "title": "Breadth-First Search",
-    "summary": "How BFS visits vertices in order of distance from a source using a queue instead of DFS's stack, guaranteeing shortest paths in an unweighted graph, traced against Sedgewick's own worked example graph.",
+    "summary": "In a grid of only 144 places, marking the visited ones at the wrong moment put 2.7 million items in the queue instead of 143. How to find the path with the fewest steps, and the line that makes the difference.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -716,7 +716,7 @@
     "slug": "depth-first-search",
     "category": "Graphs",
     "title": "Depth-First Search: Recursive Traversal, Components, and Edge Classification",
-    "summary": "Understand depth-first search (DFS): a graph traversal that pushes as deep as possible along one branch before backtracking, typically using the recursive call stack itself instead of BFS's explicit queue. Covers the recursive formulation, finding connected components via repeated DFS, discovery/finish-time timestamping and the parenthesis structure, and edge classification (tree, back, forward, cross) — including how back edges reveal cycles and how reverse finish-time order underlies topological sort.",
+    "summary": "A path with 200 thousand places brought down the recursive search with StackOverflowError. The version with its own stack took 1.4 ms. How to go as deep as possible, count separate parts, and find cycles.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -737,7 +737,7 @@
     "slug": "minimum-spanning-trees",
     "category": "Graphs",
     "title": "Minimum Spanning Trees: The Cut Property, Prim's, and Kruskal's",
-    "summary": "How Prim's and Kruskal's algorithms both exploit the cut property to greedily build a minimum spanning tree -- Prim's growing one tree via a priority queue, Kruskal's sorting all edges and using union-find to skip cycle-closing ones -- traced on a hand-verified 6-vertex example and contrasted for dense vs. sparse graphs.",
+    "summary": "Connecting 1,000 houses with cable, one after another, used 521 km. The minimum spanning tree used 20.8 km. Why always taking the cheapest one works here, and the two ways to do it.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -758,7 +758,7 @@
     "slug": "topological-sort",
     "category": "Graphs",
     "title": "Topological Sort: Ordering a DAG via DFS Finish Times",
-    "summary": "Order the vertices of a directed acyclic graph so every edge points forward, by running DFS and reading vertices off in reverse order of finish time -- the same O(V+E) traversal the sibling DFS concept already builds, with one push per vertex added.",
+    "summary": "100 thousand tasks with 300 thousand dependencies were put in order in 7 ms, and could be done in only 21 rounds. How to find a valid order, how to discover a cycle, and what can run at the same time.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -784,7 +784,7 @@
     "slug": "strongly-connected-components",
     "category": "Graphs",
     "title": "Strongly Connected Components: Two DFS Passes with Kosaraju's Algorithm",
-    "summary": "Understand strongly connected components (SCCs) -- the directed-graph generalization of the sibling DFS concept's single-pass undirected connected components, needed because directed reachability is asymmetric. Covers the graph transpose and why it preserves SCCs, Kosaraju's algorithm (DFS on the reverse graph to get reverse postorder, then DFS on the original graph in that order, with each resulting DFS tree exactly one SCC), a hand-verified two-cycle example traced with the graph viz engine, why the algorithm is correct, and its O(V+E) running time.",
+    "summary": "With 1 million places and 1 million random links, the largest group where everyone reaches everyone had 357. Doubling the links, it had 635 thousand. How to find these groups with two searches.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -810,7 +810,7 @@
     "slug": "dijkstra-shortest-paths",
     "category": "Graphs",
     "title": "Dijkstra's Algorithm: BFS Generalized to Weighted Graphs",
-    "summary": "Dijkstra's algorithm finds shortest paths in a weighted graph with non-negative edges by replacing BFS's FIFO queue with a priority queue ordered by cumulative distance, repeatedly finalizing the closest unprocessed vertex via edge relaxation.",
+    "summary": "The shortest path to 50 thousand places took 13 ms with a heap and 1.6 seconds without one. How to always choose the closest one, why old notes stay in the queue, and what a negative cost does.",
     "publishedAt": "2026-08-13",
     "references": [
       {

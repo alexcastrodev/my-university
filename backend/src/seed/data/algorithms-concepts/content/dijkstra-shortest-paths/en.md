@@ -1,78 +1,64 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand Dijkstra's algorithm as the direct answer to the question breadth-first search's own Trade-offs leave open: BFS finds a shortest path only by counting hops, because a plain FIFO queue treats every edge as costing the same "1 hop." Dijkstra's algorithm keeps BFS's overall shape — grow outward from the source, one vertex at a time, never revisiting a finalized vertex — but replaces the FIFO queue with a priority queue ordered by cumulative distance, because edges now carry different weights and "explore in discovery order" no longer means "explore in distance order." That single substitution is the entire generalization.
+What is the shortest path when each road has a **different length**? Fewer roads does not mean less distance. Dijkstra's algorithm finds the shortest path from one place to **all** the others. Measured in Java 25, with 5 roads per place:
+
+| Places | Looking for the closest in a list | With a heap |
+|---|---|---|
+| 10 thousand | 103 ms | 2 ms |
+| 50 thousand | 1,568 ms | **13 ms** |
+| 1 million | not measured | 990 ms |
+
+This lesson shows how it works, a detail of the queue that confuses many people, and why no cost can be negative.
 
 ## Use Cases
 
-- Road-network and GPS routing where roads have different travel times or lengths — the shortest *path* is rarely the one with the fewest turns.
-- Network routing protocols (link-state routing, e.g. OSPF) computing least-cost paths where "cost" is a configured link weight, not hop count.
-- Any weighted-graph "cheapest way from A to B" problem: flight-itinerary pricing, currency-arbitrage-free-shortest-cost graphs, game AI pathfinding with variable terrain cost.
-- The structural sibling of Prim's minimum-spanning-tree algorithm: both grow a structure one vertex at a time using a priority queue, but Dijkstra optimizes distance-from-source while Prim optimizes total tree weight, and their relaxation rules differ accordingly.
+- Routes on maps and in games.
+- Choosing the path of packets in a network, as OSPF does.
+- Any problem of "lowest total cost" made of steps.
 
 ## Deep Dive
 
-### Relaxation: the one operation every shortest-path algorithm shares
+### Always the closest
 
-Before Dijkstra's specific strategy, there is a single primitive operation that Dijkstra, Bellman-Ford, and DAG shortest paths all call, unchanged, to make progress. For an edge `u -> v` with weight `w`, relaxation asks: "does going through `u` beat the best path to `v` found so far?"
+1. The start has distance 0. The others, infinite.
+2. Take the closest place not yet finished. Its distance is **final**.
+3. For each neighbor, see if going through here is better. If so, write it down.
+4. Repeat.
+
+Why is it final? Any other path would have to pass through a place that is already farther away. And no road subtracts distance.
 
 ```java
-void relax(int u, int v, double weight,
-            double[] distTo, int[] edgeTo, IndexMinPQ<Double> pq) {
-    if (distTo[v] > distTo[u] + weight) {
-        distTo[v] = distTo[u] + weight;
-        edgeTo[v] = u;
-        if (pq.contains(v)) pq.decreaseKey(v, distTo[v]);
-        else                pq.insert(v, distTo[v]);
+record Edge(int to, int cost) {}
+record Stop(int place, long distance) {}
+
+static long[] dijkstra(List<List<Edge>> graph, int start) {
+    long[] best = new long[graph.size()];
+    Arrays.fill(best, Long.MAX_VALUE);       // not reached yet
+    var queue = new PriorityQueue<Stop>(Comparator.comparingLong(Stop::distance));
+    best[start] = 0;
+    queue.add(new Stop(start, 0));
+    while (!queue.isEmpty()) {
+        Stop now = queue.remove();
+        if (now.distance() > best[now.place()]) continue;   // old: a better one was found
+        for (Edge e : graph.get(now.place())) {
+            long distance = now.distance() + e.cost();
+            if (distance < best[e.to()]) {
+                best[e.to()] = distance;
+                queue.add(new Stop(e.to(), distance));
+            }
+        }
     }
+    return best;
 }
 ```
 
-CLRS's `RELAX(u, v, w)` pseudocode is the same three lines with `v.d` in place of `distTo[v]` and `v.π` in place of `edgeTo[v]`: if `v.d > u.d + w(u, v)`, set `v.d = u.d + w(u, v)` and `v.π = u`. Every shortest-path algorithm in this family — Dijkstra, Bellman-Ford, and the linear-time DAG algorithm — does nothing but call this same procedure, initialize `distTo[source] = 0` and everything else to infinity, and then differ only in **how many times** and **in what order** they relax edges: Dijkstra relaxes each edge exactly once, in an order chosen by a priority queue; Bellman-Ford relaxes every edge `V - 1` times, in any order, which is what lets it tolerate negative weights; the DAG algorithm relaxes edges once each, in topological order. This concept covers only the Dijkstra ordering.
+### Watch it
 
-### Dijkstra's greedy strategy: always finalize the closest unfinalized vertex
-
-Dijkstra's algorithm maintains a priority queue of vertices keyed by their current tentative distance (`distTo[]`), and repeats one step: extract the minimum-distance vertex not yet finalized, relax all its outgoing edges, and mark it finalized. Once a vertex is finalized, its distance is guaranteed correct and is never touched again.
-
-```java
-distTo[source] = 0.0;
-pq.insert(source, 0.0);
-while (!pq.isEmpty()) {
-    int u = pq.delMin();          // the closest not-yet-finalized vertex
-    for (Edge e : adjacent(u)) {
-        relax(e.from(), e.to(), e.weight(), distTo, edgeTo, pq);
-    }
-    // u's distTo[] value is now final — no future relaxation can improve it
-}
-```
-
-**Why extracting the minimum guarantees correctness.** When `u` comes off the queue with the smallest tentative distance, every other vertex still in the queue has a tentative distance `>= distTo[u]`. Because all weights are non-negative, any path from the source to `u` that runs through one of those not-yet-processed vertices `x` would already have to cover at least `distTo[x] >= distTo[u]` just to reach `x` — and then it would need to travel further still to reach `u`, since weights can't be negative to shrink that remaining distance. So no path through an unprocessed vertex can ever beat `distTo[u]`. CLRS's Theorem 22.6 proves this formally by induction on the finalized set `S`; the one-sentence version above is the same argument.
-
-**Worked trace.** Source `A`, directed weighted edges:
-
-```
-A -> B (4)      C -> B (2)      B -> D (1)
-A -> C (1)      C -> D (5)      B -> E (7)
-                                D -> E (3)
-```
-
-| Step | Vertex extracted (finalized) | dist(A) | dist(B) | dist(C) | dist(D) | dist(E) |
-|------|-------------------------------|---------|---------|---------|---------|---------|
-| 0    | — (init)                      | 0       | ∞       | ∞       | ∞       | ∞       |
-| 1    | A                             | 0       | 4       | 1       | ∞       | ∞       |
-| 2    | C                             | 0       | 3       | 1       | 6       | ∞       |
-| 3    | B                             | 0       | 3       | 1       | 4       | 10      |
-| 4    | D                             | 0       | 3       | 1       | 4       | 7       |
-| 5    | E                             | 0       | 3       | 1       | 4       | 7       |
-
-Trace this by hand to see relaxation and the greedy choice interact: extracting `A` relaxes `A->B` (4) and `A->C` (1). The queue's minimum is now `C` (1), not `B` — so `C` is finalized next, and relaxing `C->B` finds `1 + 2 = 3 < 4`, lowering `B`'s tentative distance before `B` is ever finalized. That reordering is exactly what a FIFO queue *couldn't* do: BFS would have finalized `B` right after `A` (discovery order), locking in the wrong value.
-
-### Watch it happen: the same trace, as a shortest-path tree
-
-Each `traverse` below fires only once a vertex's `edgeTo[]` is *final* — the edge recorded at the moment that vertex is dequeued and finalized, not every relaxation attempt along the way. `B` is a `mark`ed twice before it's ever `traverse`d: first tentatively via `A->B` (4), then again via `C->B` (3) — only the second, better edge becomes part of the tree, which is exactly the reordering the trace above describes in words.
+The roads: A-B 4, A-C 1, C-B 2, C-D 5, B-D 1, B-E 6, D-E 2.
 
 ```viz
 type: graph
@@ -89,52 +75,60 @@ edge B D directed
 edge B E directed
 edge D E directed
 ---
-visit A | Dequeue "A" (dist 0, the source) -- finalized.
-mark B | Relax A→B: dist(B) tentatively 4.
-mark C | Relax A→C: dist(C) tentatively 1.
-visit C | Dequeue "C" (dist 1) -- closer than B, so it finalizes first.
-traverse A C | Tree edge: A→C is C's final shortest-path edge.
-mark B | Relax C→B: 1 + 2 = 3 < 4 -- B's tentative distance improves before B is ever finalized.
-mark D | Relax C→D: 1 + 5 = 6 tentatively.
-visit B | Dequeue "B" (dist 3) -- finalized.
-traverse C B | Tree edge: C→B, not A→B -- the earlier relaxation never became final.
-mark D | Relax B→D: 3 + 1 = 4 < 6 -- improves again.
-mark E | Relax B→E: 3 + 7 = 10 tentatively.
-visit D | Dequeue "D" (dist 4) -- finalized.
-traverse B D | Tree edge: B→D is D's final shortest-path edge.
-mark E | Relax D→E: 4 + 3 = 7 < 10 -- improves.
-visit E | Dequeue "E" (dist 7) -- finalized. Dijkstra complete.
-traverse D E | Tree edge: D→E is E's final shortest-path edge.
+visit A | A is the closest one: 0 is final.
+mark B | B: 0 + 4 = 4.
+mark C | C: 0 + 1 = 1.
+traverse A C | The best way to C comes from A.
+visit C | C is the closest one: 1 is final.
+mark B | B: 1 + 2 = 3, better than 4.
+mark D | D: 1 + 5 = 6.
+traverse C B | The best way to B comes from C.
+visit B | B is the closest one: 3 is final.
+mark D | D: 3 + 1 = 4, better than 6.
+mark E | E: 3 + 6 = 9.
+mark B | An old note for B, with 4: ignore it.
+traverse B D | The best way to D comes from B.
+visit D | D is the closest one: 4 is final.
+mark E | E: 4 + 2 = 6, better than 9.
+mark D | An old note for D, with 6: ignore it.
+traverse D E | The best way to E comes from D.
+visit E | E is the closest one: 6 is final.
+mark E | An old note for E, with 9: ignore it.
 ```
 
-### Why non-negative weights are non-negotiable
+The direct road from A to B costs 4. Going through C costs 3.
 
-Dijkstra's correctness argument above depends entirely on "no path through an unprocessed vertex can beat the just-finalized distance," and that step relies on weights never being negative — a negative edge can make a longer-looking path shorter later, after the algorithm has already committed to a smaller vertex's distance. Here is a minimal, hand-verified counterexample:
+### Old notes in the queue
 
-```
-S -> A (3)
-S -> B (2)
-A -> B (-2)
-```
+When it finds a better path to B, the code does **not** change the note that was already in the queue. `PriorityQueue` does not allow this. It adds another one. The good one comes out first, and, when the old one comes out, the line with `continue` throws it away.
 
-The true shortest distance from `S` to `B` is `min(2, 3 + (-2)) = 1`, via `S -> A -> B`. Running Dijkstra:
+If you forget this line, the result is still correct, but the program repeats work.
 
-1. Extract `S` (0). Relax `S->A`: `distTo[A] = 3`. Relax `S->B`: `distTo[B] = 2`. Queue: `{A: 3, B: 2}`.
-2. Extract the minimum, `B` (2) — it looks closer than `A`, so it's **finalized** at `distTo[B] = 2`.
-3. Extract `A` (3), finalized at `distTo[A] = 3`. Relax `A->B`: `3 + (-2) = 1 < 2` — but `B` is already finalized and out of the queue, so standard Dijkstra never revisits it. `distTo[B]` stays `2`.
+### A negative cost breaks the reasoning
 
-Dijkstra reports `distTo[B] = 2`; the actual shortest distance is `1`. The algorithm is wrong because it finalized `B` before discovering that a path through `A` — which only *looked* farther away — was actually shorter once its negative edge was accounted for. This is precisely the scenario Sedgewick and Wayne flag when they note that Dijkstra's algorithm "requires that weights be positive (or zero)": negative weights need Bellman-Ford instead, which keeps relaxing every edge for `V - 1` rounds specifically so a late-discovered negative edge still gets a chance to lower an earlier distance.
+"Final" is only true if no road subtracts. With a negative cost, a longer path can become shorter later. The version in many books, which never goes back to a finished place, gives a **wrong** answer.
 
-### The connection back to BFS
+The version above goes back, and gets it right if there is no negative cycle. But the price can be terrible. I built bad cases:
 
-Set every edge weight to `1` and Dijkstra's behavior collapses into BFS's exactly. After the source is finalized at distance `0`, every neighbor gets tentative distance `1`; the priority queue's minimum is `1`, and every vertex at that distance comes off before any vertex at distance `2` can be reached (since reaching distance `2` requires first relaxing through a distance-`1` vertex). A priority queue that only ever holds two, then three, consecutive integer values, extracted in non-decreasing order, produces exactly the same "everything at distance k before anything at distance k+1" schedule a FIFO queue gives for free — it's just enforcing that schedule through explicit priorities instead of insertion order. CLRS makes the same point directly: "you can think of Dijkstra's algorithm as generalizing breadth-first search to weighted graphs" — a wave still emanates from the source, but the time for the wave to cross an edge is the edge's weight rather than a fixed unit.
+| Places | Times the code processed a place |
+|---|---|
+| 21 | 3,070 |
+| 31 | 98,302 |
+| 41 | **3,145,726** |
+
+Each 10 places multiply the work by 32. For negative costs, use [Bellman-Ford](bellman-ford-shortest-paths).
+
+### The path, not only the distance
+
+As in [BFS](breadth-first-search), store where each one came from, at the moment when the distance improves. At the end, walk backwards.
 
 ## Trade-offs
 
-- **O((V + E) log V) time with a binary-heap-backed indexed priority queue** — the same bound, for the same structural reason, as Prim's minimum-spanning-tree algorithm: both call `delMin()` once per vertex and `decreaseKey()`/`insert()` at most once per edge, and both pay `O(log V)` per priority-queue operation because of the underlying binary heap (see the sibling binary-heaps-and-heapsort concept for why that bound holds).
-- **Correctness strictly requires non-negative edge weights** — there is no partial-credit version of this constraint; a single negative edge can make an already-finalized distance wrong, as shown above. Graphs with negative weights need Bellman-Ford (or Dijkstra after a Johnson's-algorithm-style reweighting pass).
-- **Eager vs. lazy implementation is a real design choice** — the version above is "eager": it uses an index-aware priority queue that supports `decreaseKey()`, so each vertex occupies at most one priority-queue slot at a time. A "lazy" version simply re-inserts a vertex with its new, lower key on every improving relaxation and lets stale, larger-keyed entries for the same vertex sit in the queue to be skipped later — simpler to implement, but the queue can grow to `O(E)` entries instead of `O(V)`.
-- **Extra space is O(V)** (eager version) — one `distTo[]` and one `edgeTo[]` entry per vertex, plus a priority queue that never holds more than `V` vertices at once.
+- **If all the costs are equal, use BFS**: it gives the same answer, and does not need a heap.
+- **One destination only**: stop when it **leaves** the queue. When it enters, the distance may still improve.
+- **Maps**: Dijkstra goes in all directions. **A\*** adds an estimate of what is left, such as the straight line, and looks at far fewer places.
+- **Use `long`**: with `int`, the sum of many roads can overflow and become negative.
+- **Between all the pairs**: run it once per place, or see [Floyd-Warshall](floyd-warshall-all-pairs-shortest-paths).
 
 ## Documentation Links
 

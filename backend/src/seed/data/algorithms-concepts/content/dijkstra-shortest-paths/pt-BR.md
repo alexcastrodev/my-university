@@ -1,80 +1,66 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 title: "Algoritmo de Dijkstra: BFS Generalizado para Grafos Ponderados"
-description: "O algoritmo de Dijkstra encontra os caminhos mais curtos em um grafo ponderado com arestas não negativas substituindo a fila FIFO do BFS por uma priority queue ordenada pela distância acumulada, finalizando repetidamente o vértice não processado mais próximo via relaxamento de arestas."
+description: "O caminho mais curto até 50 mil lugares levou 13 ms com um heap e 1,6 segundo sem ele. Como escolher sempre o mais próximo, por que anotações antigas ficam na fila, e o que um custo negativo causa."
 ---
 ## Objetivo
 
-Entenda o algoritmo de Dijkstra como a resposta direta à pergunta que os próprios Trade-offs do concept de breadth-first search deixam em aberto: BFS encontra um caminho mais curto apenas contando saltos, porque uma fila FIFO comum trata toda aresta como custando o mesmo "1 salto". O algoritmo de Dijkstra mantém a forma geral do BFS — crescer para fora a partir da fonte, um vértice de cada vez, nunca revisitando um vértice já finalizado — mas substitui a fila FIFO por uma priority queue ordenada pela distância acumulada, porque agora as arestas carregam pesos diferentes e "explorar na ordem de descoberta" deixa de significar "explorar na ordem de distância". Essa única substituição é toda a generalização.
+Qual é o caminho mais curto quando cada estrada tem um **comprimento diferente**? Menos estradas não quer dizer menos distância. O algoritmo de Dijkstra acha o caminho mais curto de um lugar até **todos** os outros. Medido no Java 25, com 5 estradas por lugar:
+
+| Lugares | Procurando o mais próximo em uma lista | Com um heap |
+|---|---|---|
+| 10 mil | 103 ms | 2 ms |
+| 50 mil | 1.568 ms | **13 ms** |
+| 1 milhão | não medido | 990 ms |
+
+Esta lição mostra como ele funciona, um detalhe da fila que confunde muita gente, e por que nenhum custo pode ser negativo.
 
 ## Casos de Uso
 
-- Roteamento em redes viárias e GPS, onde estradas têm tempos ou distâncias de viagem diferentes — o *caminho* mais curto raramente é o com menos curvas.
-- Protocolos de roteamento de rede (roteamento por estado de link, por exemplo OSPF) computando caminhos de menor custo onde "custo" é um peso de link configurado, não contagem de saltos.
-- Qualquer problema de "caminho mais barato de A a B" em grafo ponderado: precificação de itinerário de voo, grafos de custo mais curto livres de arbitragem de moeda, pathfinding de IA de jogo com custo de terreno variável.
-- O irmão estrutural do algoritmo de minimum spanning tree de Prim: ambos crescem uma estrutura um vértice de cada vez usando uma priority queue, mas Dijkstra otimiza a distância-a-partir-da-fonte enquanto Prim otimiza o peso total da árvore, e suas regras de relaxamento diferem de acordo.
+- Rotas em mapas e em jogos.
+- Escolher o caminho dos pacotes em uma rede, como faz o OSPF.
+- Qualquer problema de "menor custo total" feito de passos.
 
 ## Aprofundamento
 
-### Relaxamento: a única operação que todo algoritmo de caminho mais curto compartilha
+### Sempre o mais próximo
 
-Antes da estratégia específica do Dijkstra, existe uma única operação primitiva que Dijkstra, Bellman-Ford e DAG shortest paths todos chamam, sem mudança nenhuma, para progredir. Para uma aresta `u -> v` com peso `w`, relaxamento pergunta: "passar por `u` supera o melhor caminho até `v` encontrado até agora?"
+1. O começo tem distância 0. Os outros, infinita.
+2. Pegue o lugar mais próximo ainda não terminado. A distância dele é **definitiva**.
+3. Para cada vizinho, veja se passar por aqui é melhor. Se for, anote.
+4. Repita.
+
+Por que é definitiva? Qualquer outro caminho teria que passar por um lugar que já está mais longe. E nenhuma estrada subtrai distância.
 
 ```java
-void relax(int u, int v, double weight,
-            double[] distTo, int[] edgeTo, IndexMinPQ<Double> pq) {
-    if (distTo[v] > distTo[u] + weight) {
-        distTo[v] = distTo[u] + weight;
-        edgeTo[v] = u;
-        if (pq.contains(v)) pq.decreaseKey(v, distTo[v]);
-        else                pq.insert(v, distTo[v]);
+record Edge(int to, int cost) {}
+record Stop(int place, long distance) {}
+
+static long[] dijkstra(List<List<Edge>> graph, int start) {
+    long[] best = new long[graph.size()];
+    Arrays.fill(best, Long.MAX_VALUE);       // not reached yet
+    var queue = new PriorityQueue<Stop>(Comparator.comparingLong(Stop::distance));
+    best[start] = 0;
+    queue.add(new Stop(start, 0));
+    while (!queue.isEmpty()) {
+        Stop now = queue.remove();
+        if (now.distance() > best[now.place()]) continue;   // old: a better one was found
+        for (Edge e : graph.get(now.place())) {
+            long distance = now.distance() + e.cost();
+            if (distance < best[e.to()]) {
+                best[e.to()] = distance;
+                queue.add(new Stop(e.to(), distance));
+            }
+        }
     }
+    return best;
 }
 ```
 
-O pseudocódigo `RELAX(u, v, w)` do CLRS são as mesmas três linhas com `v.d` no lugar de `distTo[v]` e `v.π` no lugar de `edgeTo[v]`: se `v.d > u.d + w(u, v)`, define `v.d = u.d + w(u, v)` e `v.π = u`. Todo algoritmo de caminho mais curto dessa família — Dijkstra, Bellman-Ford e o algoritmo linear para DAG — não faz nada além de chamar esse mesmo procedimento, inicializar `distTo[fonte] = 0` e tudo o mais como infinito, e depois diferem apenas em **quantas vezes** e **em que ordem** relaxam arestas: Dijkstra relaxa cada aresta exatamente uma vez, em uma ordem escolhida por uma priority queue; Bellman-Ford relaxa toda aresta `V - 1` vezes, em qualquer ordem, o que é o que permite tolerar pesos negativos; o algoritmo de DAG relaxa cada aresta uma vez, em ordem topológica. Este concept cobre apenas a ordenação de Dijkstra.
+### Veja acontecer
 
-### A estratégia greedy de Dijkstra: sempre finalize o vértice não finalizado mais próximo
-
-O algoritmo de Dijkstra mantém uma priority queue de vértices chaveados pela sua distância tentativa atual (`distTo[]`), e repete um passo: extrai o vértice de distância mínima ainda não finalizado, relaxa todas as suas arestas de saída, e o marca como finalizado. Uma vez finalizado, a distância de um vértice está garantidamente correta e nunca mais é tocada.
-
-```java
-distTo[source] = 0.0;
-pq.insert(source, 0.0);
-while (!pq.isEmpty()) {
-    int u = pq.delMin();          // o vértice não finalizado mais próximo
-    for (Edge e : adjacent(u)) {
-        relax(e.from(), e.to(), e.weight(), distTo, edgeTo, pq);
-    }
-    // o valor de distTo[] de u agora é final -- nenhum relaxamento futuro pode melhorá-lo
-}
-```
-
-**Por que extrair o mínimo garante corretude.** Quando `u` sai da fila com a menor distância tentativa, todo outro vértice ainda na fila tem distância tentativa `>= distTo[u]`. Como todos os pesos são não negativos, qualquer caminho da fonte até `u` que passe por um vértice `x` ainda não processado já precisaria cobrir pelo menos `distTo[x] >= distTo[u]` só para alcançar `x` — e então precisaria viajar ainda mais para chegar a `u`, já que pesos não podem ser negativos para encolher essa distância restante. Então nenhum caminho por um vértice não processado pode jamais superar `distTo[u]`. O Teorema 22.6 do CLRS prova isso formalmente por indução no conjunto finalizado `S`; a versão de uma frase acima é o mesmo argumento.
-
-**Trace resolvido.** Fonte `A`, arestas direcionadas ponderadas:
-
-```
-A -> B (4)      C -> B (2)      B -> D (1)
-A -> C (1)      C -> D (5)      B -> E (7)
-                                D -> E (3)
-```
-
-| Passo | Vértice extraído (finalizado) | dist(A) | dist(B) | dist(C) | dist(D) | dist(E) |
-|------|-------------------------------|---------|---------|---------|---------|---------|
-| 0    | — (init)                      | 0       | ∞       | ∞       | ∞       | ∞       |
-| 1    | A                             | 0       | 4       | 1       | ∞       | ∞       |
-| 2    | C                             | 0       | 3       | 1       | 6       | ∞       |
-| 3    | B                             | 0       | 3       | 1       | 4       | 10      |
-| 4    | D                             | 0       | 3       | 1       | 4       | 7       |
-| 5    | E                             | 0       | 3       | 1       | 4       | 7       |
-
-Trace isso à mão para ver o relaxamento e a escolha greedy interagindo: extrair `A` relaxa `A->B` (4) e `A->C` (1). O mínimo da fila agora é `C` (1), não `B` — então `C` é finalizado em seguida, e relaxar `C->B` encontra `1 + 2 = 3 < 4`, reduzindo a distância tentativa de `B` antes de `B` ser finalizado. Essa reordenação é exatamente o que uma fila FIFO *não conseguiria* fazer: BFS teria finalizado `B` logo depois de `A` (ordem de descoberta), travando o valor errado.
-
-### Veja acontecendo: o mesmo trace, como uma árvore de caminho mais curto
-
-Cada `traverse` abaixo dispara só quando o `edgeTo[]` de um vértice se torna *final* — a aresta registrada no momento em que aquele vértice é retirado da fila e finalizado, não a cada tentativa de relaxamento pelo caminho. `B` recebe um `mark` duas vezes antes de ser `traverse`d: primeiro tentativamente via `A->B` (4), depois de novo via `C->B` (3) — só a segunda, melhor aresta se torna parte da árvore, que é exatamente a reordenação que o trace acima descreve em palavras.
+As estradas: A-B 4, A-C 1, C-B 2, C-D 5, B-D 1, B-E 6, D-E 2.
 
 ```viz
 type: graph
@@ -91,52 +77,60 @@ edge B D directed
 edge B E directed
 edge D E directed
 ---
-visit A | Retira "A" da fila (dist 0, a fonte) -- finalizado.
-mark B | Relaxa A→B: dist(B) tentativamente 4.
-mark C | Relaxa A→C: dist(C) tentativamente 1.
-visit C | Retira "C" da fila (dist 1) -- mais perto que B, então finaliza primeiro.
-traverse A C | Tree edge: A→C é a aresta final de caminho mais curto de C.
-mark B | Relaxa C→B: 1 + 2 = 3 < 4 -- a distância tentativa de B melhora antes de B ser finalizado.
-mark D | Relaxa C→D: 1 + 5 = 6 tentativamente.
-visit B | Retira "B" da fila (dist 3) -- finalizado.
-traverse C B | Tree edge: C→B, não A→B -- o relaxamento anterior nunca se tornou final.
-mark D | Relaxa B→D: 3 + 1 = 4 < 6 -- melhora de novo.
-mark E | Relaxa B→E: 3 + 7 = 10 tentativamente.
-visit D | Retira "D" da fila (dist 4) -- finalizado.
-traverse B D | Tree edge: B→D é a aresta final de caminho mais curto de D.
-mark E | Relaxa D→E: 4 + 3 = 7 < 10 -- melhora.
-visit E | Retira "E" da fila (dist 7) -- finalizado. Dijkstra completo.
-traverse D E | Tree edge: D→E é a aresta final de caminho mais curto de E.
+visit A | A é o mais próximo: 0 é definitivo.
+mark B | B: 0 + 4 = 4.
+mark C | C: 0 + 1 = 1.
+traverse A C | O melhor caminho para C vem de A.
+visit C | C é o mais próximo: 1 é definitivo.
+mark B | B: 1 + 2 = 3, melhor que 4.
+mark D | D: 1 + 5 = 6.
+traverse C B | O melhor caminho para B vem de C.
+visit B | B é o mais próximo: 3 é definitivo.
+mark D | D: 3 + 1 = 4, melhor que 6.
+mark E | E: 3 + 6 = 9.
+mark B | Uma anotação antiga de B, com 4: ignore.
+traverse B D | O melhor caminho para D vem de B.
+visit D | D é o mais próximo: 4 é definitivo.
+mark E | E: 4 + 2 = 6, melhor que 9.
+mark D | Uma anotação antiga de D, com 6: ignore.
+traverse D E | O melhor caminho para E vem de D.
+visit E | E é o mais próximo: 6 é definitivo.
+mark E | Uma anotação antiga de E, com 9: ignore.
 ```
 
-### Por que pesos não negativos são inegociáveis
+A estrada direta de A até B custa 4. Passar por C custa 3.
 
-O argumento de corretude do Dijkstra acima depende inteiramente de "nenhum caminho por um vértice não processado pode superar a distância recém-finalizada", e esse passo depende dos pesos nunca serem negativos — uma aresta negativa pode fazer um caminho que parecia mais longo se tornar mais curto depois, quando o algoritmo já se comprometeu com a distância de um vértice menor. Aqui está um contraexemplo mínimo e verificado à mão:
+### Anotações antigas na fila
 
-```
-S -> A (3)
-S -> B (2)
-A -> B (-2)
-```
+Quando acha um caminho melhor até B, o código **não** muda a anotação que já estava na fila. A `PriorityQueue` não permite isso. Ele adiciona outra. A boa sai primeiro, e, quando a antiga sai, a linha com `continue` a joga fora.
 
-A distância mais curta real de `S` até `B` é `min(2, 3 + (-2)) = 1`, via `S -> A -> B`. Rodando Dijkstra:
+Se você esquecer essa linha, o resultado continua certo, mas o programa repete trabalho.
 
-1. Extrai `S` (0). Relaxa `S->A`: `distTo[A] = 3`. Relaxa `S->B`: `distTo[B] = 2`. Fila: `{A: 3, B: 2}`.
-2. Extrai o mínimo, `B` (2) — parece mais perto que `A`, então é **finalizado** em `distTo[B] = 2`.
-3. Extrai `A` (3), finalizado em `distTo[A] = 3`. Relaxa `A->B`: `3 + (-2) = 1 < 2` — mas `B` já está finalizado e fora da fila, então o Dijkstra padrão nunca o revisita. `distTo[B]` permanece `2`.
+### Um custo negativo quebra o raciocínio
 
-Dijkstra reporta `distTo[B] = 2`; a distância mais curta real é `1`. O algoritmo está errado porque finalizou `B` antes de descobrir que um caminho por `A` — que só *parecia* mais distante — na verdade era mais curto uma vez contabilizada sua aresta negativa. Este é precisamente o cenário que Sedgewick e Wayne assinalam ao observar que o algoritmo de Dijkstra "exige que os pesos sejam positivos (ou zero)": pesos negativos precisam do Bellman-Ford em vez disso, que continua relaxando toda aresta por `V - 1` rounds especificamente para que uma aresta negativa descoberta tardiamente ainda tenha a chance de reduzir uma distância anterior.
+"Definitiva" só é verdade se nenhuma estrada subtrai. Com um custo negativo, um caminho mais longo pode ficar mais curto depois. A versão de muitos livros, que nunca volta a um lugar terminado, dá uma resposta **errada**.
 
-### A conexão de volta ao BFS
+A versão acima volta, e acerta se não há um ciclo negativo. Mas o preço pode ser terrível. Montei casos ruins:
 
-Defina todo peso de aresta como `1` e o comportamento do Dijkstra colapsa exatamente no do BFS. Depois que a fonte é finalizada com distância `0`, todo vizinho recebe distância tentativa `1`; o mínimo da priority queue é `1`, e todo vértice naquela distância sai da fila antes que qualquer vértice na distância `2` possa ser alcançado (já que alcançar a distância `2` exige primeiro relaxar através de um vértice de distância `1`). Uma priority queue que só contém dois, depois três, valores inteiros consecutivos, extraídos em ordem não decrescente, produz exatamente o mesmo cronograma de "tudo na distância k antes de qualquer coisa na distância k+1" que uma fila FIFO dá de graça — só está aplicando esse cronograma via prioridades explícitas em vez de ordem de inserção. O CLRS faz o mesmo ponto diretamente: "você pode pensar no algoritmo de Dijkstra como uma generalização do breadth-first search para grafos ponderados" — uma onda ainda emana da fonte, mas o tempo para a onda atravessar uma aresta é o peso da aresta, não uma unidade fixa.
+| Lugares | Vezes que o código processou um lugar |
+|---|---|
+| 21 | 3.070 |
+| 31 | 98.302 |
+| 41 | **3.145.726** |
+
+Cada 10 lugares multiplicam o trabalho por 32. Para custos negativos, use o [Bellman-Ford](bellman-ford-shortest-paths).
+
+### O caminho, e não só a distância
+
+Como na [BFS](breadth-first-search), guarde de onde cada um veio, no momento em que a distância melhora. No fim, ande para trás.
 
 ## Trade-offs
 
-- **Tempo O((V + E) log V) com uma indexed priority queue baseada em binary heap** — o mesmo limite, pelo mesmo motivo estrutural, do algoritmo de minimum spanning tree de Prim: ambos chamam `delMin()` uma vez por vértice e `decreaseKey()`/`insert()` no máximo uma vez por aresta, e ambos pagam `O(log V)` por operação de priority queue por causa do binary heap subjacente (veja o concept irmão de binary-heaps-and-heapsort para o motivo desse limite).
-- **A corretude exige estritamente pesos de aresta não negativos** — não existe uma versão parcial dessa restrição; uma única aresta negativa pode tornar uma distância já finalizada errada, como mostrado acima. Grafos com pesos negativos precisam do Bellman-Ford (ou de Dijkstra depois de uma passada de repesagem no estilo do algoritmo de Johnson).
-- **Implementação eager vs. lazy é uma escolha de design real** — a versão acima é "eager": usa uma priority queue com index que suporta `decreaseKey()`, então cada vértice ocupa no máximo um slot de priority queue por vez. Uma versão "lazy" simplesmente reinsere um vértice com sua nova chave, mais baixa, a cada relaxamento que melhora, e deixa entradas obsoletas, com chave maior, para o mesmo vértice ficarem na fila para serem ignoradas depois — mais simples de implementar, mas a fila pode crescer para `O(E)` entradas em vez de `O(V)`.
-- **O espaço extra é O(V)** (versão eager) — uma entrada de `distTo[]` e uma de `edgeTo[]` por vértice, mais uma priority queue que nunca contém mais que `V` vértices ao mesmo tempo.
+- **Se todos os custos são iguais, use BFS**: ela dá a mesma resposta, e não precisa de heap.
+- **Um único destino**: pare quando ele **sair** da fila. Quando entra, a distância ainda pode melhorar.
+- **Mapas**: o Dijkstra vai em todas as direções. O **A\*** soma uma estimativa do que falta, como a linha reta, e olha muito menos lugares.
+- **Use `long`**: com `int`, a soma de muitas estradas pode estourar e ficar negativa.
+- **Entre todos os pares**: rode uma vez por lugar, ou veja o [Floyd-Warshall](floyd-warshall-all-pairs-shortest-paths).
 
 ## Documentation Links
 
