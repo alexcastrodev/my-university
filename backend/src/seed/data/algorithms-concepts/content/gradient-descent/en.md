@@ -1,93 +1,105 @@
 ---
-version: 1.0
-updatedAt: 2026-08-14
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Gradient descent is a general method for finding a local minimum of a continuous function f : R^n -> R. Instead of solving for a minimum analytically, you start at some point and repeatedly take small steps in the direction that decreases f the fastest, based on the function's gradient, until you settle near a low point.
+You are on a mountain, in the fog, and want to reach the bottom. You cannot see anything, but you can feel the slope of the ground. So you take a step downwards, feel it again, and repeat.
 
-This concept comes from Chapter 33, "Machine-Learning Algorithms," a genuinely new chapter added in the 4th edition of Cormen, Leiserson, Rivest, and Stein's *Introduction to Algorithms*. It is worth being upfront that this is new territory for the textbook rather than a decades-old staple like sorting or graph search. That said, the material itself is squarely algorithmic: an iterative update rule, a step-size parameter, a convergence analysis with a provable error bound, and an honest discussion of when the method does and does not find the best possible answer. This entry sticks to that algorithmic core — the update rule, step size, convergence behavior, and the local-vs-global-minimum distinction — rather than turning into a general machine-learning primer.
+This is **gradient descent**. It is how neural networks and language models are trained: the "height" is the error, and each step reduces it a little.
 
-The motivating example the source uses throughout is line fitting: given a set of points, find the line that best fits them by minimizing some function of the distances between the points and the line (for instance, the sum of squared distances). When that objective and its constraints are linear, it's a linear-programming problem (Chapter 29); gradient descent is for the more general case where the objective is a continuous but not necessarily linear function.
+I used it to find the relation between the size and the price of 200 houses, in Java 25:
+
+| Numbers | Size of the step | Steps |
+|---|---|---|
+| As they came | 0.0001 | **never**: it became `NaN` |
+| As they came | 0.00005 | 1,000,000 |
+| On the same scale | 0.1 | **50** |
+
+This lesson shows the code, how to choose the step, and why the scale changes everything.
 
 ## Use Cases
 
-- Fitting a line (or, more generally, a linear function) to a set of data points by minimizing an error measure such as the sum of squared distances — a least-squares fit.
-- Approximately solving a system of linear equations Ax = b when A is large, as a faster alternative to Gaussian elimination's Θ(n^3) running time.
-- Linear regression: computing a set of weights that best predict a numeric label from a set of input attributes, by minimizing a least-squares loss function.
-- Any optimization problem where the objective is a continuous, differentiable function that is not linear (so linear programming doesn't apply) but is convex, and where you're willing to accept an approximate minimizer in exchange for speed.
+- Training neural networks and other models.
+- Adjusting a curve to data.
+- Minimizing any smooth function, when there is no ready formula.
 
 ## Deep Dive
 
-### The iterative update rule
+### The slope says where to go
 
-Imagine standing in a landscape of hills and valleys and wanting to reach a low point as quickly as possible: you survey the terrain, move a short distance in the steepest downhill direction, then stop and reevaluate, because the terrain — and therefore the best direction — has changed. Repeating this until every direction leads uphill lands you at a local minimum.
+The derivative says how much the error goes up if you increase the number a little. If it is positive, decrease. If it is negative, increase. In other words: **walk against it**.
 
-Formalizing "steepest downhill direction" requires the gradient. For f : R^n -> R, the gradient (∇f)(x) is the n-vector of partial derivatives (∂f/∂x1, ∂f/∂x2, ..., ∂f/∂xn). Informally, the gradient points in the direction the function increases fastest, and its magnitude reflects how fast. Gradient descent's key step is to move in the direction *opposite* the gradient, by a distance influenced by the gradient's magnitude.
+`new = old - step × slope`
 
-```
-GRADIENT-DESCENT(f, x(0), α, T)
-1  sum = 0                          // n-dimensional vector, initially all 0
-2  for t = 0 to T - 1
-3      sum = sum + x(t)             // add each of n dimensions into sum
-4      x(t+1) = x(t) - α · (∇f)(x(t))
-5  x-avg = sum / T                  // divide each of n dimensions by T
-6  return x-avg
-```
+Close to the bottom, the slope is small, and the steps become short by themselves.
 
-The inputs are the function f, an initial point x(0) in R^n, a fixed step-size multiplier α > 0, and a number of steps T. Each iteration computes the gradient at the current point and moves distance α in the opposite direction, so f(x(t+1)) <= f(x(t)) — each step is monotonically non-increasing in the function value. The dominant cost per iteration is computing the gradient, whose complexity depends entirely on f and can sometimes be expensive.
+### The size of the step
 
-Rather than returning the final point x(T), the algorithm returns x-avg, the average of all the points visited except the last. It might seem more natural to return x(T) directly — and in practice you sometimes would prefer that — but the version analyzed in the source uses x-avg because its convergence proof reasons about the average.
+I looked for the bottom of `x²`, which is 0, starting at 10:
 
-### Step size, local minima, and convergence
+| Step | First positions | What happens |
+|---|---|---|
+| 0.1 | 8, 6.4, 5.1, 4.1, 3.3 | arrives slowly |
+| 0.9 | -8, 6.4, -5.1, 4.1, -3.3 | jumps from side to side, but arrives |
+| 1.1 | -12, 14.4, -17.3, 20.7, -24.9 | **goes further and further away** |
 
-Consider the one-dimensional case, f : R -> R, where the gradient is just the ordinary derivative f'(x). Starting at x(0), the derivative f'(x(0)) has a negative slope, so a *small* step from x(0) in the direction of increasing x produces a point x' with f(x') < f(x(0)) — progress. But too large a step overshoots to a point x'' where f(x'') > f(x(0)) — worse than where you started. Restricting to small downhill steps eventually gets you close to a point that gives a local minimum, but starting from x(0) and only ever taking small downhill steps gives gradient descent no chance of reaching the true global minimizer if it lies on the far side of a hill.
+Too small, it takes long. Too large, it explodes. In AI, this number is called **learning rate**, and is the first one to adjust.
 
-Two observations follow: gradient descent converges toward a local minimum, not necessarily a global one; and how fast it converges depends on properties of the function, the starting point, and the step size.
+### Drawing the best line
 
-For convex functions, however, every local minimum is also a global minimum, which is what makes gradient descent useful as a *general* optimization tool rather than just a local search. (f is convex if for all x, y and all 0 <= λ <= 1, f(λx + (1-λ)y) <= λf(x) + (1-λ)f(y).) On a convex function, each iteration moves opposite the gradient by a distance proportional to the gradient's magnitude; as iterations proceed, the gradient shrinks, so the step size shrinks too, and the distance to the optimal point x* decreases with each step.
+Hours of study and grade: 1 → 52, 2 → 61, 3 → 68, 4 → 81, 5 → 88. Which line passes closest?
 
-The formal convergence result (Theorem 33.8) bounds how close x-avg gets to the true minimum after T iterations. Define:
-
-- R = the Euclidean distance ||x(0) - x*|| between the starting point and the minimizer,
-- L = an upper bound on the gradient's magnitude ||(∇f)(x)|| over all the points the algorithm visits.
-
-With step size α = R / (L·sqrt(T)), the theorem guarantees f(x-avg) - f(x*) <= ε, where ε = RL / sqrt(T). Solving that relationship for T instead gives T = R^2·L^2 / ε^2 — the number of iterations needed depends on the square of R and L and, most importantly, on 1/ε^2. Concretely: to halve the error bound, you need four times as many iterations.
-
-In practice you often don't know R and L exactly, since R depends on knowing x* in the first place. When fixed bounds aren't available, an alternative is *line search*: instead of committing to a fixed step size, search for a step size that achieves a large decrease in f, for example by doubling a small trial step size s until it stops helping, then binary-searching the resulting interval [s, 2s].
-
-### Constrained gradient descent
-
-Sometimes the minimization is subject to an additional requirement that x lie within a closed convex body K (a set where the line segment between any two points in K stays in K, and which contains its limit points). Restricting to this constrained version turns out not to significantly increase the number of iterations needed.
-
-```
-GRADIENT-DESCENT-CONSTRAINED(f, x(0), α, T, K)
-1  sum = 0
-2  for t = 0 to T - 1
-3      sum = sum + x(t)
-4      x'(t+1) = x(t) - α · (∇f)(x(t))
-5      x(t+1) = Π_K(x'(t+1))         // project back onto K
-6  x-avg = sum / T
-7  return x-avg
+```java
+static double[] fitLine(double[] x, double[] y, double rate, int steps) {   // y is about a * x + b
+    double a = 0, b = 0;
+    for (int s = 0; s < steps; s++) {
+        double slopeA = 0, slopeB = 0;
+        for (int i = 0; i < x.length; i++) {
+            double error = a * x[i] + b - y[i];
+            slopeA += 2 * error * x[i] / x.length;
+            slopeB += 2 * error / x.length;
+        }
+        a -= rate * slopeA;                    // walk against the slope
+        b -= rate * slopeB;
+    }
+    return new double[] {a, b};
+}
 ```
 
-The one change from the unconstrained version is line 5: after the ordinary gradient step (now landing at an intermediate point x'), project it back onto K if it fell outside. The projection Π_K(x) of a point x onto K is the closest point y in K to x. A key lemma shows that projecting onto K can never move you *farther* from the true minimizer x* than the unprojected point was — so the same convergence bound carries over essentially unchanged (Theorem 33.11): with the same choice of α = R / (L·sqrt(T)), f(x-avg) - f(x*) <= ε = RL / sqrt(T).
+With a step of 0.05 and 1,000 steps, it arrives at `grade = 9.2 × hours + 42.4`, the exact answer. With 0.1, after only 10 steps, `a` was already -424.
 
-### Applications: linear systems and linear regression
+### Why the scale changes everything
 
-**Solving Ax = b.** Gaussian elimination solves a system of n linear equations in Θ(n^3) time, which can be prohibitive for large matrices. As an alternative, note that minimizing f(x) = (1/2)x^T·A·x - b^T·x has gradient Ax - b; setting the gradient to zero and solving gives exactly x = A^-1·b. So when A is positive-semidefinite (making f convex), gradient descent can approximately solve Ax = b by minimizing f — often faster than exact Gaussian elimination when R and L aren't too large.
+In the houses, the size goes up to 200, and the other number is always 1. The slope of one is thousands of times stronger than that of the other. A step that is safe for the first is tiny for the second.
 
-**Linear regression (least-squares fit).** Given m data points, each an n-dimensional attribute vector x^(i) with a numeric label y^(i), the goal is to find a linear function f(x) = w0 + sum_j(wj·xj) — defined by a weight vector w — that predicts each label as closely as possible. The error for point i is e^(i) = f(x^(i)) - y^(i), and the loss function to minimize is the sum of squared errors, sum_i((f(x^(i)) - y^(i))^2). Because this loss is a sum of squares of linear functions, it's convex, so gradient descent applies directly. The gradient of this loss can be computed in O(nm) time — linear in the size of the input — compared to the matrix-inversion approach of Chapter 28, making gradient descent typically much faster in practice.
+The mountain becomes a long and narrow valley: you hit the walls, and almost do not advance.
 
-Regularization — penalizing overly complex hypotheses to avoid overfitting — can be added as a constraint, e.g. requiring ||w|| <= B for some bound B, which is exactly a constrained-gradient-descent problem. The projection step becomes simple scaling: if the unconstrained update produces w', and ||w'|| > B, scale it down to w'·(B / ||w'||), the closest point on the boundary of the constraint region.
+The solution is one line: subtract the average and divide by the standard deviation. The valley becomes a round bowl, and 50 steps are enough.
+
+If your training does not converge, check this **before** changing the model.
+
+### It can stop in the wrong valley
+
+The function `x⁴ - 3x² + x` has two valleys:
+
+| Start | Arrives at | Height |
+|---|---|---|
+| -2 | -1.30 | **-3.51** |
+| 2 | 1.13 | -1.07 |
+
+Whoever starts on the right stops in the worse valley, and does not know. For a line, this does not happen: there is only one valley. For neural networks, there are many, but in practice several of them are good enough.
+
+### With a lot of data
+
+Calculating the slope with all of the data at each step is slow. Use a small random part, such as 32 examples. The direction is a little wrong, but you take many more steps. It is **stochastic** gradient descent (SGD). Adam, which is widely used, also adjusts the step for each number.
 
 ## Trade-offs
 
-- **Local minimum, not guaranteed global** — gradient descent only ever moves downhill from wherever it currently stands, so on a non-convex function it can converge to a local minimum while a better, global minimum sits elsewhere entirely out of reach. On convex functions this isn't an issue, since every local minimum is also global.
-- **Step size is a balancing act** — too small a step wastes iterations making tiny progress; too large a step can overshoot the minimum and land somewhere worse than the starting point. The theoretically optimal fixed step size α = R/(L·sqrt(T)) requires knowing R and L in advance, which usually means knowing the answer (or a bound on it) before you start — in practice, line search (doubling a trial step then binary-searching) is often used instead.
-- **Iteration count scales with 1/ε^2** — the number of iterations needed to guarantee error at most ε is T = R^2·L^2/ε^2. Because of the square, halving the desired error requires roughly four times as many iterations, not two.
-- **Approximate, but often much faster than exact methods** — for solving Ax = b, gradient descent trades the guaranteed exact answer of Θ(n^3) Gaussian elimination for an approximate answer that can be reached faster when R and L are modest. Similarly, computing the least-squares regression gradient costs O(nm) per iteration versus the matrix-inversion approach of exact least-squares.
-- **Constraints are nearly free** — adding a convex constraint set K and projecting back onto it after each step (constrained gradient descent) does not asymptotically worsen the convergence bound compared to the unconstrained version, as long as the projection itself is cheap to compute (as it is for a simple norm bound like ||w|| <= B, which is just a rescaling).
+- **For a line, there is a direct formula**: use a library. This one is for when there is no formula, or there is too much data for it.
+- **When to stop**: when the error almost stops falling, or when it starts to go up in data that the model has not seen.
+- **`NaN` means a step that is too large**, almost always. Divide it by 10.
+- **It needs a slope**: if the function has steps, such as "number of correct answers", exchange it for a smooth one.
 
 ## Documentation Links
 
