@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: Filtros Customizados na Filter Chain do Spring Security
 summary: O HttpSecurity do Spring Security expõe exatamente três posições para um Filter customizado em relação a um filtro nativo conhecido: addFilterBefore() para rejeitar requisições ruins antes que a autenticação cara rode, addFilterAfter() para observar o que já passou, e addFilterAt() para colocar a sua implementação de uma responsabilidade que normalmente é de um filtro nativo (atenção: addFilterAt NÃO remove o filtro ao lado, os dois continuam rodando), além do catálogo de filtros que o Spring Security traz. O javax.servlet.Filter e o override de WebSecurityConfigurerAdapter.configure(HttpSecurity) do livro agora são jakarta.servlet.Filter (namespace Jakarta EE do Spring Boot 3.0+) e um bean SecurityFilterChain usando os mesmos três métodos de builder.
 ---
@@ -116,9 +116,7 @@ nomeia depende do que sua configuração realmente instalou.
 
 ### `addFilterAfter`: observando o que já passou
 
-API simétrica, intenção oposta. Qualquer coisa que chegue a um filtro posicionado
-depois do filtro de autenticação, por definição, já passou pela autenticação — o
-que o torna o lugar natural para logging e notificação:
+Um filtro posicionado depois do de autenticação já sabe quem é o usuário, então é um bom lugar para log:
 
 ```java
 public class AuthenticationLoggingFilter implements Filter {
@@ -142,8 +140,7 @@ public class AuthenticationLoggingFilter implements Filter {
 }
 ```
 
-Os dois posicionamentos convivem na mesma chain — o filtro de validação de
-request antes da autenticação, o filtro de logging depois dela:
+Os dois na mesma chain. **Ligue também a autenticação:** sem `httpBasic(...)` e com `permitAll()`, uma requisição com a senha errada respondeu 200, e o log disse "Successfully authenticated":
 
 ```java
 @Bean
@@ -151,8 +148,9 @@ public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
     http
         .addFilterBefore(new RequestValidationFilter(), BasicAuthenticationFilter.class)
         .addFilterAfter(new AuthenticationLoggingFilter(), BasicAuthenticationFilter.class)
+        .httpBasic(Customizer.withDefaults())
         .authorizeHttpRequests(authorize -> authorize
-            .anyRequest().permitAll());
+            .anyRequest().authenticated());
 
     return http.build();
 }
@@ -241,6 +239,22 @@ Dois filtros compartilhando uma posição é legal e ocasionalmente deliberado, 
 a ordem entre eles não é definida, o que já vale a pena evitar só por
 manutenibilidade.
 
+### Uma versão melhor: diga quem está chamando
+
+O filtro acima barra a requisição, mas ninguém depois dele sabe quem chamou, e por isso ele precisa de `permitAll()`. Se o filtro preenche o `SecurityContext`, as regras normais funcionam:
+
+```java
+if (authorizationKey.equals(request.getHeader("Authorization"))) {
+    var context = SecurityContextHolder.createEmptyContext();
+    context.setAuthentication(new PreAuthenticatedAuthenticationToken(
+        "billing-service", null, AuthorityUtils.createAuthorityList("ROLE_SERVICE")));
+    SecurityContextHolder.setContext(context);
+}
+filterChain.doFilter(request, response);
+```
+
+Posicione com `addFilterAfter(filter, LogoutFilter.class)` e use `anyRequest().authenticated()`. No meu teste, a chave certa respondeu 200 com o nome `billing-service`, e sem chave a resposta foi 403. O filtro não precisa escrever o erro: a regra de autorização faz isso.
+
 ### A ordem é numérica, e os números são reais
 
 As posições são inteiros, às vezes chamados de "a ordem". `FilterOrderRegistration`
@@ -271,12 +285,12 @@ segurança web produz esta chain, que o Spring Security loga em DEBUG na
 inicialização:
 
 ```
-Will secure any request with [DisableEncodeUrlFilter, WebAsyncManagerIntegrationFilter,
+Will secure any request with filters: DisableEncodeUrlFilter, WebAsyncManagerIntegrationFilter,
  SecurityContextHolderFilter, HeaderWriterFilter, CsrfFilter, LogoutFilter,
- UsernamePasswordAuthenticationFilter, DefaultLoginPageGeneratingFilter,
- DefaultLogoutPageGeneratingFilter, BasicAuthenticationFilter, RequestCacheAwareFilter,
+ UsernamePasswordAuthenticationFilter, DefaultResourcesFilter,
+ DefaultLoginPageGeneratingFilter, DefaultLogoutPageGeneratingFilter, BasicAuthenticationFilter, RequestCacheAwareFilter,
  SecurityContextHolderAwareRequestFilter, AnonymousAuthenticationFilter,
- ExceptionTranslationFilter, AuthorizationFilter]
+ ExceptionTranslationFilter, AuthorizationFilter
 ```
 
 Essa linha de log é a forma mais rápida de confirmar que seu filtro caiu onde

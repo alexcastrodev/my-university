@@ -1,8 +1,8 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Method Security Filtering: @PreFilter, @PostFilter e Spring Data"
-summary: @PreFilter e @PostFilter aplicam uma regra SpEL por elemento (filterObject vs. authentication) para enxugar no lugar uma coleção de argumento ou de retorno, em vez de permitir ou negar a chamada inteira como @PreAuthorize/@PostAuthorize fazem. Isso exige uma coleção mutável, já que o aspecto altera a instância de quem chamou e um List.of() imutável lança UnsupportedOperationException. As duas anotações seguem iguais hoje, exceto pela troca do depreciado @EnableGlobalMethodSecurity(prePostEnabled = true) por @EnableMethodSecurity, e a técnica do capítulo 17.3 do livro (substituir o @PostFilter no repositório por um bean SecurityEvaluationContextExtension mais um predicado ?#{authentication.name} dentro do @Query) continua sendo a recomendação oficial, já que filtrar em memória desperdiça heap e quebra a paginação.
+summary: @PreFilter e @PostFilter aplicam uma regra SpEL por elemento (filterObject vs. authentication) para enxugar no lugar uma coleção de argumento ou de retorno, em vez de permitir ou negar a chamada inteira como @PreAuthorize/@PostAuthorize fazem. Isso exige uma coleção mutável, já que o aspecto altera a instância de quem chamou. As duas anotações seguem iguais hoje, exceto pela troca do depreciado @EnableGlobalMethodSecurity(prePostEnabled = true) por @EnableMethodSecurity, e a técnica do capítulo 17.3 do livro (substituir o @PostFilter no repositório por um bean SecurityEvaluationContextExtension mais um predicado ?#{authentication.name} dentro do @Query) continua sendo a recomendação oficial, já que filtrar em memória desperdiça heap e quebra a paginação.
 ---
 ## Objective
 
@@ -83,15 +83,12 @@ public void reconcile(List<Product> products, List<Audit> auditTrail) { ... }
 
 ### A armadilha da coleção mutável
 
-O aspecto de filtering não constrói uma nova coleção — ele *muta a que você
-deu a ele*, removendo os elementos que falharam na expressão. A instância que
-o corpo do método recebe é a mesma instância que o caller construiu. Isso
-torna uma coleção imutável uma falha em runtime, não um no-op:
+`@PreFilter` remove os elementos da lista que você passou, então **a lista precisa ser mutável**. Listas de `List.of(...)`, `stream.toList()` e `Arrays.asList(...)` não funcionam:
 
 ```java
 @GetMapping("/sell")
 public List<Product> sellProduct() {
-    List<Product> products = List.of(          // immutable!
+    List<Product> products = List.of(          // wrong: immutable
             new Product("beer", "nikolai"),
             new Product("candy", "nikolai"),
             new Product("chocolate", "julien"));
@@ -100,19 +97,11 @@ public List<Product> sellProduct() {
 }
 ```
 
-```
-java.lang.UnsupportedOperationException: null
-  at java.base/java.util.ImmutableCollections.uoe(ImmutableCollections.java:73)
-```
+Passe uma cópia: `new ArrayList<>(products)`. A lista de quem chamou também diminui, então a cópia protege ainda quem precisa da original.
 
-O endpoint responde `500 Internal Server Error`. Trocar `List.of(...)` por
-`new ArrayList<>(...)` resolve. Isso não é uma peculiaridade legada que já
-foi suavizada: `DefaultMethodSecurityExpressionHandler.filter()` ainda muta a
-coleção alvo nas versões atuais, e a mesma falha é uma reclamação recorrente
-de usuários de Kotlin cujos tipos default `listOf`/`mapOf` são imutáveis.
-Callers de um método anotado com `@PreFilter` precisam saber que devem
-entregar a ele uma coleção mutável — um pequeno mas real vazamento do
-aspecto para dentro do código chamador.
+Escreva um teste com dois donos que confira **quais itens** o método recebeu. Um teste que só procura um erro ou o status 200 não basta.
+
+O `@PostFilter` não tem esse limite: com uma lista imutável, ele devolveu uma nova, já filtrada.
 
 ### `@PostFilter`: reduzindo o valor de retorno
 
@@ -142,10 +131,7 @@ com os elementos não permitidos silenciosamente removidos. "Negar a chamada"
 versus "reduzir os dados" são ferramentas genuinamente diferentes, e escolher
 a errada produz um `403` espúrio ou um resultado silenciosamente truncado.
 
-Ambas as annotations só funcionam em coleções e arrays (mais `Map` e
-`Stream` nas versões atuais). Colocar `@PostFilter` num método que retorna
-um único `Product` é um erro de configuração, não um filter que por acaso
-combina com tudo.
+As duas só funcionam em coleções, arrays, `Map` e `Stream`. Em um método que devolve um único `Product`, um `Optional` ou um `Page`, `@PostFilter` lança `IllegalArgumentException`.
 
 ### Filtering num repository do Spring Data — e por que `@PostFilter` é a resposta errada ali
 
@@ -160,30 +146,14 @@ public interface ProductRepository extends JpaRepository<Product, Integer> {
 }
 ```
 
-Isso se comporta corretamente — buscar `c` como Nikolai retorna só `candy`,
-mesmo que `chocolate` também combine com o texto — e ainda é um design
-ruim. O banco de dados retorna *toda* linha que combina para *todo* owner, o
-resultado inteiro é materializado no heap da JVM, e só então as linhas não
-autorizadas são descartadas. Num `findAll()` sobre uma tabela grande isso é
-uma rota direta para um `OutOfMemoryError`; fora esse caso, é simplesmente
-mais lento do que buscar só o necessário. E quebra a paginação de vez: um
-`Page` de 20 linhas filtrado para 3 não é uma página de 3 — os metadados da
-página são uma mentira e a aritmética de paginação não funciona mais.
+O resultado está certo: `nikolai` busca `c` e recebe só `candy`. Mas o banco devolve as linhas de **todos** os donos, e a aplicação descarta as outras na memória. Com uma tabela grande isso é lento e pode acabar com a memória. E não funciona com páginas: se o método devolve `Page`, a resposta é uma `IllegalArgumentException`.
 
-A correção é colocar o principal na query, para que o filtering aconteça no
-banco de dados. Dois passos. Primeiro, expor um bean
-`SecurityEvaluationContextExtension`, que torna as expressões do Spring
-Security resolvíveis dentro do SpEL de query do Spring Data:
+A solução é colocar o usuário na query. Acrescente a dependência `org.springframework.security:spring-security-data`. Com ela, o Spring Boot já cria o bean `SecurityEvaluationContextExtension`, que deixa a query ler o usuário. Fora do Spring Boot, declare o bean:
 
 ```java
-@Configuration
-@EnableMethodSecurity
-public class ProjectConfig {
-
-    @Bean
-    public SecurityEvaluationContextExtension securityEvaluationContextExtension() {
-        return new SecurityEvaluationContextExtension();
-    }
+@Bean
+SecurityEvaluationContextExtension securityEvaluationContextExtension() {
+    return new SecurityEvaluationContextExtension();
 }
 ```
 
@@ -287,15 +257,10 @@ seção 17.3.
   que um caller lendo `productService.sellProducts(products)` não tem nenhum
   sinal local de que a lista que passou está prestes a encolher por baixo
   dele.
-- **`@PreFilter` mutar a coleção do caller é uma abstração vazada.**
+- **`@PreFilter` altera a lista de quem chamou.** Nada na assinatura do método diz que a lista precisa ser mutável. Faça a cópia onde você chama:
   ```java
-  productService.sellProducts(List.of(a, b, c));   // UnsupportedOperationException
+  productService.sellProducts(new ArrayList<>(items));
   ```
-  Um aspecto que silenciosamente exige que seu argumento seja mutável
-  contrabandeou um contrato para dentro do código chamador que nenhuma
-  assinatura expressa. Onde o método é chamado de muitos lugares, copiar
-  defensivamente para um `ArrayList` na fronteira é mais barato do que
-  debugar o 500 depois.
 - **`@PostFilter` falha silenciosamente onde `@PostAuthorize` falha
   ruidosamente, e isso corta nos dois sentidos.** Descartar silenciosamente
   elementos não autorizados é exatamente certo para uma listagem, e

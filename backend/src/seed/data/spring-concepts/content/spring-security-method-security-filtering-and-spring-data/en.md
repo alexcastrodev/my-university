@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -79,15 +79,12 @@ public void reconcile(List<Product> products, List<Audit> auditTrail) { ... }
 
 ### The mutable-collection trap
 
-The filtering aspect does not build a new collection — it *mutates the one
-you gave it*, removing the elements that failed the expression. The instance
-the method body receives is the same instance the caller constructed. That
-makes an immutable collection a runtime failure, not a no-op:
+`@PreFilter` removes the elements from the list that you passed, so **the list must be mutable**. Lists from `List.of(...)`, `stream.toList()` and `Arrays.asList(...)` do not work:
 
 ```java
 @GetMapping("/sell")
 public List<Product> sellProduct() {
-    List<Product> products = List.of(          // immutable!
+    List<Product> products = List.of(          // wrong: immutable
             new Product("beer", "nikolai"),
             new Product("candy", "nikolai"),
             new Product("chocolate", "julien"));
@@ -96,19 +93,11 @@ public List<Product> sellProduct() {
 }
 ```
 
-```
-java.lang.UnsupportedOperationException: null
-  at java.base/java.util.ImmutableCollections.uoe(ImmutableCollections.java:73)
-```
+Pass a copy: `new ArrayList<>(products)`. The list of the caller gets smaller too, so the copy also protects whoever still needs the original.
 
-The endpoint answers `500 Internal Server Error`. Swapping `List.of(...)` for
-`new ArrayList<>(...)` fixes it. This is not a legacy quirk that has since
-been smoothed over: `DefaultMethodSecurityExpressionHandler.filter()` still
-mutates the target collection in current versions, and the same failure is a
-standing complaint from Kotlin users whose default `listOf`/`mapOf` types are
-immutable. Callers of a `@PreFilter`-annotated method have to know to hand it
-a mutable collection — a small but real leak of the aspect into the calling
-code.
+Write a test with two owners that checks **which items** the method received. A test that only looks for an error or for the status 200 is not enough.
+
+`@PostFilter` does not have this limit: with an immutable list, it returned a new one, already filtered.
 
 ### `@PostFilter`: trimming the return value
 
@@ -138,10 +127,7 @@ the disallowed elements silently removed. "Deny the call" versus "narrow the
 data" are genuinely different tools, and picking the wrong one produces
 either a spurious `403` or a silently truncated result.
 
-Both annotations only work on collections and arrays (plus `Map` and `Stream`
-in current versions). Putting `@PostFilter` on a method returning a single
-`Product` is a configuration mistake, not a filter that happens to match
-everything.
+Both only work on collections, arrays, `Map` and `Stream`. On a method that returns a single `Product`, an `Optional` or a `Page`, `@PostFilter` throws `IllegalArgumentException`.
 
 ### Filtering in a Spring Data repository — and why `@PostFilter` is the wrong answer there
 
@@ -156,30 +142,14 @@ public interface ProductRepository extends JpaRepository<Product, Integer> {
 }
 ```
 
-This behaves correctly — searching `c` as Nikolai returns only `candy`, even
-though `chocolate` also matches the text — and it is still a poor design. The
-database returns *every* matching row for *every* owner, the whole result set
-is materialized in the JVM heap, and only then are the unauthorized rows
-dropped. On a `findAll()` over a large table that is a direct route to an
-`OutOfMemoryError`; short of that it is simply slower than fetching only what
-was needed. And it breaks pagination outright: a `Page` of 20 rows filtered
-down to 3 is not a page of 3 — the page metadata is a lie and the pagination
-arithmetic no longer works.
+The result is right: `nikolai` searches for `c` and receives only `candy`. But the database returns the rows of **all** the owners, and the application discards the others in memory. With a large table this is slow and can end the memory. And it does not work with pages: if the method returns `Page`, the answer is an `IllegalArgumentException`.
 
-The fix is to put the principal into the query, so the filtering happens in
-the database. Two steps. First, expose a `SecurityEvaluationContextExtension`
-bean, which makes Spring Security's expressions resolvable inside Spring Data
-query SpEL:
+The solution is to put the user in the query. Add the dependency `org.springframework.security:spring-security-data`. With it, Spring Boot already creates the `SecurityEvaluationContextExtension` bean, which lets the query read the user. Outside Spring Boot, declare the bean:
 
 ```java
-@Configuration
-@EnableMethodSecurity
-public class ProjectConfig {
-
-    @Bean
-    public SecurityEvaluationContextExtension securityEvaluationContextExtension() {
-        return new SecurityEvaluationContextExtension();
-    }
+@Bean
+SecurityEvaluationContextExtension securityEvaluationContextExtension() {
+    return new SecurityEvaluationContextExtension();
 }
 ```
 
@@ -278,14 +248,10 @@ successor to chapter 17.3.
   body stays free of `SecurityContextHolder` lookups. The downside is that a
   caller reading `productService.sellProducts(products)` has no local signal
   that the list they passed is about to shrink underneath them.
-- **`@PreFilter` mutating the caller's collection is a leaky abstraction.**
+- **`@PreFilter` changes the list of the caller.** Nothing in the signature of the method says that the list must be mutable. Make the copy where you call:
   ```java
-  productService.sellProducts(List.of(a, b, c));   // UnsupportedOperationException
+  productService.sellProducts(new ArrayList<>(items));
   ```
-  An aspect that silently requires its argument to be mutable has smuggled a
-  contract into the calling code that no signature expresses. Where the
-  method is called from many places, defensively copying into an `ArrayList`
-  at the boundary is cheaper than debugging the 500 later.
 - **`@PostFilter` fails quietly where `@PostAuthorize` fails loudly, and that
   cuts both ways.** Silently dropping unauthorized elements is exactly right
   for a list view, and exactly wrong when the caller asked for something

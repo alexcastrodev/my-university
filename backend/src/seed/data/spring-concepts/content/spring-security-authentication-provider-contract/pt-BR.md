@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-03
+version: 1.1
+updatedAt: 2026-12-24
 title: Spring Security: os Contratos Authentication e AuthenticationProvider
 summary: Como o Spring Security representa uma requisição de autenticação em andamento ou concluída pela interface Authentication, e como o par authenticate()/supports() do AuthenticationProvider permite que vários esquemas de autenticação convivam atrás de um único AuthenticationManager.
 ---
@@ -82,7 +82,8 @@ public interface AuthenticationProvider {
 `authenticate()` é onde a lógica de fato mora, e segue três regras:
 
 - Lançar `AuthenticationException` (ou uma subclasse, como
-  `BadCredentialsException`) se a autenticação falhar de vez.
+  `BadCredentialsException`) se as credenciais estão erradas. O manager ainda
+  tenta o próximo provider.
 - Retornar `null` se o objeto `Authentication` recebido não é um que esse
   provider saiba tratar — é isso que permite vários providers, cada um
   construído para um tipo diferente de credencial, coexistirem lado a lado.
@@ -114,6 +115,17 @@ pulado; um que reconhece o tipo mas rejeita o objeto específico retorna
 nenhum deles tiver sucesso, a autenticação falha com
 `ProviderNotFoundException`.
 
+**Uma exceção nem sempre encerra a busca.** Registrei dois providers, e o primeiro sempre falhava:
+
+| Primeiro provider | O segundo foi chamado? |
+|---|---|
+| retorna `null` | sim |
+| lança `BadCredentialsException` | sim, e o login funcionou |
+| lança `LockedException` | não |
+| lança `InternalAuthenticationServiceException` | não |
+
+Se nenhum aceita, o cliente recebe a última exceção. `ProviderNotFoundException` só aparece quando nenhum provider deu resposta.
+
 ```mermaid
 flowchart TD
     Req["Authentication request"] --> PM["ProviderManager"]
@@ -122,7 +134,8 @@ flowchart TD
     P1 -->|yes| A1["authenticate()"]
     A1 -->|success| Done["authenticated Authentication"]
     A1 -->|null: not this instance| P2
-    A1 -->|throws| Fail["authentication fails"]
+    A1 -->|BadCredentialsException| P2
+    A1 -->|LockedException, DisabledException| Fail["authentication fails"]
     P2 -->|no more providers| NF["ProviderNotFoundException"]
     P2 -->|yes| A2["authenticate()"]
     A2 -->|success| Done
@@ -168,24 +181,13 @@ public class CustomAuthenticationProvider implements AuthenticationProvider {
 }
 ```
 
-`supports()` restringe esse provider a requisições padrão de usuário/senha
-(`UsernamePasswordAuthenticationToken`, o tipo produzido quando nada
-customizado é configurado no nível de filtro HTTP). `authenticate()` busca o
-usuário, verifica a senha e ou retorna um token totalmente autenticado —
-authorities incluídas, pronto para o `SecurityContext` — ou lança uma
-exceção. Marcar a classe como `@Component` já é suficiente para o Spring
-encontrá-la; como ela então é conectada na cadeia de providers é o próximo
-assunto.
+`supports()` limita esse provider a requisições com usuário e senha. `@Component` já é suficiente para o Spring usá-lo.
+
+**Este exemplo não confere se a conta está ativa.** Um usuário desativado ou bloqueado, com a senha certa, consegue entrar. Chame `isEnabled()` e `isAccountNonLocked()` antes de devolver o token. Se você só tem usuário e senha, não escreva um provider: o `DaoAuthenticationProvider`, que é o padrão, já confere isso.
 
 ## Trade-offs
 
-- **`null` vs. lançar exceção é uma decisão de design de verdade, não um
-  detalhe de implementação.** Retornar `null` de `authenticate()` educadamente
-  passa a vez para o próximo provider; lançar exceção encerra toda a
-  tentativa de autenticação imediatamente. Deixar `supports()` amplo demais
-  (reivindicando um tipo que esse provider não consegue realmente validar)
-  o força a retornos `null` estranhos em vez de um "não é meu" limpo via
-  `supports()`.
+- **`null` ou uma exceção.** Retorne `null` quando a credencial não é para este provider, e lance `BadCredentialsException` quando é e está errada. Nos dois casos o próximo provider é tentado. Para encerrar tudo, lance uma subclasse de `AccountStatusException`, como `LockedException`.
 - **Delegar para `UserDetailsService`/`PasswordEncoder` de dentro de um
   provider customizado geralmente é o meio-termo melhor.** É tentador
   reinventar a busca de usuário e a verificação de senha uma vez que você já
@@ -194,11 +196,7 @@ assunto.
   seriam, de outra forma, reutilizáveis — recorra a um `authenticate()`
   totalmente customizado e sem dependências só quando o formato de credencial
   genuinamente não for usuário/senha (uma API key, um header assinado).
-- **Um provider mal comportado pode mascarar outro.** Com vários providers
-  registrados, um bug que faz um deles lançar exceção em vez de retornar
-  `null` para um tipo que ele não possui de fato aborta a autenticação para
-  todos os outros providers também — o manager nunca tem a chance de tentar
-  o resto.
+- **Um erro de programação para o login.** Uma exceção que não é `AuthenticationException`, como `IllegalStateException`, não foi capturada pelo manager, e o segundo provider não foi chamado.
 - **Book vs. today: registrar o provider não precisa mais de
   `WebSecurityConfigurerAdapter`.** O livro conecta o
   `CustomAuthenticationProvider` sobrescrevendo

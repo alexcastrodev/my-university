@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-03
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -75,7 +75,7 @@ public interface AuthenticationProvider {
 `authenticate()` is where the actual logic lives, and it follows three rules:
 
 - Throw `AuthenticationException` (or a subclass, like `BadCredentialsException`)
-  if authentication fails outright.
+  if the credentials are wrong. The manager still tries the next provider.
 - Return `null` if the `Authentication` object passed in isn't one this provider
   knows how to handle — this is what lets several providers, each built for a
   different credential type, sit side by side.
@@ -103,6 +103,17 @@ recognizes the type but rejects the specific object returns `null` from
 `authenticate()`, and the manager moves on to the next provider. If none of them
 succeeds, authentication fails with `ProviderNotFoundException`.
 
+**An exception does not always stop the search.** I registered two providers, and the first one always failed:
+
+| First provider | Second provider was called? |
+|---|---|
+| returns `null` | yes |
+| throws `BadCredentialsException` | yes, and the login worked |
+| throws `LockedException` | no |
+| throws `InternalAuthenticationServiceException` | no |
+
+If none accepts, the client receives the last exception. `ProviderNotFoundException` only appears when no provider gave an answer.
+
 ```mermaid
 flowchart TD
     Req["Authentication request"] --> PM["ProviderManager"]
@@ -111,7 +122,8 @@ flowchart TD
     P1 -->|yes| A1["authenticate()"]
     A1 -->|success| Done["authenticated Authentication"]
     A1 -->|null: not this instance| P2
-    A1 -->|throws| Fail["authentication fails"]
+    A1 -->|BadCredentialsException| P2
+    A1 -->|LockedException, DisabledException| Fail["authentication fails"]
     P2 -->|no more providers| NF["ProviderNotFoundException"]
     P2 -->|yes| A2["authenticate()"]
     A2 -->|success| Done
@@ -157,21 +169,13 @@ public class CustomAuthenticationProvider implements AuthenticationProvider {
 }
 ```
 
-`supports()` narrows this provider to standard username/password requests
-(`UsernamePasswordAuthenticationToken`, the type produced when nothing custom is
-configured at the HTTP-filter level). `authenticate()` loads the user, checks the
-password, and either returns a fully authenticated token — authorities included,
-ready for the `SecurityContext` — or throws. Marking the class `@Component` is
-enough for Spring to find it; how it then gets wired into the provider chain is
-covered next.
+`supports()` limits this provider to requests with username and password. `@Component` is enough for Spring to use it.
+
+**This example does not check whether the account is active.** A disabled or locked user with the right password can enter. Call `isEnabled()` and `isAccountNonLocked()` before returning the token. If you only have username and password, do not write a provider: `DaoAuthenticationProvider`, the default one, already checks this.
 
 ## Trade-offs
 
-- **`null` vs. throw is a real design decision, not an implementation detail.**
-  Returning `null` from `authenticate()` politely defers to the next provider;
-  throwing ends the whole authentication attempt immediately. Making `supports()`
-  too broad (claiming a type this provider can't really validate) forces it into
-  awkward `null` returns instead of a clean "not mine" via `supports()`.
+- **`null` or an exception.** Return `null` when the credential is not for this provider, and throw `BadCredentialsException` when it is and is wrong. In both cases the next provider is tried. To stop everything, throw a subclass of `AccountStatusException`, such as `LockedException`.
 - **Delegating to `UserDetailsService`/`PasswordEncoder` from inside a custom
   provider is usually the better middle ground.** It's tempting to reinvent user
   lookup and password checking once you're already implementing
@@ -180,10 +184,7 @@ covered next.
   reach for a fully custom, dependency-free `authenticate()` only when the
   credential shape genuinely isn't username/password (an API key, a signed
   header).
-- **One misbehaving provider can mask another.** With several providers
-  registered, a bug that makes one throw instead of returning `null` for a type it
-  doesn't truly own aborts authentication for every other provider too — the
-  manager never gets the chance to try the rest.
+- **A programming error stops the login.** An exception that is not an `AuthenticationException`, such as `IllegalStateException`, was not caught by the manager, and the second provider was not called.
 - **Book vs. today: registering the provider no longer needs
   `WebSecurityConfigurerAdapter`.** The book plugs `CustomAuthenticationProvider`
   in by overriding `configure(AuthenticationManagerBuilder auth)` on
