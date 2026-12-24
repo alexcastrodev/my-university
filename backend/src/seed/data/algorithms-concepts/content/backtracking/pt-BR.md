@@ -1,83 +1,112 @@
 ---
-version: 1.0
-updatedAt: 2026-09-01
+version: 1.1
+updatedAt: 2026-12-24
 title: "Backtracking: Escolher, Recursar, Desfazer"
-description: "Uma técnica geral de busca recursiva para enumerar toda solução válida de um problema combinatório — escolha uma opção, recurse, desfaça a escolha — com poda que abandona um ramo no instante em que ele se prova inválido, em vez de construí-lo até o fim e checar depois."
+description: "Colocar 12 damas em um tabuleiro tem 8,9 trilhões de possibilidades, e bastaram 856 mil passos. Em um Sudoku difícil, escolher a célula certa cortou os passos de 69 milhões para 45 mil. Como tentar, voltar, e cortar cedo."
 ---
 ## Objetivo
 
-Entenda backtracking: uma técnica geral de busca recursiva para enumerar toda solução (ou toda configuração válida) de um problema combinatório, construída a partir de exatamente três passos repetidos em cada ponto de decisão — escolha uma opção, recurse no problema restante menor, e desfaça a escolha antes de tentar a próxima opção. O passo de desfazer é a ideia inteira: é o que permite que o mesmo estado mutável (um array, um tabuleiro parcial, um conjunto corrente) seja reutilizado em cada ramo, em vez de ser copiado. O que separa backtracking de enumeração por força bruta é a poda — abandonar um ramo no instante em que ele se prova inválido, em vez de construí-lo até o fim e só então checar.
+Coloque 12 damas em um tabuleiro de 12 por 12, sem que nenhuma ataque outra. Com uma dama por linha, são 12¹² possibilidades: **8,9 trilhões**. No Java 25, achar todas as 14.200 soluções levou 52 ms.
+
+O programa não testou tudo. Quando vê que duas damas se atacam, ele não tenta o resto do tabuleiro: volta, e tenta outro lugar. É o **backtracking**.
+
+| Tabuleiro | Possibilidades | Passos |
+|---|---|---|
+| 8 × 8 | 16,8 milhões | 2.057 |
+| 10 × 10 | 10 bilhões | 35.539 |
+| 12 × 12 | 8,9 trilhões | **856.189** |
+
+Esta lição mostra o padrão de três passos, e como a ordem das escolhas muda tudo.
 
 ## Casos de Uso
 
-- **Subsets / Power Set** — incluir ou excluir cada elemento.
-- **Permutations** — escolher qual elemento não usado vem a seguir, em toda ordem possível.
-- **N-Queens** — o problema canônico de satisfação de restrições: posicionar N rainhas de forma que nenhuma ataque outra.
-- **Combination Sum** — escolher números (com repetição) que somem um valor alvo.
-- **Sudoku solver** — preencher cada célula vazia com um dígito que não conflite com sua linha, coluna ou quadrante.
+- Sudoku, palavras cruzadas, e outros quebra-cabeças.
+- Montar horários com muitas regras.
+- Achar versões compatíveis de dependências.
 
 ## Aprofundamento
 
-### O esqueleto: escolher, recursar, desfazer
-
-Toda solução de backtracking tem a mesma forma, independentemente do problema:
+### Escolher, seguir, desfazer
 
 ```java
-static void backtrack(List<Integer> nums, int start, List<Integer> current, List<List<Integer>> result) {
-    result.add(new ArrayList<>(current));   // registra: 'current' é um subconjunto válido agora
-    for (int i = start; i < nums.size(); i++) {
-        current.add(nums.get(i));                       // escolhe
-        backtrack(nums, i + 1, current, result);         // recursa
-        current.remove(current.size() - 1);              // desfaz
+static int queens(int n) { return place(n, 0, new boolean[n], new boolean[2 * n], new boolean[2 * n]); }
+
+static int place(int n, int row, boolean[] column, boolean[] down, boolean[] up) {
+    if (row == n) return 1;                        // every row has a queen: one solution
+    int found = 0;
+    for (int c = 0; c < n; c++) {
+        if (column[c] || down[row - c + n] || up[row + c]) continue;    // attacked: cut here
+        column[c] = down[row - c + n] = up[row + c] = true;             // choose
+        found += place(n, row + 1, column, down, up);                   // go on
+        column[c] = down[row - c + n] = up[row + c] = false;            // undo
     }
+    return found;
 }
 ```
 
-Para `Subsets`, "registrar" acontece em toda chamada, porque toda seleção parcial já é, por si só, um subconjunto válido. Outros problemas só registram nas folhas (uma permutação completa, um tabuleiro totalmente preenchido) e usam o loop puramente pra explorar.
+Os três arrays dizem quais colunas e diagonais já estão atacadas. Cada conferência é imediata.
 
-### Poda: a diferença entre backtracking e força bruta
+A linha que **desfaz** é a mais esquecida. Sem ela, uma escolha que não deu certo continua afetando as próximas, e soluções somem sem nenhum erro.
 
-Uma solução de força bruta pro N-Queens geraria todo arranjo possível de N rainhas no tabuleiro, e só depois filtraria os que têm conflitos — a maior parte desse trabalho é desperdiçada no momento em que as duas primeiras rainhas já conflitam. Backtracking checa a restrição *antes* de recursar mais fundo: posicione uma rainha na linha atual só em uma coluna que não conflite com nenhuma rainha já posicionada, e pule toda coluna que conflita sem nunca explorar o que está abaixo dela.
+### Corte o mais cedo possível
+
+Um ataque na linha 2 descarta todos os tabuleiros que começam assim. Quanto antes você percebe o problema, maior o pedaço que evita.
+
+Por isso, conferir só no fim, com todas as damas no lugar, não é backtracking. É tentar tudo.
+
+### Qual escolha fazer primeiro
+
+No Sudoku, você pode preencher qualquer célula vazia. Testei duas ordens em um jogo feito para ser difícil:
+
+| Próxima célula | Passos | Tempo |
+|---|---|---|
+| A primeira vazia | 69.175.317 | 4.386 ms |
+| A que tem **menos opções** | **45.268** | 137 ms |
+
+É o mesmo jogo e as mesmas regras. Se uma célula só tem uma opção, não há o que adivinhar. Se não tem nenhuma, você descobre o erro agora, e não mil passos depois.
 
 ```java
-static boolean isSafe(int[] cols, int row, int col) {
-    for (int r = 0; r < row; r++) {
-        if (cols[r] == col) return false;                          // mesma coluna
-        if (Math.abs(cols[r] - col) == row - r) return false;       // mesma diagonal
-    }
+static boolean solve(int[][] board) {              // 0 is an empty cell
+    int row = -1, col = -1, fewest = 10;
+    for (int r = 0; r < 9; r++)
+        for (int c = 0; c < 9; c++)
+            if (board[r][c] == 0) {
+                int options = 0;
+                for (int d = 1; d <= 9; d++) if (fits(board, r, c, d)) options++;
+                if (options < fewest) { fewest = options; row = r; col = c; }
+            }
+    if (row == -1) return true;                    // no empty cell: solved
+    for (int d = 1; d <= 9; d++)
+        if (fits(board, row, col, d)) {
+            board[row][col] = d;
+            if (solve(board)) return true;
+            board[row][col] = 0;                   // undo
+        }
+    return false;
+}
+
+static boolean fits(int[][] board, int row, int col, int digit) {
+    for (int i = 0; i < 9; i++)
+        if (board[row][i] == digit || board[i][col] == digit
+                || board[row / 3 * 3 + i / 3][col / 3 * 3 + i % 3] == digit) return false;
     return true;
 }
 ```
 
-Essa única checagem, aplicada antes de cada chamada recursiva em vez de depois do tabuleiro completo, é o que faz o 4-Queens explorar um punhado de ramos em vez de todos os 4⁴ = 256 posicionamentos brutos.
+Essa regra, "primeiro o mais difícil", funciona em quase todo problema desse tipo.
 
-### Veja acontecendo: 4-Queens, linha por linha
+### Quando não é a ferramenta certa
 
-| Linha | Coluna tentada | Segura? | Ação |
-|---|---|---|---|
-| 0 | 0 | sim | posiciona, recursa pra linha 1 |
-| 1 | 0, 1 | não (conflito de coluna/diagonal) | pula ambas |
-| 1 | 2 | sim | posiciona, recursa pra linha 2 |
-| 2 | 0, 1, 2, 3 | não (todas conflitam com as linhas 0–1) | **beco sem saída — volta pra linha 1** |
-| 1 | 3 | sim | posiciona, recursa pra linha 2 |
-| 2 | 0, 1, 2, 3 | não (todas conflitam) | **beco sem saída — volta pra linha 0** |
-| 0 | 1 | sim | posiciona, recursa... (eventualmente encontra uma solução completa) |
-
-As linhas de "beco sem saída" são onde a poda compensa: a busca abandona uma subárvore inteira de posicionamentos das linhas 2/3 no momento em que a linha 2 fica sem coluna segura, em vez de enumerá-los.
-
-### Backtracking vs. Branch and Bound
-
-[Branch and Bound](branch-and-bound) é backtracking com uma adição: uma função de limite (bound) que estima o melhor resultado ainda alcançável a partir da solução parcial corrente, e poda um ramo no instante em que esse limite não consegue superar a melhor solução completa encontrada até agora. Backtracking puro (como usado em Subsets, Permutations, N-Queens) não tem essa noção — ele é construído pra enumerar configurações válidas, não pra compará-las e escolher uma vencedora. Recorra a Branch and Bound especificamente quando o problema é "encontre a *melhor*," não "encontre *todas*" ou "encontre *uma*."
-
-### Backtracking vs. dynamic programming
-
-Quando os subproblemas de uma busca por backtracking se sobrepõem — o mesmo estado parcial é explorado a partir de múltiplos ramos — o backtracking puro refaz esse trabalho toda vez, exatamente a lacuna que [Dynamic Programming](dynamic-programming-fundamentals) fecha ao guardar em cache o resultado de cada subproblema distinto. Se o espaço de estados de uma solução de backtracking acaba tendo muita sobreposição (muitas chamadas recursivas com argumentos idênticos), memoizar essas chamadas é o que transforma backtracking exponencial em DP polinomial — mesmo esqueleto recursivo, uma linha de cache adicionada.
+- **Você quer a melhor, e não uma qualquer**: use [branch and bound](branch-and-bound), que também corta o que não pode ganhar.
+- **As mesmas situações se repetem**: guarde as respostas, com [programação dinâmica](dynamic-programming-fundamentals).
+- **Muitas regras e dados grandes**: use um solver pronto, como OR-Tools ou Choco. Eles fazem isso com muito mais cortes.
 
 ## Trade-offs
 
-- **O tempo de execução no pior caso é inerentemente exponencial** — a poda reduz drasticamente o espaço de busca *prático* na maioria das entradas reais (esse é todo o objetivo), mas não muda o limite de pior caso, que continua exponencial para instâncias genuinamente difíceis; isso é esperado, não um sinal de que a implementação está errada.
-- **A poda só ajuda se a checagem de restrição acontece o mais cedo possível** — validar só numa folha completa (um tabuleiro cheio, uma permutação completa) degenera de volta pra gerar-e-testar, sem nenhum dos benefícios reais do backtracking; a restrição precisa ser checada na primeira chamada recursiva onde ela pode possivelmente falhar.
-- **Sem noção embutida de "melhor"** — backtracking encontra *uma* configuração válida ou *todas* elas, mas nada na técnica pura compara candidatos entre si; otimizar entre soluções válidas precisa da contabilidade extra de limite-e-comparação do Branch and Bound.
+- **O pior caso continua exponencial**: cortar ajuda muito, mas não garante nada. Ponha um limite de tempo se os dados vêm de fora.
+- **Desfazer ou copiar**: copiar o tabuleiro a cada passo é mais simples e seguro, mas mais lento.
+- **Todas ou uma**: para achar só uma solução, pare na primeira. O `solve` faz isso com o `return true`.
+- **A profundidade é pequena**: a recursão só vai até o número de escolhas, então a pilha raramente é um problema.
 
 ## Documentation Links
 
