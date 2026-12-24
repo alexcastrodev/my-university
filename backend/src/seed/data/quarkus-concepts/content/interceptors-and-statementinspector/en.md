@@ -1,78 +1,122 @@
 ---
-version: 1.0
-updatedAt: 2026-08-22
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Hibernate exposes two low-level extension points for hooking into what it's doing under the hood: `org.hibernate.Interceptor`, which is called on entity lifecycle events (load, save, flush, and more), and `org.hibernate.engine.jdbc.spi.StatementInspector`, which is called with every SQL statement Hibernate is about to execute. In Quarkus, both are plugged in the same way — as a CDI bean annotated `@PersistenceUnitExtension` — letting you observe or rewrite Hibernate's behavior without touching the entities or the queries themselves.
-
-## Use Cases
-
-- Cross-cutting audit logging that needs entity-level lifecycle hooks rather than SQL-level logging (`Interceptor`).
-- Automatically stamping fields (e.g. a "last modified by" column) on entity load/save without repeating logic across every entity (`Interceptor`).
-- Logging, redacting, or rewriting the exact SQL Hibernate sends to the database for debugging or compliance (`StatementInspector`).
-- Injecting a comment or hint into generated SQL (e.g. for tracing which code path issued a query) without modifying every query in the codebase (`StatementInspector`).
-
-## Deep Dive
-
-### Implementing an Interceptor
-
-Implement `org.hibernate.Interceptor` and override the lifecycle callback(s) you need — here, `onLoad`, which fires when an entity is loaded:
+Hibernate writes the SQL for you, and this hides problems. With a `StatementInspector`, you see each command before it goes to the database:
 
 ```java
 @PersistenceUnitExtension
-public static class MyInterceptor implements Interceptor {
-
-    @Override
-    public boolean onLoad(Object entity, Object id,
-            Object[] state, String[] propertyNames, Type[] types) {
-        // implementation
-        return false;
-    }
-}
-```
-
-Registration is purely by CDI bean discovery plus the `@PersistenceUnitExtension` qualifier — there is no separate `quarkus.hibernate-orm.interceptor` property to set; declaring the bean is enough for Quarkus to wire it into the targeted persistence unit.
-
-### Interceptor bean scope: application vs. per-entity-manager
-
-Beans are application-scoped by default, meaning a single `Interceptor` instance is shared across the whole application — which means it must be thread-safe if it holds any state. If you need one interceptor instance per entity manager instead (for example, to safely accumulate per-session state), declare the bean `@Dependent` so Quarkus creates a fresh instance per entity manager rather than sharing one:
-
-```java
-@Dependent
-@PersistenceUnitExtension
-public class PerSessionInterceptor implements Interceptor {
-    // safe to hold per-session mutable state here
-}
-```
-
-### Implementing a StatementInspector
-
-`StatementInspector` gets a look at every SQL string right before Hibernate executes it, and can return a modified string to change what actually runs:
-
-```java
-@PersistenceUnitExtension
-public class MyStatementInspector implements StatementInspector {
+@ApplicationScoped
+public class SqlCounter implements StatementInspector {
+    static final AtomicInteger count = new AtomicInteger();
 
     @Override
     public String inspect(String sql) {
-        return sql;
+        count.incrementAndGet();
+        return "/* shop */ " + sql;
     }
 }
 ```
 
-Because `inspect` returns the SQL that is actually executed, this is the hook point for both passive inspection (logging every statement) and active rewriting (appending a comment, adjusting a hint) — whatever the method returns replaces what Hibernate sends to the JDBC driver.
+I listed 20 orders and the name of the customer of each one:
 
-### Registration pattern shared across both
+| | Commands |
+|---|---|
+| `from Orders` | 3 |
+| `from Orders o join fetch o.client` | **1** |
 
-Both `Interceptor` and `StatementInspector` beans are wired the same way: declare the class as a CDI bean and annotate it `@PersistenceUnitExtension` (optionally scoped to a named persistence unit in multi-persistence-unit setups). This is the same qualifier pattern used elsewhere in the Hibernate ORM extension for pluggable components like `TenantResolver` and `TenantConnectionResolver` — Quarkus discovers the bean and hands it to the corresponding persistence unit's Hibernate configuration automatically, with no matching `quarkus.hibernate-orm.*` property required.
+Now this number can become a test. And there is a second tool, the `Interceptor`, which sees the **objects** before they are saved.
+
+## Use Cases
+
+- Preventing the number of queries of a screen from growing without anybody noticing.
+- Discovering which application sent a slow query.
+- Filling in `changedBy` in all the tables.
+
+## Deep Dive
+
+I ran everything with Quarkus 4.0 and PostgreSQL 18. In both, just creating the class with `@PersistenceUnitExtension` is enough: there is nothing to configure.
+
+### A test for the number of queries
+
+```java
+@QuarkusTest
+class OrderListTest {
+    @Test
+    void makesOnlyOneQuery() {
+        SqlCounter.count.set(0);
+        orders.listWithClients();
+        assertEquals(1, SqlCounter.count.get());
+    }
+}
+```
+
+Why 3, and not 21, in the first example? Quarkus already searches in groups of 16: one query for the orders, and two for the 20 customers.
+
+### A comment in the SQL
+
+The text that you return is what goes to the database. I looked in PostgreSQL, and the comment was there:
+
+```sql
+/* shop */ select ...
+```
+
+When a slow query appears in the monitoring, you already know who sent it. Do not put in the comment anything typed by the user.
+
+### `Interceptor`: filling in fields
+
+```java
+@PersistenceUnitExtension
+@ApplicationScoped
+public class ChangedBy implements Interceptor {
+
+    @Override
+    public boolean onPersist(Object entity, Object id, Object[] state, String[] names, Type[] types) {
+        return fill(state, names);
+    }
+
+    @Override
+    public boolean onFlushDirty(Object entity, Object id, Object[] state, Object[] previous,
+                                String[] names, Type[] types) {
+        return fill(state, names);
+    }
+
+    private boolean fill(Object[] state, String[] names) {
+        int i = Arrays.asList(names).indexOf("changedBy");
+        if (i < 0) return false;
+        state[i] = currentUser();
+        return true;                    // "I changed something"
+    }
+}
+```
+
+It worked when creating and when changing. But, as in [Envers](hibernate-envers-auditing-and-versioning), an `update` in JPQL does **not** go through it:
+
+| Change | `changedBy` |
+|---|---|
+| Created | `ana` |
+| Changed in the object | `ana` |
+| `update` in JPQL | Not filled in |
+
+### Before using an `Interceptor`
+
+For simple cases, JPA already has something easier to read:
+
+```java
+@PrePersist @PreUpdate
+void fill() { changedBy = currentUser(); }
+```
+
+And for dates, `@CreationTimestamp` and `@UpdateTimestamp` from Hibernate solve it.
 
 ## Trade-offs
 
-- **Application-scoped by default means shared state is dangerous** — an `Interceptor` bean without `@Dependent` is a single instance serving every entity manager concurrently, so any mutable field must be handled with the same care as a singleton service.
-- **`StatementInspector` operates on raw SQL strings** — rewriting SQL by string manipulation is fragile compared to modifying the query at the JPQL/Criteria level; a change in Hibernate's generated SQL shape between versions can silently break a hand-written inspection/rewrite rule.
-- **Both hooks run on the hot path of every persistence operation** — an `Interceptor` callback or a `StatementInspector.inspect()` call adds overhead to every load/save or every SQL statement respectively, so expensive logic here (network calls, heavy logging) has an outsized performance cost.
-- **No dedicated `quarkus.*` configuration property** — registration is entirely via bean discovery and the `@PersistenceUnitExtension` qualifier, which means there's no config-only way to toggle these hooks on or off per environment; enabling/disabling means changing code (e.g. conditionally producing the bean).
+- **They run in every command**: do nothing slow in them, such as calling another service.
+- **A single instance for everybody**: with `@ApplicationScoped`, several threads use it at the same time. Do not keep common variables. With `@Dependent`, each session has its own.
+- **Do not rewrite the SQL**: exchanging pieces of the text works today, and breaks when Hibernate changes the way it writes.
+- **It is invisible**: whoever reads the service does not know that a field is filled in elsewhere. Use it only for what is really valid for everything.
 
 ## Documentation Links
 

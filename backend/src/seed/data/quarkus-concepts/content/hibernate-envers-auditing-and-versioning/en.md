@@ -1,114 +1,107 @@
 ---
-version: 1.0
-updatedAt: 2026-08-22
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Hibernate Envers is Hibernate ORM's built-in auditing and versioning module: annotate an entity (or specific fields) with `@Audited` and Envers transparently maintains a shadow "audit table" per audited entity, writing one row per revision every time the entity changes. In Quarkus, the `quarkus-hibernate-envers` extension wires this module into the Hibernate ORM extension with no additional configuration required — you add the dependency, annotate your entities, and Envers starts recording history alongside your normal transactional data.
+"This product cost 10 yesterday. Who changed it?" With **Envers**, the answer is in the database. You add the `quarkus-hibernate-envers` extension and one annotation:
+
+```java
+@Entity
+@Audited
+public class Product {
+    @Id @GeneratedValue Long id;
+    String name;
+    int price;
+
+    @NotAudited String note;      // changes here do not matter
+}
+```
+
+I created a product, changed the price and deleted it. This was kept, in a separate table:
+
+| Revision | What happened | Price |
+|---|---|---|
+| 1 | Created | 10 |
+| 2 | Changed | 12 |
+| 3 | Deleted | (empty) |
+
+This lesson shows how to consult the history, and which changes **do not** enter it.
 
 ## Use Cases
 
-- Regulatory or compliance audit trails (who changed what, and when) for financial, healthcare, or HR data.
-- Reconstructing the state of an entity as it looked at an arbitrary point in the past, for debugging or dispute resolution.
-- Tracking the full change history of a record (every intermediate value, not just the current one) without hand-rolling audit columns and triggers.
-- Attaching custom metadata to each change — the acting user, a request ID, a reason code — by extending the revision entity itself.
+- Knowing who changed something, and when.
+- Showing an old version of a contract or of a price.
+- Rules that require you to keep the history.
 
 ## Deep Dive
 
-### Adding the extension and auditing an entity
+I ran everything with Quarkus 4.0 and PostgreSQL 18.
 
-Add the extension:
+### Consulting
 
-```xml
-<dependency>
-    <groupId>io.quarkus</groupId>
-    <artifactId>quarkus-hibernate-envers</artifactId>
-</dependency>
+```java
+AuditReader history = AuditReaderFactory.get(em);
+
+history.getRevisions(Product.class, id);           // [1, 2, 3]
+history.find(Product.class, id, 1).price;          // 10, as it was at the beginning
 ```
 
-Then mark the entity (or just the fields you care about) with `@Audited`:
+### What does not enter the history
+
+Between revisions 2 and 3, I did one more thing:
+
+```java
+em.createQuery("update Product set price = 99 where id = :id")
+```
+
+The price became 99, and the history **knows nothing about it**. Envers watches the objects that change, and an `update` in JPQL goes straight to the database.
+
+| Change | Is it kept? |
+|---|---|
+| `product.price = 12` in a transaction | Yes |
+| Only a `@NotAudited` field | No, on purpose |
+| `update` or `delete` in JPQL or in SQL | **No** |
+| Another program, directly in the database | **No** |
+
+If the history is a legal requirement, consider a trigger in the database, which sees everything.
+
+### Who did it
+
+By default, only the number and the time are kept. To keep the user, create your own revision:
 
 ```java
 @Entity
-public class Person {
+@RevisionEntity(WhoListener.class)
+public class Revision {
+    @Id @GeneratedValue @RevisionNumber int id;
+    @RevisionTimestamp long timestamp;
+    String username;
+}
 
-    @Id
-    @GeneratedValue
-    private Integer id;
-
-    @Audited
-    private String name;
-
-    @Audited
-    private String surname;
-
-    @Audited
-    @ManyToOne
-    private Address address;
+public class WhoListener implements RevisionListener {
+    public void newRevision(Object revision) {
+        ((Revision) revision).username = currentUser();
+    }
 }
 ```
 
-The extension "integrates automatically with Quarkus without requiring additional configuration properties" — there is no `quarkus.hibernate-envers.*` namespace to turn it on. Once the dependency is present and at least one entity is `@Audited`, Envers creates a companion `_AUD` table (e.g. `person_AUD`) for each audited entity and populates it on every insert, update, and delete.
+### Keeping the last values when deleting
 
-### Revision entities
-
-Every change Envers records is grouped into a *revision* — one row in a revision table shared by all audited entities. By default this is Envers' built-in default revision entity, but you can define your own to attach custom metadata (an acting username, IP address, etc.) using the core Hibernate Envers annotations:
-
-```java
-@Entity
-@RevisionEntity
-public class CustomRevisionEntity {
-
-    @Id
-    @GeneratedValue
-    @RevisionNumber
-    private int id;
-
-    @RevisionTimestamp
-    private long timestamp;
-
-    private String username;
-}
-```
-
-`@RevisionNumber` marks the field that stores the monotonically increasing revision id, and `@RevisionTimestamp` marks the field Envers stamps with the wall-clock time of the revision. Fields that should *not* be tracked at all — even on an otherwise `@Audited` entity — are marked `@NotAudited`.
-
-### Querying history with AuditReader
-
-History is queried through the `AuditReader` API, obtained from the JPA `EntityManager` via `AuditReaderFactory`:
-
-```java
-AuditReader reader = AuditReaderFactory.get(entityManager);
-
-// the entity as it looked at a specific revision
-Person historicPerson = reader.find(Person.class, personId, revisionNumber);
-
-// every revision number at which this entity changed
-List<Number> revisions = reader.getRevisions(Person.class, personId);
-
-// a full query API for filtering by revision, property, or date range
-List<?> results = reader.createQuery()
-        .forRevisionsOfEntity(Person.class, false, true)
-        .getResultList();
-```
-
-This lets you reconstruct any past version of an entity, list every revision that touched it, or query for revisions where a given property changed — all without writing manual history-tracking SQL.
-
-### Tuning Envers behavior
-
-Because the Quarkus extension itself exposes no dedicated configuration properties, native Hibernate Envers settings (all under the `org.hibernate.envers.*` namespace, such as `audit_table_suffix` — the suffix used for generated audit tables, `_AUD` by default — or `store_data_at_delete`) are passed through Quarkus's escape hatch for raw Hibernate properties, `quarkus.hibernate-orm.unsupported-properties`, on the persistence unit you want to affect:
+When deleting, the fields were empty. To keep them:
 
 ```properties
-quarkus.hibernate-orm.unsupported-properties."org.hibernate.envers.audit_table_suffix"=_history
+quarkus.hibernate-orm.unsupported-properties."org.hibernate.envers.store_data_at_delete"=true
 ```
+
+I did not run this option. Quarkus calls it "unsupported" because it does not test each property of Hibernate.
 
 ## Trade-offs
 
-- **Every audited write becomes two writes** — an insert/update/delete on the base table plus a row in its `_AUD` table, so high-frequency writes on heavily audited entities add measurable overhead.
-- **Storage grows without bound by default** — Envers never prunes old revisions; a retention/archival strategy for audit tables is a separate concern you must own.
-- **Schema evolution touches two tables** — adding, renaming, or removing an audited column means the audit table's schema (and any Flyway/Liquibase migration) has to be kept in sync alongside the base entity.
-- **No dedicated Quarkus configuration surface** — since the extension "does not expose additional configuration properties," anything beyond the defaults (custom revision entities aside) requires reaching into `unsupported-properties`, which is a less discoverable, less stable escape hatch than a first-class `quarkus.*` key.
-- **Extension is marked experimental** in the Quarkus extension catalog, so its configuration surface and guarantees may still change between releases.
+- **Writing gets slower**: inserting 4,000 records took 408 ms with auditing, and 150 without. Audit only what matters.
+- **The table only grows**: nobody cleans it. Decide for how long to keep it.
+- **Two tables in the migrations**: a new column needs to go to `Product` and to `Product_AUD`.
+- **Personal data stays there**: deleting a customer does not delete the history. Remember this if somebody asks you to erase their data.
 
 ## Documentation Links
 
