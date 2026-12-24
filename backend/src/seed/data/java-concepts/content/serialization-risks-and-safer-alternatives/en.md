@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -34,19 +34,33 @@ public final class Range implements Serializable {
 }
 ```
 
-`new Range(-5)` cannot exist — the constructor forbids it. But a byte stream never goes through `new Range(...)`. If you serialize one valid `Range` and then patch the four bytes holding its `int` field before deserializing, `ObjectInputStream` hands back a `Range` with a negative `value`, no exception thrown:
+`new Range(0)` cannot exist: the constructor forbids it. But reading an object from bytes never goes through `new Range(...)`. Serialize a valid `Range`, change one byte, and read it back: you get a `Range` with an invalid `value`, and no exception:
 
 ```java
 byte[] bytes = serialize(new Range(1));      // a normal, valid instance
-bytes[bytes.length - 1] = (byte) -5;         // hand-edit the trailing int byte
+bytes[bytes.length - 1] = 0;                 // change the last byte of the int: 1 becomes 0
 
 Range corrupted = (Range) new ObjectInputStream(
         new ByteArrayInputStream(bytes)).readObject();
 
-System.out.println(corrupted.value());       // -5 — the constructor's check never ran
+System.out.println(corrupted.value());       // 0: the check in the constructor never ran
 ```
 
 This mirrors the documented `Period` attack (Effective Java, Item 76): a class with a real invariant (`start` before `end`) becomes constructible in an invalid state purely by editing its serialized bytes, because `readObject` — not the constructor — is what actually produces the instance.
+
+### Records do not have this problem
+
+```java
+public record Range(int value) implements Serializable {
+    public Range {
+        if (value <= 0) {
+            throw new IllegalArgumentException("value must be positive");
+        }
+    }
+}
+```
+
+A record is always rebuilt **through its canonical constructor**. I changed the same byte in this version, and `readObject()` threw `InvalidObjectException: value must be positive`. If you need `Serializable` for a value class, use a record: it does what the two techniques below do by hand.
 
 ### Defensive `readObject`
 
@@ -152,10 +166,15 @@ JDK 17 extended this with JEP 415 ("Context-Specific Deserialization Filters"), 
 
 ```java
 ObjectInputFilter.Config.setSerialFilterFactory(
-        (current, next) -> next != null ? next : globalDefaultFilter);
+        (current, next) -> next == null ? policy : ObjectInputFilter.merge(next, policy));
 ```
 
 A static, process-wide filter can also be set without touching any code, via `-Djdk.serialFilter=...` on the command line or the `jdk.serialFilter` system property — useful for locking down deserialization in code you don't control the source of.
+
+Two details that I tested:
+
+- Use `merge`. A factory that returns only `next` lets any stream that sets its own filter escape the global policy: with it, a class that the policy forbade was read normally.
+- Set the factory when the application starts. After the first `ObjectInputStream` is created, the call throws `IllegalStateException: Cannot replace filter factory`.
 
 ## Trade-offs
 

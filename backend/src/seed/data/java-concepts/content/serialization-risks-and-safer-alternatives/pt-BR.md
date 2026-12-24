@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 title: "Serialization: Por Que É Perigosa e Como Conter o Risco"
 summary: "Implementar Serializable ignora as checagens de invariantes do construtor da sua classe e expõe seus internos como API permanente — veja por que, e como disciplina no readObject, o padrão serialization proxy e o ObjectInputFilter contêm esse risco."
 ---
@@ -36,19 +36,33 @@ public final class Range implements Serializable {
 }
 ```
 
-`new Range(-5)` não pode existir — o construtor proíbe isso. Mas um byte stream nunca passa por `new Range(...)`. Se você serializar um `Range` válido e depois corrigir manualmente os quatro bytes que contêm seu campo `int` antes de deserializar, `ObjectInputStream` devolve um `Range` com `value` negativo, sem nenhuma exceção lançada:
+`new Range(0)` não pode existir: o construtor proíbe. Mas ler um objeto a partir de bytes nunca passa por `new Range(...)`. Serialize um `Range` válido, mude um byte, e leia de volta: você recebe um `Range` com `value` inválido, e nenhuma exceção:
 
 ```java
 byte[] bytes = serialize(new Range(1));      // a normal, valid instance
-bytes[bytes.length - 1] = (byte) -5;         // hand-edit the trailing int byte
+bytes[bytes.length - 1] = 0;                 // muda o último byte do int: 1 vira 0
 
 Range corrupted = (Range) new ObjectInputStream(
         new ByteArrayInputStream(bytes)).readObject();
 
-System.out.println(corrupted.value());       // -5 — the constructor's check never ran
+System.out.println(corrupted.value());       // 0: a verificação do construtor não rodou
 ```
 
 Isso espelha o ataque documentado do `Period` (Effective Java, Item 76): uma classe com um invariante real (`start` antes de `end`) se torna construível em um estado inválido apenas editando seus bytes serializados, porque quem de fato produz a instância é o `readObject` — não o construtor.
+
+### Records não têm esse problema
+
+```java
+public record Range(int value) implements Serializable {
+    public Range {
+        if (value <= 0) {
+            throw new IllegalArgumentException("value must be positive");
+        }
+    }
+}
+```
+
+Um record é sempre reconstruído **pelo construtor canônico**. Mudei o mesmo byte nesta versão, e o `readObject()` lançou `InvalidObjectException: value must be positive`. Se você precisa de `Serializable` em uma classe de valor, use um record: ele faz o que as duas técnicas abaixo fazem à mão.
 
 ### `readObject` defensivo
 
@@ -154,10 +168,15 @@ O JDK 17 estendeu isso com a JEP 415 ("Context-Specific Deserialization Filters"
 
 ```java
 ObjectInputFilter.Config.setSerialFilterFactory(
-        (current, next) -> next != null ? next : globalDefaultFilter);
+        (current, next) -> next == null ? policy : ObjectInputFilter.merge(next, policy));
 ```
 
 Um filtro estático, em escopo de processo, também pode ser definido sem tocar em nenhum código, via `-Djdk.serialFilter=...` na linha de comando ou a system property `jdk.serialFilter` — útil para travar a deserialização em código cujo fonte você não controla.
+
+Dois detalhes que testei:
+
+- Use `merge`. Uma factory que retorna só o `next` deixa qualquer stream que defina o próprio filtro escapar da política global: com ela, uma classe que a política proibia foi lida normalmente.
+- Defina a factory quando a aplicação inicia. Depois que o primeiro `ObjectInputStream` é criado, a chamada lança `IllegalStateException: Cannot replace filter factory`.
 
 ## Trade-offs
 

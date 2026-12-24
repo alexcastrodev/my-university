@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-24
 title: Métodos Default, Static e Private em Interfaces
 summary: Como métodos default, static e private permitem que uma interface carregue comportamento para que uma API publicada possa crescer sem quebrar quem a implementa, e as regras exatas que o Java usa quando dois defaults herdados colidem.
 ---
@@ -62,6 +62,14 @@ public class MyPipe implements Pipe {
 ```
 
 Essa é a motivação inteira: `stream()`, `spliterator()`, `removeIf()` e `toArray(IntFunction)` em `Collection`, e `forEach()` em `Iterable`, são todos métodos default, e é por isso que adicionar lambdas e streams no Java 8 não invalidou uma década de implementações de terceiros de `Collection`.
+
+**Mas isso não é livre de risco.** Se uma classe já compilada implementa `A` e `B`, `A` tem um `default n()`, e uma versão nova de `B` ganha o seu `default n()`, a classe carrega, e quebra quando `n()` é chamado:
+
+```
+java.lang.IncompatibleClassChangeError: Conflicting default methods: A.n B.n
+```
+
+Acontece quando você atualiza uma biblioteca sem recompilar o código que a usa. Se você mantém uma interface que outros implementam, escolha um nome específico para o método novo.
 
 ### O que um método de interface pode ser
 

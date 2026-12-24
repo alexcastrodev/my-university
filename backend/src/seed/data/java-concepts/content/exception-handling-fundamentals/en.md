@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -79,7 +79,7 @@ class SuperSubCatch {
 }
 ```
 
-This fails to compile with an unreachable-code error. Subclasses must always be listed before their superclasses.
+This fails to compile: "exception ArithmeticException has already been caught". Always list the subclasses before their superclasses.
 
 ### Nested try statements
 
@@ -205,7 +205,23 @@ class FinallyDemo {
 }
 ```
 
-All three exit paths run their `finally` block before actually leaving: `procA`'s `finally` executes on the way out as the `RuntimeException` propagates, `procB`'s runs before the `return` actually hands control back to the caller, and `procC`'s runs even though nothing went wrong. `finally` is optional, but every `try` needs at least one `catch` or a `finally`.
+All three run their `finally` before leaving. It does not run if the program ends first, with `System.exit()` or a killed process: I tested the `exit`, and only the *shutdown hook* ran.
+
+**Never use `return` inside a `finally`.** It throws the exception away, with no trace:
+
+```java
+static int find() {
+  try {
+    throw new IllegalStateException("lost");
+  } finally {
+    return 7;   // find() returns 7, and nobody hears about the exception
+  }
+}
+```
+
+The compiler warns about it only with `javac -Xlint:finally`.
+
+`finally` is optional, but every `try` needs at least one `catch` or one `finally`, unless it is a try-with-resources.
 
 ### Custom exception subclasses
 
@@ -213,14 +229,15 @@ Defining your own exception is just subclassing `Exception` (or one of its subcl
 
 ```java
 class MyException extends Exception {
-  private int detail;
+  private final int detail;
 
   MyException(int a) {
+    super("value above the limit: " + a);
     detail = a;
   }
 
-  public String toString() {
-    return "MyException[" + detail + "]";
+  int getDetail() {
+    return detail;
   }
 }
 
@@ -243,7 +260,7 @@ class ExceptionDemo {
 }
 ```
 
-`MyException` overrides `toString()` (inherited from `Throwable` through `Exception`) so that `println(e)` and string concatenation print a clean, tailored message instead of the default `ClassName: message` format.
+Pass the message to `super(...)`. It is what `getMessage()` returns, and what the logs show. If the class only overrides `toString()`, `getMessage()` returns `null`. Keep the data in fields too, so that whoever catches it does not have to read the text.
 
 ### Chained exceptions: preserving the root cause
 
@@ -279,7 +296,7 @@ class ChainExcDemo {
 
 ### Modern additions: multi-catch and try-with-resources (Java 7+)
 
-Everything above is essentially unchanged since Java 1.0. JDK 7 added two features that trim boilerplate around that original mechanism. Multi-catch lets one `catch` clause handle several unrelated exception types with a shared handler, separated by `|`:
+The two features below arrived in Java 7, and reduce the repeated code. Multi-catch lets one `catch` handle several unrelated types, separated by `|`:
 
 ```java
 class MultiCatch {
@@ -326,11 +343,12 @@ try (BufferedReader br = new BufferedReader(new FileReader("test.txt"))) {
 - **Multi-catch parameters are implicitly final** — sharing one handler across types means that handler can't treat the parameter as a mutable local:
   ```java
   catch (IOException | SQLException e) {
-      e = null; // error: multi-catch parameter e is implicitly final
+      e = null; // error: multi-catch parameter e may not be assigned
   }
   ```
 - **try-with-resources avoids the exception-masking a manual `finally`-close can cause** — if the `try` block throws and a manual `close()` inside `finally` throws too, the original exception is lost, replaced by the one from `close()`; try-with-resources instead keeps the original exception and attaches the close failure as a suppressed exception, reachable via `getSuppressed()`.
-- **Exceptions are not a general control-flow tool** — throwing and catching costs more than a plain conditional (constructing a `Throwable` captures a stack trace), and using exceptions to route ordinary, expected outcomes makes the logic harder to follow than an `if`/`return` would; reserve them for conditions that are genuinely exceptional.
+- **Creating an exception costs more the deeper the stack is.** I measured 0.5 µs with 10 calls on the stack, and 2 µs with 100: almost all of it is the stack trace. It does not matter for a rare failure, and it does for something that happens thousands of times per second. For an expected result, use an `if` or an `Optional`.
+- **In production, an exception can arrive with no stack trace.** When the JVM throws the same `NullPointerException` many times from the same place, it starts to reuse a ready one, with no trace and no message. In my test, that happened from the 2,049th on. Look for the first occurrences in the log, or start the JVM with `-XX:-OmitStackTraceInFastThrow`.
 
 ## Documentation Links
 

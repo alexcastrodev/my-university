@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-19
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -60,6 +60,14 @@ public class MyPipe implements Pipe {
 ```
 
 That is the whole motivation: `stream()`, `spliterator()`, `removeIf()`, and `toArray(IntFunction)` on `Collection`, and `forEach()` on `Iterable`, are all default methods, which is why adding lambdas and streams in Java 8 did not invalidate a decade of third-party `Collection` implementations.
+
+**It is not free of risk, though.** If a class that is already compiled implements `A` and `B`, `A` has a `default n()`, and a new version of `B` gains its own `default n()`, the class loads, and breaks when `n()` is called:
+
+```
+java.lang.IncompatibleClassChangeError: Conflicting default methods: A.n B.n
+```
+
+It happens when you update a library without recompiling the code that uses it. If you maintain an interface that others implement, choose a specific name for the new method.
 
 ### What an interface method may be
 
