@@ -331,7 +331,7 @@
         "slug": "spring-application-events"
       }
     ],
-    "summary": "The listener saved a record after the commit. There was no error, and the record does not exist. How to use Spring events to separate parts of the system, and the difference between @EventListener and @TransactionalEventListener.",
+    "summary": "The order in which Spring creates, initializes, proxies and destroys a bean, printed by a real application, and what it explains. With the scopes: why a field in a singleton returned another user's data in 197 of 200 requests, and why an injected prototype is always the same one.",
     "publishedAt": "2026-12-23",
     "references": [
       {
@@ -2161,7 +2161,7 @@
         "slug": "spring-kafka-messaging"
       }
     ],
-    "summary": "I killed the application between saving the order and sending the email. When it came back, the email was sent. How Spring Modulith keeps events in the database, so that none is lost.",
+    "summary": "The listener saved a record after the commit. There was no error, and the record does not exist. How to use Spring events to separate parts of the system, and the difference between @EventListener and @TransactionalEventListener.",
     "publishedAt": "2026-09-30",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/spring-concepts/spring-application-events",
     "references": [
@@ -2207,7 +2207,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "A test that starts only the module of orders, without the one of email. How to test one module at a time, wait for an asynchronous event without Thread.sleep, and generate the diagram of the system from the code.",
+    "summary": "The code compiles, the tests pass, and one module is already using the repository of another. Spring Modulith makes a test fail when this happens. How to divide a monolith by packages, and keep the division.",
     "publishedAt": "2026-09-30",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/spring-concepts/spring-modulith-application-modules-and-verification",
     "references": [
@@ -2258,7 +2258,7 @@
         "slug": "spring-kafka-messaging"
       }
     ],
-    "summary": "How @ApplicationModuleListener (async, after commit, in its own transaction) and the Event Publication Registry make events between modules durable: publications are written in the business transaction, tracked through PUBLISHED, COMPLETED and FAILED, resubmitted, and optionally externalized to a broker.",
+    "summary": "I killed the application between saving the order and sending the email. When it came back, the email was sent. How Spring Modulith keeps events in the database, so that none is lost.",
     "publishedAt": "2026-09-30",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/spring-concepts/spring-modulith-events-and-publication-registry",
     "references": [
@@ -2305,7 +2305,7 @@
         "feature": "testing-concepts"
       }
     ],
-    "summary": "How @ApplicationModuleTest boots one module at a time, how Scenario and AssertablePublishedEvents test event-driven collaboration between modules, and how Documenter generates C4 diagrams and module canvases from the same model.",
+    "summary": "A test that starts only the module of orders, without the one of email. How to test one module at a time, wait for an asynchronous event without Thread.sleep, and generate the diagram of the system from the code.",
     "publishedAt": "2026-09-30",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/spring-concepts/spring-modulith-testing-and-documentation",
     "references": [

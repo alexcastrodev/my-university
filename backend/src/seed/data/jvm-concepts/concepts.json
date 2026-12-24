@@ -26,7 +26,7 @@
         "feature": "jvm-concepts"
       }
     ],
-    "summary": "A return inside a finally made the exception disappear without a trace. The bytecode explains this, and also why == fails with texts, how a switch works, and what synchronized really does.",
+    "summary": "Every .class file starts with the bytes CA FE BA BE. The two after them, in the version, explain the UnsupportedClassVersionError. What there is inside a class file, and how to look with javap.",
     "publishedAt": "2026-08-10",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/jvm-concepts/class-file-structure",
     "references": [
@@ -195,7 +195,7 @@
         "feature": "jvm-concepts"
       }
     ],
-    "summary": "How conditional branches always compile to the inverse of the source condition, why == on objects is if_acmpeq (identity, never equals()), why a switch compiles to tableswitch or lookupswitch depending on label density, why return is six type-specific instructions instead of one, and why a synchronized block costs a compiler-generated exception table that a synchronized method never needs.",
+    "summary": "A return inside a finally made the exception disappear without a trace. The bytecode explains this, and also why == fails with texts, how a switch works, and what synchronized really does.",
     "publishedAt": "2026-08-19",
     "references": [
       {
@@ -504,7 +504,7 @@
         "feature": "jvm-concepts"
       }
     ],
-    "summary": "Which method uses the most CPU in production? Java already knows: just ask the Flight Recorder. How to record without stopping the application, read it in the terminal, and record your own events.",
+    "summary": "With 250 MB of heap, the program used 10 times more CPU than with 800 MB, doing the same work. And above 800 MB nothing more was gained. How to choose the heap by measuring, and the default that wastes your container.",
     "publishedAt": "2026-09-04",
     "references": [
       {
@@ -729,7 +729,7 @@
         "feature": "jvm-concepts"
       }
     ],
-    "summary": "Why the JVM's moving, generational collectors never actually free an object the way malloc/free or reference counting do, and how that design turns GC's CPU cost into a direct function of heap headroom you control with -Xmx.",
+    "summary": "Creating 10 GB of garbage cost the collector only 5 ms. The cost of the garbage collector comes from what stays alive, and not from what dies. How this works, and why more memory means less CPU.",
     "publishedAt": "2026-09-04",
     "references": [
       {
@@ -934,7 +934,7 @@
         "feature": "jvm-concepts"
       }
     ],
-    "summary": "How JFR's event-based, sub-1%-overhead recording lets you profile a live production JVM continuously, control it from the command line, read it with jfr view, add your own events, and use the JDK 25 CPU-time and method-timing profilers.",
+    "summary": "Which method uses the most CPU in production? Java already knows: just ask the Flight Recorder. How to record without stopping the application, read it in the terminal, and record your own events.",
     "publishedAt": "2026-08-13",
     "references": [
       {

@@ -5,7 +5,7 @@
     "category": "Platform & Tooling",
     "title": "The .NET Support Lifecycle and Choosing a Target",
     "topic": "Runtime & SDK",
-    "summary": "LTS versus STS, active and maintenance phases, SDK versus runtime versions, global.json with rollForward, how the host picks a runtime, and what to target in late 2026.",
+    "summary": ".NET 8 and .NET 9 lost support on the same day, in November 2026. Until when each version receives security fixes, and which one to choose for a new project.",
     "publishedAt": "2026-10-14",
     "requires": [],
     "related": [
@@ -69,7 +69,7 @@
     "category": "Platform & Tooling",
     "title": "From Source to Machine Code: Roslyn, IL and the JIT",
     "topic": "Runtime & SDK",
-    "summary": "What Roslyn writes into an assembly (IL and metadata), reading IL with ILSpy, tiered JIT with dynamic PGO and OSR measured on .NET 10, and what ReadyToRun changes.",
+    "summary": "The same method took 10 microseconds at the beginning and 0.5 afterwards, without any change in the code. What happens to your C# between the build and the processor.",
     "publishedAt": "2026-10-15",
     "requires": [
       "dotnet-support-lifecycle-and-choosing-a-target"
@@ -136,7 +136,7 @@
     "category": "Platform & Tooling",
     "title": "File-Based Apps: Running a Single .cs File (.NET 10)",
     "topic": "Runtime & SDK",
-    "summary": "dotnet run app.cs with the #:package, #:sdk and #:property directives, the virtual project and its cache, the Native AOT default that breaks Dapper and EF Core under dotnet run, shebangs, publish and dotnet project convert.",
+    "summary": "A C# file that runs on its own, without a project: dotnet run hello.cs. How to use it in the place of a script, and the hidden setting that breaks JSON, Dapper and EF Core.",
     "publishedAt": "2026-10-15",
     "requires": [
       "dotnet-support-lifecycle-and-choosing-a-target"
@@ -213,7 +213,7 @@
     "category": "Platform & Tooling",
     "title": "Porting from .NET Framework to Modern .NET",
     "topic": "Runtime & SDK",
-    "summary": "I asked for version 4.0 and got 4.0.0, although 4.4.2 existed. How NuGet chooses the version of each package, how to solve the NU1605 error, and how to have the same versions on the server.",
+    "summary": "The migration compiled without errors, and the program broke when running. What no longer exists after .NET Framework, how each gap appears, and the order for migrating.",
     "publishedAt": "2026-10-15",
     "requires": [
       "roslyn-il-and-the-jit"
@@ -294,7 +294,7 @@
     "category": "Platform & Tooling",
     "title": "SDK-Style Projects, MSBuild and Directory.Build.props",
     "topic": "Project System",
-    "summary": "What Sdk=\"Microsoft.NET.Sdk\" imports, implicit globbing and how to inspect it (-getItem, -pp, binlog), Directory.Build.props versus .targets and their evaluation-order traps, .slnx and ArtifactsPath, all measured on SDK 10.0.100.",
+    "summary": "A project file of one line became 17,836 lines when I asked MSBuild to show everything. Where these settings come from, and how to write them only once for all the projects.",
     "publishedAt": "2026-10-15",
     "requires": [
       "dotnet-support-lifecycle-and-choosing-a-target"
@@ -361,7 +361,7 @@
     "category": "Platform & Tooling",
     "title": "Assemblies, Frameworks and How the Host Resolves Them",
     "topic": "Project System",
-    "summary": "Assembly identity, reference versus implementation assemblies, real deps.json and runtimeconfig.json, the host trace (DOTNET_ROOT, roll-forward), why a DLL in the folder is not found, [TypeForwardedTo] and AssemblyLoadContext isolation.",
+    "summary": "The file was in the folder, and .NET said it could not find the file. What happens between dotnet App.dll and the first line of your program, and how to solve FileNotFoundException.",
     "publishedAt": "2026-10-15",
     "requires": [
       "sdk-style-projects-msbuild-and-directory-build-props"
@@ -700,7 +700,7 @@
     "category": "Platform & Tooling",
     "title": "NuGet Restore, Versions and Dependency Resolution",
     "topic": "NuGet & Packaging",
-    "summary": "Version notation, the restore resolution rules (lowest applicable version, direct dependency wins), floating versions and lock files, NuGetAudit, and what changed in restore in .NET 9 and .NET 10.",
+    "summary": "I asked for version 4.0 and got 4.0.0, although 4.4.2 existed. How NuGet chooses the version of each package, how to solve the NU1605 error, and how to have the same versions on the server.",
     "publishedAt": "2026-10-14",
     "requires": [
       "sdk-style-projects-msbuild-and-directory-build-props"
