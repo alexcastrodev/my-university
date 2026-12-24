@@ -5472,7 +5472,7 @@
       },
       {
         "label": "Spring Batch API — ChunkOrientedStepBuilder",
-        "url": "https://docs.spring.io/spring-batch/docs/6.0.0-M2/api/org/springframework/batch/core/step/builder/ChunkOrientedStepBuilder.html",
+        "url": "https://docs.spring.io/spring-batch/reference/api/org/springframework/batch/core/step/builder/ChunkOrientedStepBuilder.html",
         "type": "doc"
       },
       {
@@ -5707,7 +5707,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How the JobLauncher interface's single run(Job, JobParameters) method starts a job execution, why the default launch is synchronous and blocks the calling thread until the job finishes, how supplying a TaskExecutor makes it asynchronous instead, and how JobLauncher/SimpleJobLauncher/TaskExecutorJobLauncher have all been deprecated since Spring Batch 6.0 in favor of JobOperator/TaskExecutorJobOperator.",
+    "summary": "How jobOperator.start waits for the job by default, how @BatchTaskExecutor runs it in another thread, and what changes in the returned status and in the limit of simultaneous jobs.",
     "publishedAt": "2026-08-04",
     "references": [
       {
@@ -5756,7 +5756,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How CommandLineJobRunner launches a job as a plain java -classpath process for cron-style scheduling — Spring config file, job name, typed job parameters, and an ExitCodeMapper that turns a job's exit status back into a shell exit code — and why it's deprecated since Spring Batch 6.0 in favor of the operation-aware CommandLineJobOperator.",
+    "summary": "How to run a Spring Batch job with java -jar, how to pass typed parameters, and why a job that failed can exit with code 0 when main does not call System.exit.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -5810,7 +5810,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How cron's crontab entries trigger CommandLineJobRunner as a fresh OS process on a schedule, how Spring's @Scheduled/TaskScheduler support offers an in-process alternative with fixedRate/fixedDelay/cron options since Spring 3.0, and why Kubernetes CronJob has largely replaced raw crontab as the deployment model for the same trigger-a-batch-process pattern.",
+    "summary": "How to choose between cron, a Kubernetes CronJob and @Scheduled to run a job, why a slow task delays the others by default, and what happens with several servers.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -5859,7 +5859,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How embedding Spring Batch in a web application's Spring context keeps a resident batch environment warm—avoiding a fresh JVM per job—and how a Spring MVC controller launches jobs on demand over HTTP asynchronously, a hand-wired setup that Spring Boot now auto-configures with JobOperator replacing the deprecated JobLauncher.",
+    "summary": "A complete controller that starts a Spring Batch job over HTTP, answers 202 at once and shows the progress, and why returning the JobExecution directly produces broken JSON.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -5903,7 +5903,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How to stop a Spring Batch job cleanly — from the outside as an operator with JobOperator.stop and from inside a step as a developer with StepExecution.setTerminateOnly — so the job halts at the next chunk boundary within transactional safety and ends in a restartable STOPPED state, and how those APIs shifted in Spring Batch 6.0 where JobOperator (extending JobLauncher) is the API and the book's stop(long)/getRunningExecutions calls are deprecated for removal.",
+    "summary": "How to stop and restart a Spring Batch job, why STOPPED can appear while a tasklet is still working, and how to stop jobs cleanly during a deploy.",
     "publishedAt": "2026-08-06",
     "references": [
       {
