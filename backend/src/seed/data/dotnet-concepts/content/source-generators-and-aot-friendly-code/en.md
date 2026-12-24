@@ -1,188 +1,150 @@
 ---
-version: 1.0
-updatedAt: 2026-10-15
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Reflection and runtime code generation are how .NET libraries used to discover
-your types, and they are exactly what trimming and Native AOT cannot see
-through. A source generator moves that work to compile time: it reads your code
-and adds new C# files to the compilation, so the result is ordinary, visible,
-analyzable code. This concept shows the generators the platform ships
-(`[GeneratedRegex]`, `JsonSerializerContext`, `[LoggerMessage]`), how to read
-what they emit, what the AOT analyzers say about the reflection-based
-alternative, and how small a custom incremental generator can be.
+I searched for a pattern in a text of 500 thousand characters, 20 times:
+
+| How the `Regex` was created | Time |
+|---|---|
+| `new Regex(...)` | 97 ms |
+| `new Regex(..., RegexOptions.Compiled)` | 21 ms |
+| `[GeneratedRegex(...)]` | **13 ms** |
+
+In the last one, the compiler **wrote the C# code** of the search, when building the project. This is a **source generator**: a program that runs inside the compiler and adds files to your project.
+
+This lesson shows the three that come ready with .NET, and how to write one.
 
 ## Use Cases
 
-- Making a console app or minimal API safe to trim or publish with Native AOT.
-- Replacing a hot-path `new Regex(...)` with code the compiler can optimize.
-- Removing boilerplate such as `ToString`, mappers or `INotifyPropertyChanged`
-  with your own generator.
-- Debugging "what did the framework generate for my type?"
-- Getting faster startup by skipping reflection-based discovery.
+- Using JSON with [Native AOT](native-aot-and-its-limits) or with a trimmed program.
+- Speeding up a regex that runs many times.
+- Not writing repeated code by hand.
 
 ## Deep Dive
 
-### The three platform generators in one project
+I ran everything on SDKs 10.0.405 and 11.0.101.
 
-All three come with the SDK or a Microsoft package; none needs a reference to
-Roslyn. This `net10.0` console project (SDK 10.0.100) uses them together, with
-`IsAotCompatible` turned on so the trim and AOT analyzers run during a normal
-build:
+### The three that come ready
+
+The rule is always the same: mark with an attribute, and write `partial`, which means "the rest is in another file".
+
+**Regex:**
 
 ```csharp
-var m = Rx.Order().Match("order-42");
-Console.WriteLine($"regex: {m.Success} {m.Groups[1].Value}");
+public static partial class Patterns
+{
+    [GeneratedRegex(@"order-(\d+)")]
+    public static partial Regex Order();
+}
+```
 
-var json = JsonSerializer.Serialize(new Item("pen", 3), AppJson.Default.Item);
-Console.WriteLine($"json: {json}");
+**JSON:** the usual way discovers the properties when running. This one already leaves them ready:
 
-using var lf = LoggerFactory.Create(b => b.AddSimpleConsole());
-Log.Created(lf.CreateLogger("demo"), 42);
-
-record Item(string Name, int Qty);
-
+```csharp
 [JsonSerializable(typeof(Item))]
 partial class AppJson : JsonSerializerContext;
 
-static partial class Rx
-{
-    [GeneratedRegex(@"^order-(\d+)$")]
-    public static partial Regex Order();
-}
+JsonSerializer.Serialize(item, AppJson.Default.Item);
+```
 
+**Logs:** it does not assemble the text if the level is off:
+
+```csharp
 static partial class Log
 {
     [LoggerMessage(Level = LogLevel.Information, Message = "Created order {Id}")]
-    public static partial void Created(ILogger logger, int id);
+    public static partial void OrderCreated(ILogger logger, int id);
 }
 ```
 
-```text
-regex: True 42
-json: {"Name":"pen","Qty":3}
-info: demo[165548891]
-      Created order 42
-```
+### Seeing what it wrote
 
-The strange number is the event id: I omitted `EventId`, so the generator
-produced one. Each generator is triggered by an attribute on a `partial` type or
-method and supplies the missing half. The docs say so for the regex generator
-and for `[LoggerMessage]`, whose method must be `partial` and return `void`; a
-static one must receive the `ILogger` as a parameter. The logging page also
-notes that the generator needs a C# 9 or later compiler.
-
-### Seeing what was generated
-
-Add two properties and the files land on disk:
+In Visual Studio or Rider, use "Go to definition". To save it to disk:
 
 ```xml
 <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
-<CompilerGeneratedFilesOutputPath>$(MSBuildProjectDirectory)/generated</CompilerGeneratedFilesOutputPath>
+<CompilerGeneratedFilesOutputPath>generated</CompilerGeneratedFilesOutputPath>
 ```
 
-My run produced one folder per generator: `RegexGenerator.g.cs`, six
-`AppJson*.g.cs` files and `LoggerMessage.g.cs`. The regex file begins with an
-explanation of the pattern as XML comments ("Match the string "order-"", "1st
-capture group"). Reading these files is the fastest way to learn what a
-generator really does, and you can set breakpoints in them.
-
-One trap, hit for real: when the output folder lives inside the project, the
-next build sees those `.cs` files as normal sources and also receives the
-generator output, so every member is defined twice. The build failed with errors
-like `CS0102: The type 'AppJson' already contains a definition for 'String'`. Fix
-it by excluding the folder:
+Careful: in the second build, I received dozens of errors, such as `CS0102`. The folder is inside the project, and everything was compiled twice. Exclude it:
 
 ```xml
-<ItemGroup><Compile Remove="generated/**" /></ItemGroup>
+<ItemGroup>
+  <Compile Remove="generated/**" />
+</ItemGroup>
 ```
 
-### What the analyzers say about the reflection path
+### The forgotten type
 
-With `IsAotCompatible` on, I added the classic reflection-based call next to the
-generated one:
-
-```csharp
-JsonSerializer.Serialize(new Item("pen", 3));
-```
+I asked for the JSON of a type that was not in the list, passing the list. It **compiled**, and failed when running:
 
 ```text
-warning IL2026: Using member 'JsonSerializer.Serialize<TValue>(TValue, JsonSerializerOptions)'
-which has 'RequiresUnreferencedCodeAttribute' can break functionality when trimming...
-Use the overload that takes a JsonTypeInfo or JsonSerializerContext...
-warning IL3050: ... which has 'RequiresDynamicCodeAttribute' can break functionality
-when AOT compiling... Use System.Text.Json source generation for native AOT applications.
+InvalidOperationException: JsonTypeInfo metadata for type 'Other' was not provided
 ```
 
-The overload that takes `AppJson.Default.Item` produced no warning. That is the
-whole idea: the context lists the types at compile time, so the trimmer and the
-AOT compiler see every constructor and property. A plain `new Regex(pattern)`
-gave no warning in my build; the regex page recommends the generator for
-startup, throughput and trimmability, and says the analyzer `SYSLIB1045`
-suggests the conversion for patterns known at compile time. Regexes the
-generator cannot implement (for example `RegexOptions.NonBacktracking`, per the
-docs) fall back to a cached `Regex` instance.
+To have the compiler warn when somebody uses JSON the old way, turn on `<IsAotCompatible>true</IsAotCompatible>`. The warnings are `IL2026` and `IL3050`. And prefer `AppJson.Default.Item`, as in the example: if the type is not in the list, it does not even compile.
 
-### Writing a small incremental generator
+### Making your own
 
-A custom generator is a class implementing `IIncrementalGenerator` in a
-separate project. Mine targeted `netstandard2.0`, referenced
-`Microsoft.CodeAnalysis.CSharp` 4.14.0, and loaded fine in the SDK 10 compiler.
-It emits an `[AutoToString]` attribute and, for each annotated class, a
-`ToString`:
+It is a separate project, in `netstandard2.0`, with the package `Microsoft.CodeAnalysis.CSharp`. This one writes the `ToString` of a class:
 
 ```csharp
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
 [Generator]
 public sealed class ToStringGenerator : IIncrementalGenerator
 {
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        context.RegisterPostInitializationOutput(c =>
-            c.AddSource("AutoToStringAttribute.g.cs", AttributeSource));
+        context.RegisterPostInitializationOutput(c => c.AddSource("AutoToString.g.cs",
+            "class AutoToStringAttribute : System.Attribute;"));
 
-        var models = context.SyntaxProvider.ForAttributeWithMetadataName(
-            "Gen.AutoToStringAttribute",
-            predicate: static (node, _) => node is ClassDeclarationSyntax,
-            transform: static (ctx, _) => /* read symbol, return a small model */);
+        var classes = context.SyntaxProvider.ForAttributeWithMetadataName("AutoToStringAttribute",
+            (node, _) => node is ClassDeclarationSyntax,
+            (ctx, _) => (Name: ctx.TargetSymbol.Name, Fields: string.Join(", ",
+                ((INamedTypeSymbol)ctx.TargetSymbol).GetMembers().OfType<IPropertySymbol>()
+                    .Select(p => $"{p.Name}={{{p.Name}}}"))));
 
-        context.RegisterSourceOutput(models, static (spc, m) =>
-            spc.AddSource($"{m.Name}.g.cs", /* build the partial class text */));
+        context.RegisterSourceOutput(classes, (output, c) => output.AddSource($"{c.Name}.g.cs",
+            $"partial class {c.Name} {{ public override string ToString() => $\"{c.Name}: {c.Fields}\"; }}"));
     }
 }
 ```
 
-The app references it as an analyzer, not as a library:
+In the application:
 
 ```xml
 <ProjectReference Include="../Gen/Gen.csproj"
                   OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
 ```
 
-With `[AutoToString] public partial class Person` the output was
-`Person { Name=Ada, Age=36 }`, and the emitted `Person.g.cs` was the three-line
-partial class one would write by hand. Two design rules matter. The pipeline
-should pass between stages only small, value-equatable models (strings,
-arrays of strings), never `ISymbol` or syntax nodes, so the compiler can see
-that nothing changed and skip regenerating; the Roslyn cookbook linked below
-covers this, and I did not benchmark it here. And the cheap `predicate` filters
-syntax first, so the costly `transform` runs only for candidates.
+```csharp
+System.Console.WriteLine(new Person { Name = "Ada", Age = 36 });
+
+[AutoToString]
+partial class Person
+{
+    public string Name { get; set; }
+    public int Age { get; set; }
+}
+```
+
+```text
+Person: Name=Ada, Age=36
+```
+
+Notice that the second step returns only **texts**, and not objects of the compiler. This way it can compare with the previous time, and not redo everything at each key that you press.
 
 ## Trade-offs
 
-- **Generated code is AOT-safe and fast**, but it is code in your assembly: many
-  regexes or JSON types grow the binary, and a rarely used regex may not
-  deserve the generator.
-- **Source-generated JSON** needs every serialized type registered in a
-  `JsonSerializerContext`; a type you forget is simply not covered by the context,
-  so check the generated members.
-- **Partial members** are the contract: the attribute only works on `partial`
-  types and methods, so you edit declarations you used to leave alone.
-- **Custom generators** remove boilerplate, but they run inside the compiler and
-  IDE, are hard to debug, need an extra project, and can slow the editor if the
-  pipeline is not incremental.
-- **`EmitCompilerGeneratedFiles`** helps reviews and debugging, but the output
-  folder must be excluded from compilation and from source control noise.
+- **Everything is seen before running**: it works with AOT, and the error appears early.
+- **It only knows what exists when compiling**: a regex typed by the user needs `new Regex`.
+- **Your own generator is expensive to maintain**: it is difficult to debug, and a slow one makes the editor slow. Do it only if the repetition is large.
+- **In .NET, a `record` already writes the `ToString`**: the example is good for learning, and not for using.
 
 ## Lab
 

@@ -1217,7 +1217,7 @@
     "category": "Platform & Tooling",
     "title": "Self-Contained, Single-File and Trimmed Publishing",
     "topic": "Publishing & Native AOT",
-    "summary": "Framework-dependent versus self-contained, RIDs, single file (IL3000, extracted native libraries, compression), trimming with real IL2026/IL2057/IL2070 warnings and DynamicallyAccessedMembers, feature switches (HTTP/3 off in .NET 10) and the startup surprise between trimming and ReadyToRun, with measured sizes and times.",
+    "summary": "The program went from 87 MB to 20 MB, and took almost twice as long to start. The ways to publish a .NET application, how much each one weighs, and what may stop working.",
     "publishedAt": "2026-10-15",
     "requires": [
       "sdk-style-projects-msbuild-and-directory-build-props"
@@ -1279,7 +1279,7 @@
     "category": "Platform & Tooling",
     "title": "Native AOT and Its Limits",
     "topic": "Publishing & Native AOT",
-    "summary": "What PublishAot does (ILC, the native linker, no cross-OS builds), what it buys in startup, memory and size measured on a console app and a minimal API, what breaks and why (Reflection.Emit, dynamic, generics over structs, LoadFrom, interpreted expression trees), the JSON failure that has no warning, and where ASP.NET Core and EF Core stand in .NET 10.",
+    "summary": "An API answered in 43 ms instead of 244, with less than half of the memory. What Native AOT gives, what it forbids, and the error that appears only in the first request.",
     "publishedAt": "2026-10-15",
     "requires": [
       "self-contained-single-file-and-trimmed-publishing"
@@ -1366,7 +1366,7 @@
     "category": "Platform & Tooling",
     "title": "Source Generators and AOT-Friendly Code",
     "topic": "Publishing & Native AOT",
-    "summary": "How [GeneratedRegex], JsonSerializerContext and [LoggerMessage] replace reflection with compile-time code, how to read the generated files (and the duplicate-definition trap), the IL2026 and IL3050 warnings on the reflection path, and a small IIncrementalGenerator built and run on SDK 10.",
+    "summary": "One attribute, and the search in a text went from 97 to 13 ms. How the compiler can write code for you: regex, JSON and logs, and how to make your own generator.",
     "publishedAt": "2026-10-15",
     "requires": [
       "native-aot-and-its-limits"
@@ -1438,7 +1438,7 @@
     "category": "Platform & Tooling",
     "title": "Containerizing .NET: SDK Publish, Dockerfile and Chiseled Images",
     "topic": "Publishing & Native AOT",
-    "summary": "Two routes to a .NET 10 container image, the SDK's PublishContainer (no Dockerfile, no daemon) and a multi-stage Dockerfile, with the inferred base image (Ubuntu 24.04 for 10.0), the rootless user 1654, the image config and layers read from a tar archive, chiseled and Alpine families measured by size, multi-arch images, the LocalRegistry property and reproducible digests with SOURCE_DATE_EPOCH in .NET 11, registry authentication, and what missing ICU does to culture-sensitive code.",
+    "summary": "The same application, in four images. In one it ran as administrator, and in another it did not know how to write R$. How to put .NET in a container, with or without a Dockerfile.",
     "publishedAt": "2026-10-28",
     "requires": [
       "self-contained-single-file-and-trimmed-publishing"
@@ -1519,7 +1519,7 @@
     "category": "Platform & Tooling",
     "title": "Diagnosing Production with dotnet-trace, dotnet-dump and dotnet-gcdump",
     "topic": "Diagnostics",
-    "summary": "The .NET diagnostic CLI tools on a live process without code changes: the diagnostic port and EventPipe, dotnet-trace and topN for a hot method, dotnet-counters for CPU and thread pool, two gcdumps and dotnet-dump with dumpheap, gcroot and syncblk for a leak and a deadlock, dotnet-stack for starvation, containers, and what worked or failed on macOS.",
+    "summary": "Half of the requests took 1.2 seconds to do 0.1 of work, and the processor was idle. How to discover what is wrong with a .NET program in production, without stopping it.",
     "publishedAt": "2026-10-28",
     "requires": [
       "roslyn-il-and-the-jit"
