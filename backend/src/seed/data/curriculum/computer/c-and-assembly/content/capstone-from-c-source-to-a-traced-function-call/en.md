@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Learning Objectives
 
@@ -81,17 +81,17 @@ sequenceDiagram
     participant F2 as factorial(2)
     participant F1 as factorial(1)
     Main->>F3: call factorial (n=3 in %edi)
-    F3->>F3: prologue; n=3 stored at -4(%rbp)
-    F3->>F2: n<=1 false; call factorial (n=2 in %edi)
-    F2->>F2: prologue; n=2 stored at -4(%rbp)
-    F2->>F1: n<=1 false; call factorial (n=1 in %edi)
-    F1->>F1: prologue; n=1 stored at -4(%rbp)
-    F1->>F1: n<=1 true; %eax = 1
-    F1->>F2: epilogue; ret (returns 1)
+    F3->>F3: prologue, n=3 stored at -4(%rbp)
+    F3->>F2: n<=1 false, call factorial (n=2 in %edi)
+    F2->>F2: prologue, n=2 stored at -4(%rbp)
+    F2->>F1: n<=1 false, call factorial (n=1 in %edi)
+    F1->>F1: prologue, n=1 stored at -4(%rbp)
+    F1->>F1: n<=1 true, %eax = 1
+    F1->>F2: epilogue, ret (returns 1)
     F2->>F2: %eax = 1 * 2 = 2
-    F2->>F3: epilogue; ret (returns 2)
+    F2->>F3: epilogue, ret (returns 2)
     F3->>F3: %eax = 2 * 3 = 6
-    F3->>Main: epilogue; ret (returns 6)
+    F3->>Main: epilogue, ret (returns 6)
 ```
 
 At the deepest point (inside `factorial(1)`), three complete stack frames exist simultaneously — `factorial(3)`'s, `factorial(2)`'s, and `factorial(1)`'s — each with its own copy of `n` at its own `-4(%rbp)`, exactly as `the-stack-and-automatic-storage` described conceptually and `stack-frames-prologue-and-epilogue` described structurally. As each call's base case is reached and it returns, its frame is torn down by its epilogue, and the multiplication (`imull -4(%rbp), %eax`) in the calling frame combines its own `n` with whatever the just-returned call left in `%eax` — the calling convention's designated return-value register.

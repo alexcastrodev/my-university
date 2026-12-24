@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Learning Objectives
 
@@ -71,8 +71,8 @@ For n = 2 (and n = 3), a vector has a genuine geometric meaning: draw x = (x₁,
 
 ```mermaid
 graph LR
-    O(("origin (0,0)")) -->|x = (3,1)| X(("(3,1)"))
-    O -->|y = (1,2)| Y(("(1,2)"))
+    O(("origin (0,0)")) -->|"x = (3,1)"| X(("(3,1)"))
+    O -->|"y = (1,2)"| Y(("(1,2)"))
     O -.->|"x + y = (4,3)"| S(("(4,3)"))
 ```
 

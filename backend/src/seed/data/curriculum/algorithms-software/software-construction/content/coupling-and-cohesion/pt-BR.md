@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 title: Acoplamento e Coesão
 summary: Acoplamento mede quanto um módulo depende dos internos de outro (quer-se baixo); coesão mede quão bem as próprias responsabilidades de um módulo pertencem juntas (quer-se alto); ambos são ocultação de informação vista de fora e de dentro respectivamente.
 ---
@@ -37,12 +37,12 @@ Acoplamento apertado é caro de uma forma bem específica: torna a *unidade de m
 ```mermaid
 graph LR
     subgraph "Fortemente acoplado (antes)"
-        A1["OrderProcessor"] -->|lê order._items diretamente| B1["Order<br/>(lista interna exposta)"]
-        A1 -->|escreve order._total diretamente| B1
+        A1["OrderProcessor"] -->|"lê order._items diretamente"| B1["Order<br/>(lista interna exposta)"]
+        A1 -->|"escreve order._total diretamente"| B1
     end
     subgraph "Fracamente acoplado (depois)"
-        A2["OrderProcessor"] -->|chama order.total()| B2["Order<br/>(internos escondidos)"]
-        A2 -->|chama order.add_item(x)| B2
+        A2["OrderProcessor"] -->|"chama order.total()"| B2["Order<br/>(internos escondidos)"]
+        A2 -->|"chama order.add_item(x)"| B2
     end
 ```
 

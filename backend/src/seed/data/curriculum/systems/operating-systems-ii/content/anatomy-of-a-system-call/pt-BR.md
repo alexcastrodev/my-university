@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Anatomia de uma Chamada de Sistema"
 summary: "Rastreando uma única chamada como write() desde um invólucro de biblioteca em espaço de usuário, passando pela instrução de trap, entrando na tabela de chamadas de sistema do kernel, atravessando a rotina real do kernel e voltando: a maquinaria concreta por trás de todo serviço de SO que um programa jamais solicita."
 ---
@@ -43,7 +43,7 @@ sequenceDiagram
     HW->>Kernel: trap para entrada fixa do kernel, modo = kernel
     Kernel->>Kernel: lê a7, indexa na tabela de syscall
     Kernel->>Kernel: executa sys_write(fd, buf, count)
-    Kernel->>HW: coloca valor de retorno em a0; sret
+    Kernel->>HW: coloca valor de retorno em a0, sret
     HW->>Lib: retoma em modo usuário, na instrução após ecall
     Lib->>App: retorna o valor de a0 ao chamador
 ```

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Learning Objectives
 
@@ -30,10 +30,10 @@ flowchart LR
     subgraph Before fork
         P["Parent process\ncalls pipe()\nfd[0]=read, fd[1]=write"]
     end
-    P -->|fork| C1["Parent after fork\nkeeps fd[1] (write)\ncloses fd[0]"]
-    P -->|fork| C2["Child after fork\nkeeps fd[0] (read)\ncloses fd[1]"]
-    C1 -->|write(fd1, ...)| K["Kernel pipe buffer\n(fixed size, FIFO)"]
-    K -->|read(fd0, ...)| C2
+    P -->|"fork"| C1["Parent after fork\nkeeps fd[1] (write)\ncloses fd[0]"]
+    P -->|"fork"| C2["Child after fork\nkeeps fd[0] (read)\ncloses fd[1]"]
+    C1 -->|"write(fd1, ...)"| K["Kernel pipe buffer\n(fixed size, FIFO)"]
+    K -->|"read(fd0, ...)"| C2
 ```
 
 ### The shell's `|` operator: this exact mechanism, automated

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Learning Objectives
 
@@ -40,11 +40,12 @@ The machine **accepts** w if and only if the final state reached, rₙ, is a mem
 
 ```mermaid
 stateDiagram-v2
+    state "..." as rest
     [*] --> r0
     r0 --> r1 : w1
     r1 --> r2 : w2
-    r2 --> "..." : w3
-    "..." --> rn : wn
+    r2 --> rest : w3
+    rest --> rn : wn
     rn --> Accept : rn in F
     rn --> Reject : rn not in F
 ```

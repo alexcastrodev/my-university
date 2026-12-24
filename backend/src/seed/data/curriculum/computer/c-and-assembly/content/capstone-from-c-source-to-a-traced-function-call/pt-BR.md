@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Projeto Final: do Código-Fonte em C a uma Chamada de Função Rastreada"
 summary: Uma pequena função recursiva em C compilada até o assembly x86-64 real e depois rastreada chamada por chamada, com todo ponteiro, stack frame e regra de convenção de chamada vistos nesta disciplina funcionando juntos para fazer a recursão, aceita por fé desde Programação e Pensamento Computacional, acontecer fisicamente.
 ---
@@ -83,17 +83,17 @@ sequenceDiagram
     participant F2 as factorial(2)
     participant F1 as factorial(1)
     Main->>F3: call factorial (n=3 em %edi)
-    F3->>F3: prólogo; n=3 guardado em -4(%rbp)
-    F3->>F2: n<=1 falso; call factorial (n=2 em %edi)
-    F2->>F2: prólogo; n=2 guardado em -4(%rbp)
-    F2->>F1: n<=1 falso; call factorial (n=1 em %edi)
-    F1->>F1: prólogo; n=1 guardado em -4(%rbp)
-    F1->>F1: n<=1 verdadeiro; %eax = 1
-    F1->>F2: epílogo; ret (retorna 1)
+    F3->>F3: prólogo, n=3 guardado em -4(%rbp)
+    F3->>F2: n<=1 falso, call factorial (n=2 em %edi)
+    F2->>F2: prólogo, n=2 guardado em -4(%rbp)
+    F2->>F1: n<=1 falso, call factorial (n=1 em %edi)
+    F1->>F1: prólogo, n=1 guardado em -4(%rbp)
+    F1->>F1: n<=1 verdadeiro, %eax = 1
+    F1->>F2: epílogo, ret (retorna 1)
     F2->>F2: %eax = 1 * 2 = 2
-    F2->>F3: epílogo; ret (retorna 2)
+    F2->>F3: epílogo, ret (retorna 2)
     F3->>F3: %eax = 2 * 3 = 6
-    F3->>Main: epílogo; ret (retorna 6)
+    F3->>Main: epílogo, ret (retorna 6)
 ```
 
 No ponto mais profundo (dentro de `factorial(1)`), existem três stack frames completos ao mesmo tempo (os de `factorial(3)`, `factorial(2)` e `factorial(1)`), cada um com sua própria cópia de `n` no seu próprio `-4(%rbp)`, exatamente como `the-stack-and-automatic-storage` descreveu conceitualmente e `stack-frames-prologue-and-epilogue` descreveu estruturalmente. Conforme o caso base de cada chamada é atingido e ela retorna, seu frame é desmontado pelo epílogo, e a multiplicação (`imull -4(%rbp), %eax`) no frame chamador combina o seu próprio `n` com o que quer que a chamada recém-retornada tenha deixado em `%eax`, o registrador designado pela convenção de chamada para o valor de retorno.

@@ -1,6 +1,6 @@
 ---
-version: 1.1
-updatedAt: 2026-12-23
+version: 1.2
+updatedAt: 2026-12-24
 title: RabbitMQ e Mensageria AMQP
 summary: Como o modelo de exchange, routing key e binding do AMQP desacopla produtores das filas, e como RabbitTemplate e @RabbitListener enviam e recebem mensagens no Spring.
 ---
@@ -56,10 +56,10 @@ ou routing keys.
 ```mermaid
 flowchart LR
     P[Producer] -->|"convertAndSend(exchange, routingKey, order)"| X{{"Exchange<br/>tacocloud.orders"}}
-    X -->|"binding: kitchens.central"| Q1[(Queue<br/>kitchen.central)]
-    X -->|"binding: kitchens.#"| Q2[(Queue<br/>audit.all-orders)]
-    Q1 --> C1[@RabbitListener]
-    Q2 --> C2[@RabbitListener]
+    X -->|"binding: kitchens.central"| Q1[("Queue<br/>kitchen.central")]
+    X -->|"binding: kitchens.#"| Q2[("Queue<br/>audit.all-orders")]
+    Q1 --> C1["@RabbitListener"]
+    Q2 --> C2["@RabbitListener"]
 ```
 
 Essa indireção é todo o ponto. A chamada do producer não muda se zero, uma ou

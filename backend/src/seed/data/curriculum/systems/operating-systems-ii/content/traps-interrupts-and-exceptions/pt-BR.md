@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Traps, Interrupções e Exceções"
 summary: "Uma chamada de sistema, uma interrupção de hardware e uma page fault parecem completamente diferentes para o programador, mas a CPU trata as três com exatamente o mesmo mecanismo de trap: salva o estado atual, salta para um ponto de entrada fixo do kernel e deixa o kernel descobrir por que foi chamado."
 ---
@@ -40,11 +40,11 @@ sequenceDiagram
     participant Asm as Assembly de entrada de trap do kernel
     participant Kernel as Tratador de trap em C do kernel
     User->>HW: ecall / interrupção dispara / exceção ocorre
-    HW->>HW: salva PC, causa; troca para modo kernel
+    HW->>HW: salva PC, causa, troca para modo kernel
     HW->>Asm: salta para o endereço fixo de entrada de trap
     Asm->>Asm: salva os registradores restantes no trap frame
     Asm->>Kernel: chama a função C de despacho de trap
-    Kernel->>Kernel: examina a causa; trata (syscall / interrupção / exceção)
+    Kernel->>Kernel: examina a causa, trata (syscall / interrupção / exceção)
     Kernel->>Asm: retorna
     Asm->>Asm: restaura os registradores do trap frame
     Asm->>HW: sret / iret

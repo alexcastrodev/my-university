@@ -146,21 +146,21 @@ sequenceDiagram
     participant U2 as User B
     participant DB as Inventory DB<br/>(1 room left, version=42)
 
-    U1->>DB: BEGIN; read row (99/100, v42)
-    U2->>DB: BEGIN; read row (99/100, v42)
+    U1->>DB: BEGIN, read row (99/100, v42)
+    U2->>DB: BEGIN, read row (99/100, v42)
     Note over U1,U2: both see one room available
 
     U1->>DB: UPDATE ... SET total_reserved=100, version=43<br/>WHERE version=42
     DB-->>U1: 1 row affected
-    U1->>DB: INSERT reservation (idempotency key); COMMIT
+    U1->>DB: INSERT reservation (idempotency key), COMMIT
     DB-->>U1: 201 Confirmed
 
     U2->>DB: UPDATE ... SET total_reserved=100, version=43<br/>WHERE version=42
     DB-->>U2: 0 rows affected (version moved)
     Note over U2,DB: CHECK (total_reserved <= total_inventory)<br/>would also have rejected this write
-    U2->>DB: ROLLBACK; retry read
+    U2->>DB: ROLLBACK, retry read
     DB-->>U2: 0 available
-    U2-->>U2: 409 Sold out — surface, don't retry forever
+    U2-->>U2: 409 Sold out: surface, don't retry forever
 ```
 
 ## Fast Reads, Slow Writes: Splitting the Paths

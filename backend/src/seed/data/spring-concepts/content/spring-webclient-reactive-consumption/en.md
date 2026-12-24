@@ -1,5 +1,5 @@
 ---
-version: 1.1
+version: 1.2
 updatedAt: 2026-12-24
 ---
 ## Objective
@@ -312,9 +312,9 @@ sequenceDiagram
     W-->>H: Mono<Ingredient> (nothing sent yet)
     H->>H: compose: filter / map / timeout
     H-->>H: return Mono to framework
-    Note over H,W: framework subscribes — only now is I/O started
+    Note over H,W: framework subscribes: only now is I/O started
     W->>API: GET /ingredients/{id}
-    Note over H,W: thread is released; no one waits
+    Note over H,W: thread is released, no one waits
     API-->>W: 200 + body (later)
     W-->>H: onNext(Ingredient) → onComplete
 ```

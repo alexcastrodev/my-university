@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 title: Programação Concorrente: Estado Compartilhado vs. Passagem de Mensagens
 summary: Duas suposições fundacionais opostas sobre o que tarefas concorrentes têm permissão para tocar, memória compartilhada versus mensagens explícitas, e por que essa única escolha determina se condições de corrida sequer podem existir.
 ---
@@ -61,7 +61,7 @@ sequenceDiagram
     P1->>P2: mensagem: "qual sua contagem?"
     P2->>P2: lê seu PRÓPRIO contador (12): nenhum outro processo o toca
     P2->>P1: mensagem: "12"
-    Note over P1,P2: o estado de cada processo é privado;<br/>coordenação acontece só através de mensagens, nunca memória compartilhada
+    Note over P1,P2: o estado de cada processo é privado,<br/>coordenação acontece só através de mensagens, nunca memória compartilhada
 ```
 
 Passagem de mensagens não torna concorrência sem esforço, uma tarefa ainda pode receber uma mensagem que não esperava, em uma ordem que não antecipou, ou esperar muito tempo por uma resposta que nunca chega, mas o modo de falha *específico* de duas tarefas corromperem a mesma peça de memória simplesmente não pode acontecer, porque nenhuma peça de memória é jamais compartilhada em primeiro lugar.

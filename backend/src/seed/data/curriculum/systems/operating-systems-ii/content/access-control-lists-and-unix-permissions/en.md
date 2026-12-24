@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Learning Objectives
 
@@ -44,9 +44,9 @@ An ACL (or Unix's permission bits) is only meaningful if it is actually checked,
 
 ```mermaid
 flowchart TB
-    A["Process calls open(\"secret.txt\", O_RDWR)"] --> B{"Kernel checks:\ndoes calling process's\nuid/gid match file's\nowner/group permission bits?"}
-    B -->|Permission denied| C["open() fails,\nreturns -EACCES"]
-    B -->|Permitted| D["open() succeeds,\nreturns a valid file descriptor"]
+    A["Process calls open(#quot;secret.txt#quot;, O_RDWR)"] --> B{"Kernel checks:\ndoes calling process's\nuid/gid match file's\nowner/group permission bits?"}
+    B -->|"Permission denied"| C["open() fails,\nreturns -EACCES"]
+    B -->|"Permitted"| D["open() succeeds,\nreturns a valid file descriptor"]
 ```
 
 ### Where authorization theory ends and this concept's mechanism begins

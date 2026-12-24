@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Filas de Mensagens e IPC Estruturada"
 summary: "Em vez de um buffer compartilhado bruto ou de um fluxo de bytes indiferenciado, o kernel gerencia mensagens discretas e tipadas, com as suas próprias garantias de entrega e ordem. Isso troca a velocidade bruta da memória compartilhada por segurança, já que o kernel media todo acesso em vez de confiar que os processos se coordenem corretamente por conta própria."
 ---
@@ -29,9 +29,9 @@ Como o kernel toca e gerencia cada mensagem da fila (alocando espaço para ela, 
 
 ```mermaid
 flowchart LR
-    P1["Processo produtor"] -->|send(msg, prioridade)| Q["Fila de mensagens do kernel\n(ordenada por chegada + prioridade)"]
-    Q -->|receive(): retorna uma\nmensagem completa| C1["Processo consumidor A"]
-    Q -->|receive(type=X): só\nmensagens do tipo X| C2["Processo consumidor B"]
+    P1["Processo produtor"] -->|"send(msg, prioridade)"| Q["Fila de mensagens do kernel\n(ordenada por chegada + prioridade)"]
+    Q -->|"receive(): retorna uma\nmensagem completa"| C1["Processo consumidor A"]
+    Q -->|"receive(type=X): só\nmensagens do tipo X"| C2["Processo consumidor B"]
 ```
 
 ### Prioridade e recebimento seletivo: capacidades que nem pipes nem memória compartilhada oferecem diretamente

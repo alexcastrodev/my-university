@@ -146,21 +146,21 @@ sequenceDiagram
     participant U2 as Usuário B
     participant DB as BD de Inventário<br/>(1 quarto restante, version=42)
 
-    U1->>DB: BEGIN; lê linha (99/100, v42)
-    U2->>DB: BEGIN; lê linha (99/100, v42)
+    U1->>DB: BEGIN, lê linha (99/100, v42)
+    U2->>DB: BEGIN, lê linha (99/100, v42)
     Note over U1,U2: ambos veem um quarto disponível
 
     U1->>DB: UPDATE ... SET total_reserved=100, version=43<br/>WHERE version=42
     DB-->>U1: 1 linha afetada
-    U1->>DB: INSERT reservation (chave idempotência); COMMIT
+    U1->>DB: INSERT reservation (chave idempotência), COMMIT
     DB-->>U1: 201 Confirmado
 
     U2->>DB: UPDATE ... SET total_reserved=100, version=43<br/>WHERE version=42
     DB-->>U2: 0 linhas afetadas (versão mudou)
     Note over U2,DB: CHECK (total_reserved <= total_inventory)<br/>também teria rejeitado esta escrita
-    U2->>DB: ROLLBACK; tenta ler de novo
+    U2->>DB: ROLLBACK, tenta ler de novo
     DB-->>U2: 0 disponível
-    U2-->>U2: 409 Esgotado — mostre, não tente para sempre
+    U2-->>U2: 409 Esgotado: mostre, não tente para sempre
 ```
 
 ## Leituras Rápidas, Escritas Lentas: Dividindo os Caminhos

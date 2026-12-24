@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Learning Objectives
 
@@ -42,11 +42,11 @@ Notice `exec(stmt, env)` in the `WhileStmt` case — the function calls itself a
 
 ```mermaid
 flowchart TB
-    A["exec(WhileStmt, env)"] --> B{eval(cond, env)}
-    B -->|true| C["exec(body, env)"]
-    C --> D["exec(WhileStmt, env) — same node, recurse"]
+    A["exec(WhileStmt, env)"] --> B{"eval(cond, env)"}
+    B -->|"true"| C["exec(body, env)"]
+    C --> D["exec(WhileStmt, env): same node, recurse"]
     D --> B
-    B -->|false| E["return — loop is done"]
+    B -->|"false"| E["return: loop is done"]
 ```
 
 ### Contrast with the machine-code level

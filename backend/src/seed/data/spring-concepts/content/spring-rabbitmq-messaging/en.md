@@ -1,6 +1,6 @@
 ---
-version: 1.1
-updatedAt: 2026-12-23
+version: 1.2
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -52,10 +52,10 @@ exchanges or routing keys at all.
 ```mermaid
 flowchart LR
     P[Producer] -->|"convertAndSend(exchange, routingKey, order)"| X{{"Exchange<br/>tacocloud.orders"}}
-    X -->|"binding: kitchens.central"| Q1[(Queue<br/>kitchen.central)]
-    X -->|"binding: kitchens.#"| Q2[(Queue<br/>audit.all-orders)]
-    Q1 --> C1[@RabbitListener]
-    Q2 --> C2[@RabbitListener]
+    X -->|"binding: kitchens.central"| Q1[("Queue<br/>kitchen.central")]
+    X -->|"binding: kitchens.#"| Q2[("Queue<br/>audit.all-orders")]
+    Q1 --> C1["@RabbitListener"]
+    Q2 --> C2["@RabbitListener"]
 ```
 
 That indirection is the whole point. The producer's call is unchanged whether

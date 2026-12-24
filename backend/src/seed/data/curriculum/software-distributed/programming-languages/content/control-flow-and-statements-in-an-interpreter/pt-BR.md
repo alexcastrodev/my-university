@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Fluxo de Controle e Statements num Interpretador"
 summary: "Um `if` ou um `while` não é um caso mágico especial para um interpretador, é mais um tipo de nó de AST cuja regra de avaliação decide quais dos seus filhos avaliar, e quantas vezes, inteiramente em termos de maquinaria já construída."
 ---
@@ -44,11 +44,11 @@ Repare em `exec(stmt, env)` no caso `WhileStmt`, a função chama a si mesma de 
 
 ```mermaid
 flowchart TB
-    A["exec(WhileStmt, env)"] --> B{eval(cond, env)}
-    B -->|true| C["exec(body, env)"]
+    A["exec(WhileStmt, env)"] --> B{"eval(cond, env)"}
+    B -->|"true"| C["exec(body, env)"]
     C --> D["exec(WhileStmt, env): mesmo nó, recursa"]
     D --> B
-    B -->|false| E["return: laço terminado"]
+    B -->|"false"| E["return: laço terminado"]
 ```
 
 ### Contraste com o nível de código de máquina

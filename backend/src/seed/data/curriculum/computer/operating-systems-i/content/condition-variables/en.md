@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Learning Objectives
 
@@ -39,11 +39,11 @@ sequenceDiagram
     participant C as Consumer thread
     P->>L: acquire(lock)
     P->>L: while (buffer full) wait(notFull, lock)
-    P->>L: add item; signal(notEmpty)
+    P->>L: add item, signal(notEmpty)
     P->>L: release(lock)
     C->>L: acquire(lock)
     C->>L: while (buffer empty) wait(notEmpty, lock)
-    C->>L: remove item; signal(notFull)
+    C->>L: remove item, signal(notFull)
     C->>L: release(lock)
 ```
 

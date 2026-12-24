@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 title: Vetores e Operações com Vetores
 summary: Um vetor em ℝⁿ é uma lista ordenada de n números reais; soma e multiplicação por escalar são definidas componente a componente, herdando as propriedades algébricas dos números reais, e a imagem geométrica (setas) é uma ajuda à intuição, não uma restrição.
 ---
@@ -73,8 +73,8 @@ Para n = 2 (e n = 3), um vetor tem um significado geométrico genuíno: desenhe 
 
 ```mermaid
 graph LR
-    O(("origem (0,0)")) -->|x = (3,1)| X(("(3,1)"))
-    O -->|y = (1,2)| Y(("(1,2)"))
+    O(("origem (0,0)")) -->|"x = (3,1)"| X(("(3,1)"))
+    O -->|"y = (1,2)"| Y(("(1,2)"))
     O -.->|"x + y = (4,3)"| S(("(4,3)"))
 ```
 

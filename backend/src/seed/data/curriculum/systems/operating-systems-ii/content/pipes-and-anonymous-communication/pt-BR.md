@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Pipes e Comunicação Anônima"
 summary: "O operador | do shell conecta a saída padrão de um processo diretamente à entrada padrão de outro por meio de um buffer de bytes gerenciado pelo kernel: a forma de IPC mais simples, mais antiga e ainda mais comum em qualquer sistema tipo Unix."
 ---
@@ -32,10 +32,10 @@ flowchart LR
     subgraph Before fork
         P["Processo pai\nchama pipe()\nfd[0]=leitura, fd[1]=escrita"]
     end
-    P -->|fork| C1["Pai depois do fork\nmantém fd[1] (escrita)\nfecha fd[0]"]
-    P -->|fork| C2["Filho depois do fork\nmantém fd[0] (leitura)\nfecha fd[1]"]
-    C1 -->|write(fd1, ...)| K["Buffer de pipe do kernel\n(tamanho fixo, FIFO)"]
-    K -->|read(fd0, ...)| C2
+    P -->|"fork"| C1["Pai depois do fork\nmantém fd[1] (escrita)\nfecha fd[0]"]
+    P -->|"fork"| C2["Filho depois do fork\nmantém fd[0] (leitura)\nfecha fd[1]"]
+    C1 -->|"write(fd1, ...)"| K["Buffer de pipe do kernel\n(tamanho fixo, FIFO)"]
+    K -->|"read(fd0, ...)"| C2
 ```
 
 ### O operador `|` do shell: exatamente este mecanismo, automatizado

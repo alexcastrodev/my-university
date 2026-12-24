@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-09-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Listas de Controle de Acesso e Permissões Unix"
 summary: "Uma lista de controle de acesso anexa a cada objeto a lista exata de sujeitos autorizados a tocá-lo e como: os bits de permissão de leitura/escrita/execução do Unix são uma versão deliberadamente simplificada e de três grupos dessa ideia, e o mecanismo concreto que o SO usa para impor as políticas de autorização já discutidas de forma abstrata em outros lugares."
 ---
@@ -46,9 +46,9 @@ Uma ACL (ou os bits de permissão do Unix) só é significativa se for de fato v
 
 ```mermaid
 flowchart TB
-    A["Processo chama open(\"secret.txt\", O_RDWR)"] --> B{"Kernel verifica:\no uid/gid do processo\nchamador casa com os bits de\npermissão de dono/grupo do arquivo?"}
-    B -->|Permissão negada| C["open() falha,\nretorna -EACCES"]
-    B -->|Permitido| D["open() tem sucesso,\nretorna um descritor de arquivo válido"]
+    A["Processo chama open(#quot;secret.txt#quot;, O_RDWR)"] --> B{"Kernel verifica:\no uid/gid do processo\nchamador casa com os bits de\npermissão de dono/grupo do arquivo?"}
+    B -->|"Permissão negada"| C["open() falha,\nretorna -EACCES"]
+    B -->|"Permitido"| D["open() tem sucesso,\nretorna um descritor de arquivo válido"]
 ```
 
 ### Onde a teoria de autorização termina e o mecanismo deste conceito começa
