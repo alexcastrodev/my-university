@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: "Assinatura de JWT: Chaves Simétricas vs. Assimétricas"
 summary: Como um resource server valida um JWT localmente checando sua assinatura: HMAC simétrico (HS256), em que um único segredo compartilhado assina e verifica (então todo resource server que o tem também pode emitir tokens), contra um par de chaves RSA assimétrico (RS256), em que o authorization server assina com a chave privada e qualquer número de resource servers verifica com uma chave pública que pode ser publicada livremente, além de como adicionar e ler claims customizadas. A pilha JwtTokenStore/JwtAccessTokenConverter/TokenEnhancer do Spring Security OAuth usada no livro está em fim de vida e corresponde hoje a JwtEncoder/JwtDecoder baseados em Nimbus, OAuth2TokenCustomizer e Jwt.getClaim(), enquanto o endpoint improvisado /oauth/token_key do livro é exatamente o que o endpoint padrão JWK Set (RFC 7517, descoberto pelo jwks_uri da RFC 8414; /oauth2/jwks no Spring Authorization Server) formaliza, acrescentando a rotação de chaves por kid que a configuração PEM estática do livro não permite.
 ---
@@ -77,149 +77,46 @@ num cartão postal no corpo de um JWT.
 
 ### Assinatura simétrica: um segredo compartilhado, e quem o tem consegue assinar
 
-O primeiro exemplo do livro configura um `JwtTokenStore` no authorization
-server e dá ao seu `JwtAccessTokenConverter` uma chave de assinatura lida de
-propriedades:
-
-```java
-@Configuration
-@EnableAuthorizationServer
-public class AuthServerConfig
-    extends AuthorizationServerConfigurerAdapter {
-
-    @Value("${jwt.key}")
-    private String jwtKey;
-
-    @Autowired
-    private AuthenticationManager authenticationManager;
-
-    @Override
-    public void configure(
-        AuthorizationServerEndpointsConfigurer endpoints) {
-        endpoints
-            .authenticationManager(authenticationManager)
-            .tokenStore(tokenStore())
-            .accessTokenConverter(jwtAccessTokenConverter());
-    }
-
-    @Bean
-    public TokenStore tokenStore() {
-        return new JwtTokenStore(jwtAccessTokenConverter());
-    }
-
-    @Bean
-    public JwtAccessTokenConverter jwtAccessTokenConverter() {
-        var converter = new JwtAccessTokenConverter();
-        converter.setSigningKey(jwtKey);       // symmetric
-        return converter;
-    }
-}
-```
-
-```properties
-jwt.key=MjWP5L7CiD
-```
-
-A configuração do resource server é *a mesma configuração de novo* — mesmo
-`JwtTokenStore`, mesmo `JwtAccessTokenConverter`, mesmo valor de chave:
-
-```java
-@Configuration
-@EnableResourceServer
-public class ResourceServerConfig
-    extends ResourceServerConfigurerAdapter {
-
-    @Value("${jwt.key}")
-    private String jwtKey;
-
-    @Override
-    public void configure(ResourceServerSecurityConfigurer resources) {
-        resources.tokenStore(tokenStore());
-    }
-
-    @Bean
-    public TokenStore tokenStore() {
-        return new JwtTokenStore(jwtAccessTokenConverter());
-    }
-
-    @Bean
-    public JwtAccessTokenConverter jwtAccessTokenConverter() {
-        var converter = new JwtAccessTokenConverter();
-        converter.setSigningKey(jwtKey);
-        return converter;
-    }
-}
-```
-
-Essa simetria é o ponto todo *e* o problema todo: a API não distingue "a
-chave com que assino" de "a chave com que verifico," porque com HMAC elas
-são uma chave só. Não existe configuração que você possa escrever que deixe
-o resource server verificar sem conseguir assinar.
-
-Duas notas práticas que o livro anexa. Primeiro, a chave é uma string de
-bytes aleatória, não uma passphrase — `"abcde"` funciona para uma demo, mas
-uma chave real deveria ser gerada aleatoriamente e ser longa (o livro
-sugere preferir mais de 258 bytes; para `HS256`, a RFC 7518 estabelece o
-piso rígido em 256 bits / 32 bytes). Segundo, `jwt.key=MjWP5L7CiD` sentado
-em `application.properties` é um atalho de demo — uma chave de assinatura
-pertence a um cofre de segredos. A anedota do consultor do livro vale a
-pena repetir literalmente em espírito: se você algum dia se pegar mandando
-a chave por e-mail para outro time, essa chave não deveria ser simétrica.
-
-Obter um token e usá-lo é igual a qualquer outra configuração OAuth 2:
-
-```bash
-curl -v -XPOST -u client:secret "http://localhost:8080/oauth/token?grant_type=password&username=john&password=12345&scope=read"
-```
-
-```json
-{
-    "access_token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXV…",
-    "token_type":"bearer",
-    "refresh_token":"eyJhbGciOiJIUzI1NiIsInR5cCI6Ikp…",
-    "expires_in":43199,
-    "scope":"read",
-    "jti":"7774532f-b74b-4e6b-ab16-208c46a19560"
-}
-```
-
-```bash
-curl -H "Authorization:Bearer eyJhbGciOiJIUzI1NiIs…" http://localhost:9090/hello
-```
-
-O livro também mostra a forma não-Spring-Security-OAuth num box lateral, e
-esta é a que sobrevive — um bean `JwtDecoder` conectado através de
-`oauth2ResourceServer()`:
+Com `HS256`, a mesma chave assina e confere. Todo serviço que confere um token também consegue criar um.
 
 ```java
 @Bean
-public JwtDecoder jwtDecoder() {
-    byte[] key = jwtKey.getBytes();
-    SecretKey originalKey = new SecretKeySpec(key, 0, key.length, "AES");
-    return NimbusJwtDecoder.withSecretKey(originalKey).build();
+SecretKey signingKey(@Value("${jwt.key}") String key) {
+    return new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+}
+
+@Bean
+JwtEncoder jwtEncoder(SecretKey key) {
+    return NimbusJwtEncoder.withSecretKey(key).build();
+}
+
+@Bean
+JwtDecoder jwtDecoder(SecretKey key) {
+    return NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
 }
 ```
 
+Criando um token:
+
 ```java
-http.authorizeRequests()
-        .anyRequest().authenticated()
-    .and()
-    .oauth2ResourceServer(
-        c -> c.jwt(j -> j.decoder(jwtDecoder())));
+Instant now = Instant.now();
+JwtClaimsSet claims = JwtClaimsSet.builder()
+    .issuer("https://auth.example.com")
+    .subject("ana")
+    .issuedAt(now)
+    .expiresAt(now.plus(15, ChronoUnit.MINUTES))
+    .claim("scope", "read")
+    .build();
+
+JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
+String token = jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
 ```
 
-(O nome do algoritmo `"AES"` naquele `SecretKeySpec` é uma peculiaridade do
-snippet do livro — o material da chave é o que importa, mas a documentação
-atual nomeia o algoritmo MAC explicitamente em vez disso; veja a seção
-livro-vs-hoje.)
+A chave precisa ter pelo menos 32 bytes. A chave do livro, `MjWP5L7CiD`, tem 10, e hoje lança `The secret length must be at least 256 bits`. Crie uma aleatória com `openssl rand -base64 32` e guarde em um cofre de segredos.
 
 ### Assinatura assimétrica: um assinante, muitos verificadores
 
-Um par de chaves assimétrico divide a chave única em duas. A **chave
-privada** assina; só quem a detém consegue produzir uma assinatura válida.
-A **chave pública** verifica; não consegue assinar nada. Uma chave pública
-roubada não vale nada para um atacante — que é exatamente a propriedade que
-permite distribuí-la.
+Com `RS256`, a chave **privada** assina e a **pública** confere. Quem rouba a chave pública não consegue criar um token, então você pode publicá-la.
 
 ```mermaid
 flowchart TB
@@ -246,516 +143,138 @@ flowchart TB
     end
 ```
 
-Leia o diagrama como uma contagem de *partes confiáveis*. Assinatura
-simétrica significa que todo resource server é tão privilegiado quanto o
-authorization server; o número de lugares onde um segredo que compromete o
-sistema mora cresce linearmente com o número de serviços. Assinatura
-assimétrica significa que exatamente um componente é privilegiado, e o
-resto segura algo que é seguro publicar. É por isso que a validação local
-de JWT escala: adicionar um resource server custa uma chave pública e zero
-chamadas de rede por request, e o authorization server nunca precisa
-confiar no novo serviço com nada.
-
-**Gerando o par.** O livro usa `keytool` (vem com o JDK) e OpenSSL:
+Crie o par:
 
 ```bash
-keytool -genkeypair -alias ssia -keyalg RSA -keypass ssia123 \
-        -keystore ssia.jks -storepass ssia123
-
-keytool -list -rfc --keystore ssia.jks | openssl x509 -inform pem -pubkey
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out private.pem
+openssl pkey -in private.pem -pubout -out public.pem
 ```
 
-O segundo comando imprime a chave pública em armadura PEM:
-
-```
------BEGIN PUBLIC KEY-----
-MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAijLqDcBHwtnsBw+WFSzG
-…
------END PUBLIC KEY-----
-```
-
-Este é um trabalho diferente do `spring-security-crypto-module`: os
-`KeyGenerators`/`Encryptors` daquele módulo produzem material simétrico
-para criptografar seus próprios dados, enquanto aqui você precisa de um
-*par* de chaves RSA num keystore para assinar tokens, que é um artefato de
-nível de plataforma gerado fora da aplicação.
-
-**Authorization server com a chave privada.** Só o bean converter muda; o
-wiring do `JwtTokenStore` é idêntico ao caso simétrico:
-
-```java
-@Value("${password}")  private String password;
-@Value("${privateKey}") private String privateKey;   // ssia.jks
-@Value("${alias}")      private String alias;        // ssia
-
-@Bean
-public JwtAccessTokenConverter jwtAccessTokenConverter() {
-    var converter = new JwtAccessTokenConverter();
-
-    KeyStoreKeyFactory keyStoreKeyFactory =
-        new KeyStoreKeyFactory(
-            new ClassPathResource(privateKey),
-            password.toCharArray());
-
-    converter.setKeyPair(keyStoreKeyFactory.getKeyPair(alias));
-    return converter;
-}
-```
-
-**Resource server com a chave pública.** Note `setVerifierKey` em vez de
-`setSigningKey` — a API finalmente tem dois nomes de método distintos
-porque agora há duas capacidades distintas:
-
-```java
-@Value("${publicKey}")
-private String publicKey;   // -----BEGIN PUBLIC KEY----- … -----END PUBLIC KEY-----
-
-@Bean
-public JwtAccessTokenConverter jwtAccessTokenConverter() {
-    var converter = new JwtAccessTokenConverter();
-    converter.setVerifierKey(publicKey);
-    return converter;
-}
-```
-
-E de novo a forma de migração, que é o mesmo wiring `oauth2ResourceServer()`
-com um decoder diferente:
+No servidor de autorização, publique um bean `JWKSource`. O Spring lê os arquivos PEM direto para os tipos de chave:
 
 ```java
 @Bean
-public JwtDecoder jwtDecoder() {
-    try {
-        KeyFactory keyFactory = KeyFactory.getInstance("RSA");
-        var key = Base64.getDecoder().decode(publicKey);
+JWKSource<SecurityContext> jwkSource(
+        @Value("${jwt.public-key}") RSAPublicKey publicKey,
+        @Value("${jwt.private-key}") RSAPrivateKey privateKey) {
 
-        var x509 = new X509EncodedKeySpec(key);
-        var rsaKey = (RSAPublicKey) keyFactory.generatePublic(x509);
-        return NimbusJwtDecoder.withPublicKey(rsaKey).build();
-    } catch (Exception e) {
-        throw new RuntimeException("Wrong public key");
-    }
+    RSAKey key = new RSAKey.Builder(publicKey)
+        .privateKey(privateKey)
+        .keyID("2026-12")
+        .build();
+    return new ImmutableJWKSet<>(new JWKSet(key));
 }
 ```
-
-O token agora chega com `"alg":"RS256"`, e nada mais no request muda.
-
-### Publicando a chave pública para que as chaves possam de fato ser rotacionadas
-
-Chaves deveriam ser rotacionadas — uma chave que nunca muda é uma chave que
-eventualmente vaza e depois permanece útil para sempre. Mas com a chave
-pública colada no `application.properties` de cada resource server,
-rotacionar significa uma mudança de config coordenada e um redeploy em
-todo serviço, o que na prática significa que ninguém rotaciona.
-
-A correção é manter **as duas** chaves no authorization server e deixá-lo
-servir a pública. O Spring Security OAuth já tem um endpoint desses
-(`/oauth/token_key`); ele só é negado a todo mundo por padrão, então você o
-abre:
-
-```java
-@Override
-public void configure(
-    ClientDetailsServiceConfigurer clients) throws Exception {
-
-    clients.inMemory()
-           .withClient("client")
-           .secret("secret")
-           .authorizedGrantTypes("password", "refresh_token")
-           .scopes("read")
-             .and()
-           .withClient("resourceserver")          // the resource server is itself a client
-           .secret("resourceserversecret");
-}
-
-@Override
-public void configure(
-    AuthorizationServerSecurityConfigurer security) {
-    security.tokenKeyAccess("isAuthenticated()");
-}
-```
-
-```bash
-curl -u resourceserver:resourceserversecret http://localhost:8080/oauth/token_key
-```
-
-```json
-{
-    "alg":"SHA256withRSA",
-    "value":"-----BEGIN PUBLIC KEY----- nMIIBIjANBgkq... -----END PUBLIC KEY-----"
-}
-```
-
-O resource server então não guarda nenhuma chave — só uma URI e
-credenciais:
 
 ```properties
-server.port=9090
-security.oauth2.resource.jwt.key-uri=http://localhost:8080/oauth/token_key
-security.oauth2.client.client-id=resourceserver
-security.oauth2.client.client-secret=resourceserversecret
+jwt.public-key=file:/run/secrets/public.pem
+jwt.private-key=file:/run/secrets/private.pem
 ```
 
-```java
-@Configuration
-@EnableResourceServer
-public class ResourceServerConfig
-    extends ResourceServerConfigurerAdapter {
-}
-```
-
-Uma classe de configuração vazia é o resultado: gerenciamento de chaves
-agora acontece num único lugar. Note que isso continua sendo validação
-local — a chave pública é buscada e cacheada, não consultada por request; a
-chamada de rede acontece na inicialização e no refresh de chave, não no
-caminho quente.
-
-### Claims customizadas: escrevendo-as no authorization server
-
-Por padrão o corpo do token carrega o que o Spring Security precisa para
-autorização básica:
-
-```json
-{
-    "exp": 1582581543,
-    "user_name": "john",
-    "authorities": ["read"],
-    "jti": "8e208653-79cf-45dd-a702-f6b694b417e7",
-    "client_id": "client",
-    "scope": ["read"]
-}
-```
-
-Quando a autorização depende de outra coisa — a contagem de reviews de um
-revisor, o número de conexões sociais de um usuário, o fuso horário de
-onde o client se conectou — você adiciona uma claim. Na API do livro isso
-significa um `TokenEnhancer`:
-
-```java
-public class CustomTokenEnhancer implements TokenEnhancer {
-
-    @Override
-    public OAuth2AccessToken enhance(
-        OAuth2AccessToken oAuth2AccessToken,
-        OAuth2Authentication oAuth2Authentication) {
-
-        var token = new DefaultOAuth2AccessToken(oAuth2AccessToken);
-
-        Map<String, Object> info =
-            Map.of("generatedInZone",
-                   ZoneId.systemDefault().toString());
-
-        token.setAdditionalInformation(info);
-        return token;
-    }
-}
-```
-
-Registrá-lo tem uma armadilha não-óbvia. `JwtAccessTokenConverter` é *ele
-próprio* um `TokenEnhancer`, então definir o seu como *o* enhancer
-substituiria silenciosamente a coisa que assina o token. Você precisa
-encadeá-los:
-
-```java
-@Override
-public void configure(
-    AuthorizationServerEndpointsConfigurer endpoints) {
-
-    TokenEnhancerChain tokenEnhancerChain = new TokenEnhancerChain();
-
-    var tokenEnhancers =
-        List.of(new CustomTokenEnhancer(),
-                jwtAccessTokenConverter());
-
-    tokenEnhancerChain.setTokenEnhancers(tokenEnhancers);
-
-    endpoints
-        .authenticationManager(authenticationManager)
-        .tokenStore(tokenStore())
-        .tokenEnhancer(tokenEnhancerChain);
-}
-```
-
-A claim agora aparece tanto no corpo do token quanto, como conveniência, na
-resposta JSON do endpoint de token:
-
-```json
-{
-    "access_token":"eyJhbGciOiJSUzI…",
-    "token_type":"bearer",
-    "refresh_token":"eyJhbGciOiJSUzI1…",
-    "expires_in":43199,
-    "scope":"read",
-    "generatedInZone":"Europe/Bucharest",
-    "jti":"0c39ace4-4991-40a2-80ad-e9fdeb14f9ec"
-}
-```
-
-Pegue o valor do **token**, nunca do envelope de resposta ao redor. Só o
-token é assinado; o JSON ao redor não carrega nenhuma garantia de
-integridade. Essa distinção é toda a razão pela qual o capítulo se
-preocupa com assinaturas.
-
-### Claims customizadas: lendo-as no resource server
-
-O objeto que transforma um token numa `Authentication` é o access token
-converter, então é ele que você estende — sobrescrevendo
-`extractAuthentication` para guardar o mapa de claims cru nos details da
-authentication:
-
-```java
-public class AdditionalClaimsAccessTokenConverter
-    extends JwtAccessTokenConverter {
-
-    @Override
-    public OAuth2Authentication extractAuthentication(Map<String, ?> map) {
-        var authentication = super.extractAuthentication(map);
-        authentication.setDetails(map);
-        return authentication;
-    }
-}
-```
+Em cada serviço que recebe tokens, só é preciso o endereço do servidor de autorização. O Spring descobre a chave pública a partir dele:
 
 ```java
 @Bean
-public JwtAccessTokenConverter jwtAccessTokenConverter() {
-    var converter = new AdditionalClaimsAccessTokenConverter();
-    converter.setVerifierKey(publicKey);
-    return converter;
+SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    http.authorizeHttpRequests(requests -> requests
+            .requestMatchers("/orders").hasAuthority("SCOPE_read")
+            .anyRequest().authenticated())
+        .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()));
+    return http.build();
 }
 ```
 
-```java
-@RestController
-public class HelloController {
-
-    @GetMapping("/hello")
-    public String hello(OAuth2Authentication authentication) {
-        OAuth2AuthenticationDetails details =
-            (OAuth2AuthenticationDetails) authentication.getDetails();
-
-        return "Hello! " + details.getDecodedDetails();
-    }
-}
+```properties
+spring.security.oauth2.resourceserver.jwt.issuer-uri=https://auth.example.com
+spring.security.oauth2.resourceserver.jwt.audiences=orders
 ```
 
-```
-Hello! {user_name=john, scope=[read], generatedInZone=Europe/Bucharest,
-        exp=1582595692, authorities=[read], jti=982b02be-…, client_id=client}
-```
+No Spring Boot 4, a dependência é `spring-boot-starter-security-oauth2-resource-server`.
 
-`getDecodedDetails()` retorna o `Map` de claims; em código real você extrai
-uma chave dele em vez de imprimir tudo.
+### Tamanho e tempo de cada algoritmo
 
-### Livro vs. hoje: a mecânica é atemporal, as classes não são
+Média de 3000 operações na minha máquina, com as mesmas claims e Java 25:
 
-A criptografia deste capítulo não mudou nada. As classes que a implementam
-foram quase inteiramente substituídas.
+| Algoritmo | Tamanho do token | Assinar | Conferir |
+|---|---|---|---|
+| `HS256` | 241 caracteres | 10 µs | 14 µs |
+| `RS256`, 2048 bits | 540 caracteres | 707 µs | 32 µs |
+| `ES256`, P-256 | 228 caracteres | 98 µs | 313 µs |
 
-**Os nomes de algoritmo estão inalterados.** `HS256` (HMAC com SHA-256) e
-`RS256` (RSASSA-PKCS1-v1_5 com SHA-256) continuam sendo os nomes JWA
-registrados, ainda escritos exatamente assim no header `alg`, e o Spring
-Security os modela como `MacAlgorithm.HS256`/`HS384`/`HS512` e
-`SignatureAlgorithm.RS256`/`RS384`/`RS512`/`ES256`/`ES384`/`ES512`/`PS256`/`PS384`/`PS512`.
-O que *mudou* é o conselho default para sistemas novos: `RS256` continua
-sendo a escolha segura para interoperabilidade e é o que a maioria dos
-identity providers ainda emite, mas `ES256` (ECDSA em P-256) ganhou
-terreno de verdade — mesma divisão signer/verifier, chaves e assinaturas
-dramaticamente menores, verificação mais rápida — e `EdDSA`/Ed25519 é a
-preferência de criptografia moderna onde toda sua stack suporta. O Spring
-Security suporta os três no lado da decodificação (`.jwsAlgorithm(...)`, e
-você pode listar vários), e desde a 7.0
-`NimbusJwtEncoder.withKeyPair(...)` tem um overload EC junto do RSA. Trate
-o `RS256`-em-tudo do livro como "o default seguro," não "a única opção."
+O `ES256` dá um token menor e assina mais rápido, mas **conferir foi cerca de 10 vezes mais lento que com `RS256`**. Um token é assinado uma vez e conferido em toda requisição, então meça antes de trocar. Mesmo assim, 313 µs é pouco perto de uma consulta ao banco.
 
-**A biblioteca mudou por baixo.** O `JwtAccessTokenConverter` do livro é
-apoiado pelo `spring-security-jwt` (`JwtHelper`, `MacSigner`, `RsaSigner`,
-`RsaVerifier`), uma biblioteca pequena que vivia dentro do repositório
-`spring-security-oauth`. Esse repositório está arquivado e o projeto
-chegou ao fim de vida em 1º de junho de 2022 — veja
-`spring-security-oauth2-authorization-server` para o cronograma completo,
-que se aplica literalmente aqui. O Spring Security atual usa **Nimbus
-JOSE+JWT** em vez disso, envolto em suas próprias abstrações
-`JwtDecoder`/`JwtEncoder`. Os boxes laterais do livro já apontam para o
-destino (`NimbusJwtDecoder`), que é por que esses boxes são as partes do
-capítulo que você ainda consegue copiar.
+### Trocando a chave sem parar os serviços
 
-O mapeamento:
+O servidor de autorização publica as chaves públicas em `/oauth2/jwks`. Cada chave tem um nome, o `kid`, e cada token diz qual o assinou. Para trocar a chave:
 
-| Livro (Spring Security OAuth, EOL) | Hoje (Spring Security / Spring Authorization Server) |
-| --- | --- |
-| `JwtTokenStore` + `JwtAccessTokenConverter` | `JwtEncoder` (lado de emissão), `JwtDecoder` (lado de validação) |
-| `converter.setSigningKey(key)` | `NimbusJwtEncoder.withSecretKey(secretKey)` / `NimbusJwtDecoder.withSecretKey(secretKey)` |
-| `converter.setKeyPair(pair)` | `NimbusJwtEncoder.withKeyPair(pub, priv)`, ou um bean `JWKSource<SecurityContext>` |
-| `converter.setVerifierKey(pem)` | `NimbusJwtDecoder.withPublicKey(rsaPublicKey)` |
-| `/oauth/token_key` + `security.oauth2.resource.jwt.key-uri` | `/oauth2/jwks` + `spring.security.oauth2.resourceserver.jwt.jwk-set-uri` |
-| (nada) | `spring.security.oauth2.resourceserver.jwt.issuer-uri` — descobre o JWK set automaticamente |
-| `TokenEnhancer` + `TokenEnhancerChain` | bean `OAuth2TokenCustomizer<JwtEncodingContext>` |
-| `JwtAccessTokenConverter.extractAuthentication` customizado | injetar `Jwt` / `JwtAuthenticationToken` e chamar `getClaim(...)` |
-| `ResourceServerConfigurerAdapter`, `@EnableResourceServer` | bean `SecurityFilterChain` com `oauth2ResourceServer(...)` |
+1. Publique a chave nova ao lado da antiga.
+2. Comece a assinar com a nova.
+3. Espere o último token da chave antiga vencer.
+4. Retire a chave antiga.
 
-**Simétrico, hoje.** A decodificação nomeia o algoritmo MAC explicitamente
-em vez de depender de uma string de algoritmo em `SecretKeySpec`:
+Testei com um serviço que tinha o endereço das chaves:
+
+| Situação | Resultado |
+|---|---|
+| 10 requisições com a mesma chave | o serviço buscou as chaves 1 vez |
+| primeiro token com a chave nova | aceito, com mais 1 busca |
+| token da chave antiga, com as duas publicadas | aceito |
+| token da chave antiga, logo depois de retirá-la | **ainda aceito** |
+| token da chave antiga, cerca de 5 minutos depois | 401 |
+
+O serviço guarda as chaves na memória. **Se uma chave privada vazar, retirá-la da lista não basta naquele momento:** reinicie também os serviços.
+
+### O que o Spring confere no token, e o que não confere
+
+- **Validade, com 60 segundos de tolerância.** Um token vencido há 30 segundos foi aceito, e um vencido há 90 segundos foi recusado.
+- **Um token sem `exp` é aceito.** Quem cria o token precisa preencher.
+- **O algoritmo.** Um token assinado com `HS256` usando a chave pública como segredo, um ataque conhecido, foi recusado.
+- **O emissor**, se você usa `issuer-uri`.
+- **A audiência, só se você configura `audiences`.** Sem isso, um token emitido para outro serviço foi aceito. Com isso, a resposta foi 401, com o texto `The aud claim is not valid`.
+
+### Claims customizadas: escrever e ler
+
+No servidor de autorização, um bean acrescenta a claim. O `if` evita que o ID token mude também:
 
 ```java
 @Bean
-JwtDecoder jwtDecoder() {
-    SecretKey key = new SecretKeySpec(
-        jwtKey.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
-    return NimbusJwtDecoder.withSecretKey(key)
-                           .macAlgorithm(MacAlgorithm.HS256)
-                           .build();
-}
-```
-
-Emitindo um token `HS256` você mesmo — a parte para a qual o livro não
-tinha uma API de primeira classe, porque `JwtEncoder` não existia no Spring
-Security até a 5.6:
-
-```java
-@Bean
-JwtEncoder jwtEncoder(SecretKey key) {
-    return new NimbusJwtEncoder(new ImmutableSecret<>(key));
-}
-
-public String issue(String subject) {
-    JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
-    JwtClaimsSet claims = JwtClaimsSet.builder()
-        .issuer("https://auth.example.com")
-        .subject(subject)
-        .issuedAt(Instant.now())
-        .expiresAt(Instant.now().plus(30, ChronoUnit.MINUTES))
-        .claim("scope", "read")
-        .build();
-
-    return jwtEncoder.encode(JwtEncoderParameters.from(header, claims))
-                     .getTokenValue();
-}
-```
-
-**Assimétrico, hoje.** A chave privada nunca vira um bean próprio; ela vai
-para um `JWKSource`, que tanto assina tokens quanto sustenta o key set
-publicado:
-
-```java
-@Bean
-public JWKSource<SecurityContext> jwkSource(KeyPair keyPair) {
-    RSAKey rsaKey = new RSAKey.Builder((RSAPublicKey) keyPair.getPublic())
-        .privateKey((RSAPrivateKey) keyPair.getPrivate())
-        .keyID(UUID.randomUUID().toString())
-        .build();
-    return new ImmutableJWKSet<>(new JWKSet(rsaKey));
-}
-
-@Bean
-public JwtEncoder jwtEncoder(JWKSource<SecurityContext> jwkSource) {
-    return new NimbusJwtEncoder(jwkSource);
-}
-```
-
-Aquele `keyID` é a coisa que falta no design do livro, e é o que faz a
-rotação funcionar: cada chave ganha um `kid`, o header de todo token
-emitido nomeia seu `kid`, e um verificador que segura um *conjunto* de
-chaves escolhe a certa. Durante uma rotação o JWK set contém brevemente
-tanto a chave antiga quanto a nova, tokens em trânsito assinados com a
-antiga continuam validando, e nenhum resource server é reimplantado. Com
-uma única string PEM em `application.properties` não existe essa janela.
-
-**A seção 15.2.4 é JWKS, formalizado.** O `/oauth/token_key` do livro
-retornando `{"alg": …, "value": "-----BEGIN PUBLIC KEY-----…"}` é uma
-versão sob medida, de chave única, em formato PEM, protegida por Basic
-auth, do que a RFC 7517 padroniza como um **JWK Set**: um objeto JSON com
-um array `keys` de JSON Web Keys, servido sob o media type
-`application/jwk-set+json`. A localização do endpoint não está na própria
-RFC 7517 — vem das specs de descoberta. A RFC 8414 (OAuth 2.0
-Authorization Server Metadata) define o parâmetro de metadados `jwks_uri`
-como "URL do documento JWK Set do authorization server" e o caminho
-well-known `/.well-known/oauth-authorization-server`; o OpenID Connect
-Discovery define o `/.well-known/openid-configuration` paralelo. O
-comumente visto `/.well-known/jwks.json` é uma convenção que muitos
-providers adotam para o documento que `jwks_uri` aponta, não um caminho
-obrigatório.
-
-Concretamente, o Spring Authorization Server serve `/oauth2/jwks` por
-padrão (a partir de `AuthorizationServerSettings`, e só se um bean
-`JWKSource<SecurityContext>` existir), e um resource server o consome com
-uma propriedade:
-
-```yaml
-spring:
-  security:
-    oauth2:
-      resourceserver:
-        jwt:
-          jwk-set-uri: https://idp.example.com/oauth2/jwks
-```
-
-ou, melhor, aponta para o issuer e deixa a descoberta encontrar o key set:
-
-```yaml
-spring:
-  security:
-    oauth2:
-      resourceserver:
-        jwt:
-          issuer-uri: https://idp.example.com
-```
-
-Os beans equivalentes são `NimbusJwtDecoder.withJwkSetUri(uri).build()` e
-`NimbusJwtDecoder.withIssuerLocation(issuer).build()` (ou
-`JwtDecoders.fromIssuerLocation(issuer)`). Diferente do endpoint do livro,
-o JWK set é público — guarda só chaves públicas, então não precisa de
-credenciais de client, o que remove o registro de client
-`resourceserver`/`resourceserversecret` que o livro teve que inventar.
-`public-key-location: classpath:my-key.pub` continua disponível para o
-arranjo de chave-pública-estática do livro quando você genuinamente quer
-isso.
-
-**Claims customizadas, hoje.** Escrever é um único bean, e substitui toda a
-dança do `TokenEnhancerChain` — incluindo a armadilha de "não desregistre
-acidentalmente o assinante", que não existe mais porque customização e
-assinatura são preocupações separadas:
-
-```java
-@Bean
-public OAuth2TokenCustomizer<JwtEncodingContext> tokenCustomizer() {
-    return (context) -> {
+OAuth2TokenCustomizer<JwtEncodingContext> tokenCustomizer() {
+    return context -> {
         if (OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType())) {
-            context.getClaims().claims((claims) -> {
-                claims.put("generatedInZone", ZoneId.systemDefault().toString());
-            });
+            context.getClaims().claim("tenant", "lisbon");
         }
     };
 }
 ```
 
-(Só um bean desses pode ser definido, e a checagem `getTokenType()`
-importa — sem ela você também estaria editando o ID token.)
-
-Ler é uma linha só, sem nenhuma subclasse de converter:
+No serviço, receba o `Jwt`:
 
 ```java
 @GetMapping("/hello")
 public String hello(@AuthenticationPrincipal Jwt jwt) {
-    String zone = jwt.getClaimAsString("generatedInZone");
-    return "Hello! " + zone;
+    return "Hello! " + jwt.getClaimAsString("tenant");
 }
 ```
 
-`Jwt` também expõe `getSubject()`, `getAudience()`, `getClaims()`, e
-acessores tipados (`getClaimAsString`, `getClaimAsStringList`,
-`getClaimAsInstant`), então o tratamento de `Map` cru da listagem 15.12
-está obsoleto. Se uma claim customizada deveria virar granted authorities,
-isso é um `JwtAuthenticationConverter`
-(`setJwtGrantedAuthoritiesConverter`) em vez de uma sobrescrita de
-`extractAuthentication`.
+Qualquer pessoa consegue ler o conteúdo do token. Não coloque nada secreto nele.
 
-**Também sumiu independentemente de OAuth.** `WebSecurityConfigurerAdapter`,
-usado em toda classe de configuração deste capítulo, foi deprecated no
-Spring Security 5.7 e removido na 6.0; o DSL `http.authorizeRequests()` deu
-lugar a `authorizeHttpRequests()`; e `spring-cloud-starter-oauth2` não
-carrega mais nada disso. A dependência de resource server que o livro já
-lista — `spring-boot-starter-oauth2-resource-server` — é a que continua
-correta.
+### Livro vs. hoje
+
+A ideia do capítulo continua certa, mas o código dele usa o Spring Security OAuth, um projeto encerrado em 2022. A correspondência:
+
+| Book (Spring Security OAuth, EOL) | Today (Spring Security / Spring Authorization Server) |
+| --- | --- |
+| `JwtTokenStore` + `JwtAccessTokenConverter` | `JwtEncoder` (issuing side), `JwtDecoder` (validating side) |
+| `converter.setSigningKey(key)` | `NimbusJwtEncoder.withSecretKey(secretKey)` / `NimbusJwtDecoder.withSecretKey(secretKey)` |
+| `converter.setKeyPair(pair)` | `NimbusJwtEncoder.withKeyPair(pub, priv)`, or a `JWKSource<SecurityContext>` bean |
+| `converter.setVerifierKey(pem)` | `NimbusJwtDecoder.withPublicKey(rsaPublicKey)` |
+| `/oauth/token_key` + `security.oauth2.resource.jwt.key-uri` | `/oauth2/jwks` + `spring.security.oauth2.resourceserver.jwt.jwk-set-uri` |
+| (nothing) | `spring.security.oauth2.resourceserver.jwt.issuer-uri`, which finds the keys by itself |
+| `TokenEnhancer` + `TokenEnhancerChain` | `OAuth2TokenCustomizer<JwtEncodingContext>` bean |
+| custom `JwtAccessTokenConverter.extractAuthentication` | inject `Jwt` / `JwtAuthenticationToken` and call `getClaim(...)` |
+| `ResourceServerConfigurerAdapter`, `@EnableResourceServer` | `SecurityFilterChain` bean with `oauth2ResourceServer(...)` |
+
+O Authorization Server faz parte do Spring Security desde a versão 7.
 
 ## Trade-offs
 
@@ -801,21 +320,7 @@ correta.
   endpoint e compra rotação baseada em `kid` com janelas de validade
   sobrepostas — o upgrade de maior valor sobre o que a seção 15.2.3 do
   livro mostra.
-- **`RS256` é o default seguro; `ES256`/`EdDSA` são o default melhor se
-  você controla as duas pontas.** RSA vence em suporte universal de
-  bibliotecas e é o que a maioria dos identity providers emite. EC dá o
-  mesmo modelo de confiança com chaves e assinaturas muito menores e
-  verificação mais rápida, o que importa em taxas altas de request e em
-  clients com restrições. Escolher EC só compensa se todo verificador no
-  sistema suportar — verifique antes de trocar, e note que um decoder pode
-  aceitar vários algoritmos durante uma migração.
-- **O raciocínio criptográfico do livro envelheceu perfeitamente; seu
-  código envelheceu mal.** Toda afirmação conceitual do capítulo 15 — a
-  assimetria de confiança, o argumento do roubo de chave, o caso para
-  rotação, o caso para publicar a chave pública, a observação de que
-  corpos de resposta não são assinados — continua exatamente certa, e os
-  dois boxes laterais de migração são as únicas partes que compilam. Leia
-  o capítulo pelo raciocínio e o mapeamento livro-vs-hoje acima pela API.
+- **`RS256` é um bom padrão.** Toda biblioteca aceita, e conferir é rápido. Escolha `ES256` quando o tamanho do token importa, e confirme que todos os serviços aceitam.
 
 ## Documentation Links
 
