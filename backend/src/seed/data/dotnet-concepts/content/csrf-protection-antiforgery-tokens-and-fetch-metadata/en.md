@@ -1,242 +1,101 @@
 ---
-version: 1.0
-updatedAt: 2026-11-12
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Cross-site request forgery (CSRF) abuses the fact that a browser attaches your
-cookies to a request no matter which page started it. A page on
-`evil.example` can submit a form to `bank.example`, and the browser sends the
-bank's session cookie along. ASP.NET Core has two defenses: the antiforgery
-token (a cookie plus a hidden field that only a page of your own site can
-read) and, new in .NET 11, an automatic middleware that rejects cross-site
-form posts using the `Sec-Fetch-Site` and `Origin` headers the browser sets.
+You are logged in at the bank, and open another site. It has this:
 
-This concept explains both, which one has the last word when they disagree,
-how to open a deliberate exception (a webhook, a trusted partner site), and
-what neither protects. Every status code below comes from a test that sends
-the headers by hand to a real app on SDK 11.0.100.
+```html
+<!-- on evil.example -->
+<form action="https://bank.example/transfer" method="post">
+  <input type="hidden" name="to" value="eva">
+</form>
+<script>document.forms[0].submit()</script>
+```
+
+The browser sends the form **with your cookie of the bank**. For the server, it was you. This attack is called **CSRF**.
+
+I sent this same request to a new application, with a route that receives a form:
+
+| | Form of the site itself | Form of another site |
+|---|---|---|
+| .NET 11, without configuring anything | 200 | **400, blocked** |
+| .NET 10, without configuring anything | **500** | 500 |
+| Both, with `UseAntiforgery()` and the token | 200 | 400 |
 
 ## Use Cases
 
-- Securing a cookie-authenticated app that handles forms (Razor Pages, MVC,
-  Blazor static SSR, Minimal API `[FromForm]`).
-- Upgrading from .NET 10 and wondering why a cross-site form post now answers
-  400, or why the Blazor template stopped calling `UseAntiforgery()`.
-- Letting a payment provider or a partner site post to one endpoint without
-  turning protection off for the whole app.
-- Reviewing an API and deciding whether a JSON endpoint needs CSRF protection.
+- Any application with a login by cookie and forms.
+- Understanding a 400 or a 500 that appeared in a form.
+- Receiving a webhook from a payment service.
 
 ## Deep Dive
 
-### The attack and what the browser tells you
+I ran everything on .NET 10.0.16 and 11.0.1. I wrote the headers by hand, as a browser would send them.
 
-A forged request is a normal request with the victim's cookie, started by a
-page the victim happened to open. The server cannot tell it from a real one by
-the cookie alone. Browsers help with two request headers that page JavaScript
-cannot set or change (both are forbidden request headers):
+### Two protections
 
-- `Sec-Fetch-Site` says how the initiator relates to the target: `same-origin`,
-  `same-site` (same registrable domain, different origin, such as a sibling
-  subdomain), `cross-site`, or `none` (the user typed the URL or used a
-  bookmark).
-- `Origin` carries the initiator's origin on write requests and is the
-  fallback for browsers that predate Fetch Metadata.
+**1. The header of the browser** (.NET 11, turned on alone). The browser says where the request came from, in `Sec-Fetch-Site`, and the page cannot lie:
 
-A request with neither header is almost always a non-browser client (curl, a
-mobile app, a server calling your API). CSRF is a browser attack, so those are
-not the target.
+| `Sec-Fetch-Site` | Answer |
+|---|---|
+| `same-origin`: the site itself | 200 |
+| `cross-site`: another site | 400 |
+| `same-site`: a subdomain, such as `blog.shop.com` | 400 |
+| Without the header: `curl`, a mobile app | 200 |
 
-### The .NET 11 automatic check
+The last is on purpose: the attack needs a browser.
 
-`WebApplication.CreateBuilder` registers a CSRF middleware by default. It does
-not issue or validate tokens. It applies these rules in order, and the first
-match wins (per the
-[anti-request-forgery page](https://learn.microsoft.com/en-us/aspnet/core/security/anti-request-forgery)):
-
-1. Safe methods (`GET`, `HEAD`, `OPTIONS`, `TRACE`) pass.
-2. `Sec-Fetch-Site` of `same-origin` or `none` passes.
-3. A request whose `Origin` is allowed by the endpoint's CORS policy, when
-   that policy has `AllowCredentials()`, passes.
-4. Any other `Sec-Fetch-Site` value (`cross-site`, `same-site`) is denied.
-5. No `Sec-Fetch-Site` but an `Origin`: it must match the request's own
-   scheme, host and port.
-6. Neither header: allowed.
-
-The middleware only records a verdict. The 400 comes from whoever reads the
-form: a Minimal API endpoint with a `[FromForm]` parameter, an MVC action
-protected by antiforgery, a Blazor SSR endpoint, or code that reads
-`Request.Form`. The lab app has no `UseAntiforgery()` and one form endpoint,
-and the test client plays the browser:
+**2. The token** (all versions). Your page receives a secret in a hidden field. The other site can send your cookie, but cannot read the field.
 
 ```csharp
-app.MapPost("/transfer", ([FromForm] string to) => $"sent to {to}");
+builder.Services.AddAntiforgery();
+var app = builder.Build();
+app.UseAntiforgery();
 ```
 
-```text
-                                         status  reason
-no headers (curl)                          200   rule 6
-Sec-Fetch-Site: same-origin                200   rule 2
-Sec-Fetch-Site: none                       200   rule 2
-Sec-Fetch-Site: cross-site, Origin: evil   400   rule 4
-Sec-Fetch-Site: same-site                  400   rule 4
-Origin: https://evil.example only          400   rule 5
-Origin equal to the app's own origin       200   rule 5
-```
-
-Note `same-site`: a sibling subdomain such as `blog.example` posting to
-`app.example` is denied, because it is not the same origin. This is the case
-that catches a company with many subdomains sharing a parent cookie domain.
-
-### The antiforgery token
-
-The token system works differently: the server hands the page a token pair.
-One half lives in a cookie, the other in a hidden form field (or a header),
-and a forged request from another site can send the cookie but cannot read the
-field value. Turn it on with `AddAntiforgery()` and `app.UseAntiforgery()`.
-Razor Pages, MVC and Blazor forms render the field for you (`<AntiforgeryToken />`
-in Blazor); a script-driven page asks for it:
+Razor Pages, MVC and Blazor put the field in the form alone. With JavaScript, ask for the token:
 
 ```csharp
-app.MapGet("/token", (HttpContext ctx, IAntiforgery antiforgery) =>
-{
-    var tokens = antiforgery.GetAndStoreTokens(ctx);   // also sets the cookie
-    return Results.Ok(new TokenResponse(tokens.FormFieldName, tokens.RequestToken!));
-});
+app.MapGet("/token", (HttpContext context, IAntiforgery antiforgery) =>
+    antiforgery.GetAndStoreTokens(context).RequestToken);
 ```
 
-With `UseAntiforgery()` on, the same `/transfer` endpoint changes verdict:
+And send it in the `RequestVerificationToken` header.
 
-```text
-same-origin, no token                              400
-same-origin, cookie + __RequestVerificationToken   200
-cross-site + Origin evil, valid cookie + token     200
-valid token sent as header RequestVerificationToken 200
-token from another client (other cookie)           400
-```
+If you have the two, the token decides: without it, even the site itself received 400.
 
-The token is the final verdict. When both middlewares run, the token one runs
-second and replaces the first verdict: a request the header check denied
-becomes valid with a valid token, and a request the header check allowed
-becomes invalid without one. Passing cross-site with a valid token is not a
-hole, because only a page that could read the token can send it. The field
-name is `__RequestVerificationToken`, and the token needs the Data Protection
-key ring (see `data-protection-key-ring-and-purposes`).
+### The 500 of .NET 10
 
-### Opening an exception: `DisableAntiforgery()`
+A minimal API with `[FromForm]` **requires** protection. In .NET 10, if you do not call `UseAntiforgery()`, it does not even run. It is good: better an error than a hole.
 
-A payment provider posts a form to `/webhook` from its own site and cannot
-send your token. Opt that endpoint out, and defend it another way:
+### And an API with JSON?
+
+The request with JSON, from another site, received **200**. Is it a hole? Normally not: to send JSON, the browser [asks permission first](cors-for-spa-and-wasm-clients), and your API denies it. When I tried to disguise the JSON as plain text, which does not need permission, the answer was 415.
+
+It becomes a hole if you:
+
+- allow any origin in CORS, with cookies;
+- change data in a `GET`.
+
+If the login is by a token in the header, and not by cookie, this attack does not exist.
+
+### Receiving from another site on purpose
+
+A payment service will send a form to you, and does not have your token:
 
 ```csharp
-app.MapPost("/webhook", ([FromForm] string eventName, HttpRequest request) =>
-        request.Headers["X-Webhook-Secret"] == "s3cret"
-            ? Results.Ok($"handled {eventName}")
-            : Results.Unauthorized())
-    .DisableAntiforgery();
+app.MapPost("/webhook", ([FromForm] string eventName) => "ok").DisableAntiforgery();
 ```
 
-```text
-cross-site POST with the secret      200
-cross-site POST without the secret   401   (not 400: the CSRF check no longer runs)
-with UseAntiforgery() on, with secret  200
-```
-
-`DisableAntiforgery()` adds `IAntiforgeryMetadata { RequiresValidation = false }`,
-which both middlewares honor. MVC's `[IgnoreAntiforgeryToken]` does the same.
-The opt-out is safe only when the endpoint is not reachable with ambient
-cookie authentication: a shared secret, a signature or a bearer token is what
-protects it now. Opting out an endpoint that a logged-in user reaches by
-cookie rebuilds the vulnerability.
-
-### Opening an exception: a trusted partner site
-
-For a browser form on `https://partner.example` that posts to your API with
-cookies, declare the origin through CORS and require the policy on the endpoint:
-
-```csharp
-builder.Services.AddCors(o => o.AddPolicy("partner", p => p
-    .WithOrigins("https://partner.example")
-    .AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
-// ...
-app.UseCors();
-app.MapPost("/partner-transfer", ([FromForm] string to) => $"partner sent to {to}")
-   .RequireCors("partner");
-```
-
-```text
-cross-site, Origin partner.example   200
-cross-site, Origin evil.example      400
-```
-
-Two details from the docs matter. `AllowCredentials()` is required for the
-trust: an allowed origin without it falls through to rule 4. And
-`AllowAnyOrigin()` is never treated as trust, because "any browser can read
-this" is not "any site may write for the user". A policy built with
-`SetIsOriginAllowed` or wildcard subdomains is trusted for every origin it
-accepts, so a wildcard over subdomains you do not fully control becomes a CSRF
-hole. The CORS side is in `cors-for-spa-and-wasm-clients`.
-
-### What JSON endpoints do and do not get
-
-`/api/transfer` takes a JSON body, never reads a form, has no antiforgery
-metadata, and answers 200 to a request that says `cross-site` from
-`evil.example` (with and without `UseAntiforgery()`). Neither mechanism checks
-it: the verdict is recorded and nothing enforces it.
-
-That is not automatically a bug, because a cross-origin page cannot send
-`Content-Type: application/json` without a CORS preflight, and the preflight
-fails unless you allow the origin. It is a different defense with its own
-holes: an endpoint that accepts `text/plain` or form bodies for the same
-action, a permissive CORS policy, or a handler that ignores the content type
-reopens it. Treat "JSON" as a property you enforce (reject other content types
-on state-changing endpoints), not as a safety label. Token-authenticated APIs
-(bearer tokens sent in a header by script) are not CSRF targets at all, since
-the browser never attaches them on its own.
-
-### Turning it off, and what you lose
-
-`DisableCsrfProtection=true` (configuration or `ASPNETCORE_DisableCsrfProtection`)
-removes the middleware for the whole app. It is an escape hatch. The docs warn
-that the automatic middleware also satisfies the "an antiforgery middleware
-ran" requirement of form endpoints, so an app that depends on it and has
-neither it nor `UseAntiforgery()` fails when it serves such a form. In .NET 10
-that same missing middleware already threw
-`InvalidOperationException: ... contains anti-forgery metadata, but a
-middleware was not found that supports anti-forgery`, a 500. A test
-app with the key on and no `UseAntiforgery()` answered 500 on a `[FromForm]`
-endpoint for a cross-site, a same-origin and a header-less post, and 200 only
-on the endpoint that called `DisableAntiforgery()`, which matches that warning.
-The default `ICsrfProtection` can be replaced with your own rules (an
-allowlist, a custom header), which I read in the docs and did not run.
+Now any site can call it. So, check a [signature](cryptography-hashing-hmac-aes-gcm-and-password-hashing) before believing it.
 
 ## Trade-offs
 
-- **Headers versus tokens.** The header check needs no state and no Data
-  Protection keys, so it suits a minimal app, but it trusts the browser to send
-  `Sec-Fetch-Site` or `Origin`. A client that sends neither is allowed through
-  by design. Keep tokens when you must support browsers that send neither,
-  when you round-trip data in the token, or when a review asks for an
-  independent layer.
-- **Both at once is fine.** The token check runs second and wins, so adding
-  `UseAntiforgery()` to an app that already has the header check only makes it
-  stricter: a form post without a token is a 400 even from the same origin. Any
-  script that posts forms must fetch and send the token.
-  ```csharp
-  var token = await client.GetFromJsonAsync<TokenResponse>("/token");
-  ```
-- **Every opt-out is a promise.** `DisableAntiforgery()` and
-  `[IgnoreAntiforgeryToken]` remove the check for cookie users too. Put the
-  replacement (secret, signature, bearer token) next to the opt-out.
-- **CORS trust is CSRF trust.** Adding a credentialed origin to a policy for an
-  SPA also lets that origin post forms to the endpoints using the policy. Keep
-  the list explicit and short.
-- **`same-site` is not safe.** Subdomains share cookies and are denied by the
-  header check. If a sibling subdomain hosts user content, a takeover there is
-  a CSRF source against the parent.
-- **Static checks are not a browser.** The lab sends headers by hand, which is
-  exactly what the server sees, but it does not prove what a given browser
-  sends. Test the real flow once with the browser network tab.
+- **Do not turn it off so that the form works.** A 400 almost always is a token missing, or [different keys](data-protection-key-ring-and-purposes) between servers.
+- **`SameSite=Lax` in the cookie helps**, and is the default of the login cookie. But it does not protect against another subdomain of yours.
+- **It does not protect against a script inside your page** (XSS): it reads the token as your page does.
 
 ## Lab
 

@@ -1,5 +1,5 @@
 ---
-version: 1.2
+version: 1.3
 updatedAt: 2026-12-24
 title: "Kestrel, IIS e Modelos de Hospedagem"
 summary: "Atrás de um proxy, o site redirecionava para HTTPS para sempre. O que é o Kestrel, o que muda quando há um nginx ou um IIS na frente dele, e como não acreditar em um IP falso."
@@ -54,7 +54,11 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
 
 var app = builder.Build();
 app.UseForwardedHeaders();                             // antes de tudo
+app.UseAuthentication();                               // estas duas, se há login
+app.UseAuthorization();
 ```
+
+Sem as duas últimas linhas, o ASP.NET Core acrescenta a autenticação sozinho, e a põe **antes** da primeira. O login usaria então o endereço interno, como `http://127.0.0.1:5000`.
 
 ### Por que o `Clear`?
 

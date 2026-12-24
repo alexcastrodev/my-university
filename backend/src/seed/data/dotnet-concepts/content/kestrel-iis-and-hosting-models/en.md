@@ -1,5 +1,5 @@
 ---
-version: 1.2
+version: 1.3
 updatedAt: 2026-12-24
 ---
 ## Objective
@@ -52,7 +52,11 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
 
 var app = builder.Build();
 app.UseForwardedHeaders();                             // before everything
+app.UseAuthentication();                               // these two, if there is a login
+app.UseAuthorization();
 ```
+
+Without the last two lines, ASP.NET Core adds the authentication alone, and puts it **before** the first. The login would then use the internal address, such as `http://127.0.0.1:5000`.
 
 ### Why the `Clear`?
 
