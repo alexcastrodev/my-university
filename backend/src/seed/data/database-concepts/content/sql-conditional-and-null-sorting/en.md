@@ -1,104 +1,86 @@
 ---
-version: 1.0
-updatedAt: 2026-07-30
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-`ORDER BY column` only gets you so far. Two problems need more: sorting NULLs to
-a specific place independent of how non-NULL values sort, and sorting by a key that
-depends on another column's value (sort salespeople by commission, everyone else
-by salary). Both are solved by putting an *expression*, not a bare column name, in
-`ORDER BY` — though which databases need that expression at all differs more than
-you'd expect.
+`ORDER BY` can order by any calculation, not only by a column. This lesson shows how to choose the place of the empty values, how to use an order of your own, such as "urgent first", and two surprises: numbers saved as text and names with accents.
 
 ## Use Cases
 
-- Displaying missing values consistently last (or first) in a UI list, independent of
-  how the non-NULL values happen to sort.
-- Building a report where the sort key itself depends on a row's category — order
-  by commission for salespeople, by salary for everyone else, in one query.
-- Writing a portable `ORDER BY` that needs to behave the same on PostgreSQL,
-  MySQL, and SQL Server without three different code paths.
+- Show the best grades first, without the empty ones at the top.
+- Order tasks by priority.
+- Discover why `10` comes before `9`.
 
 ## Deep Dive
 
-### Native NULLS FIRST/LAST — only one of the three actually has it
+I ran everything with PostgreSQL 17.
+
+### Empty values go to the top
 
 ```sql
--- PostgreSQL
-select ename, sal, comm from emp order by comm nulls last;
-select ename, sal, comm from emp order by comm nulls first;
+select name from students order by grade desc;
+-- Bia (NULL), Zeca (NULL), Ana, Élio, caio
+
+select name from students order by grade desc nulls last;
+-- Ana, Élio, caio, Bia, Zeca
 ```
 
-PostgreSQL has supported `NULLS FIRST`/`NULLS LAST` directly in `ORDER BY` since
-version **8.3, released in 2008** — over a decade before this book's 2020 edition.
-MySQL and SQL Server have never had equivalent native syntax; both still require a
-workaround today.
-
-### The portable workaround: a CASE-flag column
-
-Works on every database, including PostgreSQL (where it's just unnecessary given
-the native syntax above):
+In PostgreSQL, `NULL` counts as the **largest** value. This is why it appears first with `desc`. In MySQL and SQL Server, it counts as the smallest. If you need the same result in all of them:
 
 ```sql
-select ename, sal, comm
-  from (
-select ename, sal, comm,
-       case when comm is null then 0 else 1 end as is_null
-  from emp
-       ) x
- order by is_null desc, comm;   -- non-NULL comm ascending, NULLs last
+order by case when grade is null then 1 else 0 end, grade desc
 ```
 
-Swap `is_null desc` for `is_null` (no `desc`) to put NULLs first instead; swap `comm`
-for `comm desc` to reverse the non-NULL ordering independently of where NULLs
-land. The flag column controls NULL placement; the second sort key controls
-everything else, and the two are independent of each other.
-
-### MySQL's shortcut: exploiting boolean coercion
-
-MySQL evaluates `comm IS NULL` to `1` (true) or `0` (false), which sorts directly
-without needing a full `CASE`:
+### An order of your own
 
 ```sql
-select ename, sal, comm from emp order by comm is null, comm;   -- NULLs last
-select ename, sal, comm from emp order by comm is null desc, comm;  -- NULLs first
+select name
+from tickets
+order by case status
+           when 'urgent' then 1
+           when 'open'   then 2
+           else 3
+         end,
+         name;
 ```
 
-Shorter than the portable `CASE` form, but it leans on an implicit boolean-to-integer
-coercion that isn't obvious to someone unfamiliar with the idiom — worth a comment
-where it's used.
+The `case` transforms each status into a number, and the database orders by it. If the same order appears in several queries, save the number in a table of statuses.
 
-### Sorting by a data-dependent key
+### Numbers saved as text
 
-The same "expression instead of column name" idea sorts by different columns per
-row:
+| Order | Result |
+|---|---|
+| `order by v` (text) | `10`, `2`, `9` |
+| `order by v::int` | `2`, `9`, `10` |
 
-```sql
-select ename, sal, job, comm
-  from emp
- order by case when job = 'SALESMAN' then comm else sal end;
-```
+Text is compared letter by letter, and `1` comes before `2`. The correct solution is to change the type of the column.
 
-Salespeople sort by `comm`; everyone else sorts by `sal` — one `ORDER BY`, one
-query, no post-processing or client-side re-sorting.
+### Accents and uppercase
+
+| Order | Result |
+|---|---|
+| `order by name` | Ana, Bia, caio, Élio, Zeca |
+| `order by name collate "C"` | Ana, Bia, Zeca, caio, Élio |
+
+The rule is called a **collation**. `"C"` compares only the codes: first the uppercase, then the lowercase, then the accents. It is faster, and bad for people to read. If a list came out strange in only one environment, compare the collation of the two databases.
+
+### The index must have the same order
+
+I created the index `(score desc nulls last)` and asked for the 5 best:
+
+| Query | Plan |
+|---|---|
+| `order by score desc nulls last limit 5` | reads the index and stops |
+| `order by score desc limit 5` | reads the whole table and orders |
+
+It was a detail in the text, and the second one did not use the index.
 
 ## Trade-offs
 
-- **The book treats PostgreSQL as needing the same NULL-sorting workaround as
-  MySQL and SQL Server — that's not a "things changed since 2020" gap, it's simply
-  inaccurate.** PostgreSQL has had native `NULLS FIRST`/`LAST` since 2008, over a
-  decade before this book's second edition. Using the portable `CASE` workaround
-  on PostgreSQL still works, but it's unnecessary verbosity for a problem the
-  database already solves natively — reach for `NULLS FIRST`/`LAST` there instead.
-- **A `CASE` expression in `ORDER BY` obscures intent at a glance.** `order by sal`
-  tells a reader exactly what's happening; `order by case when job = 'SALESMAN'
-  then comm else sal end` requires mentally evaluating the expression per row
-  before the sort key is even clear — worth a comment explaining *why* the sort key
-  varies, not just what the `CASE` does.
-- **MySQL's `col IS NULL, col` idiom is concise specifically because it's clever** —
-  the same trade-off as any one-liner that relies on an implicit type coercion: fast
-  to write, easy to misread for someone who hasn't seen the trick before.
+- **Ordering by an expression does not use a common index.** Create an index on the same expression if the table is large.
+- **Never build `ORDER BY` with text that comes from the user.** Parameters do not work there. Choose from a list of permitted columns.
+- **Do not order in a subquery or in a view.** Only the last `ORDER BY` is guaranteed.
 
 ## Documentation Links
 

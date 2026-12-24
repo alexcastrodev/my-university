@@ -1,75 +1,88 @@
 ---
-version: 1.0
-updatedAt: 2026-07-30
+version: 1.1
+updatedAt: 2026-12-24
 title: "Ordenação Condicional: NULLs e Ordem Dependente de Dado em SQL"
-summary: Como ordenar NULLs para uma posição específica independentemente da ordem dos valores não NULL, e como ordenar por uma chave que depende do valor de outra coluna; e por que a afirmação do livro de que o PostgreSQL precisa do mesmo workaround que MySQL/SQL Server para ordenação de NULL é simplesmente errada (o PostgreSQL tem NULLS FIRST/LAST nativo desde 2008).
+summary: Como colocar os vazios no fim, usar uma ordem sua, como urgente primeiro, e ordenar números em texto e nomes com acentos.
 ---
 ## Objective
 
-`ORDER BY column` só te leva até certo ponto. Dois problemas precisam de mais: ordenar NULLs para um lugar específico independentemente de como os valores não NULL ordenam, e ordenar por uma chave que depende do valor de outra coluna (ordenar vendedores por comissão, todo mundo mais por salário). Os dois são resolvidos colocando uma *expressão*, não um nome de coluna puro, no `ORDER BY`, embora quais bancos de dados precisam dessa expressão de todo difira mais do que você esperaria.
+O `ORDER BY` pode ordenar por qualquer cálculo, não só por uma coluna. Esta lição mostra como escolher o lugar dos valores vazios, como usar uma ordem sua, como "urgente primeiro", e duas surpresas: números salvos como texto e nomes com acentos.
 
 ## Use Cases
 
-- Exibir valores faltantes consistentemente por último (ou primeiro) em uma lista de UI, independentemente de como os valores não NULL por acaso ordenam.
-- Construir um relatório onde a própria chave de ordenação depende da categoria de uma linha: ordenar por comissão para vendedores, por salário para todo mundo mais, em uma consulta.
-- Escrever um `ORDER BY` portável que precisa se comportar igual no PostgreSQL, MySQL, e SQL Server sem três caminhos de código diferentes.
+- Mostrar as melhores notas primeiro, sem as vazias no topo.
+- Ordenar tarefas por prioridade.
+- Descobrir por que `10` vem antes de `9`.
 
 ## Deep Dive
 
-### NULLS FIRST/LAST nativo: só um dos três de fato tem isso
+Rodei tudo com PostgreSQL 17.
+
+### Os vazios vão para o topo
 
 ```sql
--- PostgreSQL
-select ename, sal, comm from emp order by comm nulls last;
-select ename, sal, comm from emp order by comm nulls first;
+select name from students order by grade desc;
+-- Bia (NULL), Zeca (NULL), Ana, Élio, caio
+
+select name from students order by grade desc nulls last;
+-- Ana, Élio, caio, Bia, Zeca
 ```
 
-O PostgreSQL suporta `NULLS FIRST`/`NULLS LAST` diretamente no `ORDER BY` desde a versão **8.3, lançada em 2008**: mais de uma década antes da edição de 2020 deste livro. MySQL e SQL Server nunca tiveram sintaxe nativa equivalente; os dois ainda exigem um workaround hoje.
-
-### O workaround portável: uma coluna flag CASE
-
-Funciona em todo banco de dados, incluindo PostgreSQL (onde é desnecessário dado a sintaxe nativa acima):
+No PostgreSQL, o `NULL` conta como o **maior** valor. Por isso ele aparece primeiro com `desc`. No MySQL e no SQL Server, conta como o menor. Se você precisa do mesmo resultado em todos:
 
 ```sql
-select ename, sal, comm
-  from (
-select ename, sal, comm,
-       case when comm is null then 0 else 1 end as is_null
-  from emp
-       ) x
- order by is_null desc, comm;   -- non-NULL comm ascending, NULLs last
+order by case when grade is null then 1 else 0 end, grade desc
 ```
 
-Troque `is_null desc` por `is_null` (sem `desc`) para colocar NULLs primeiro em vez disso; troque `comm` por `comm desc` para inverter a ordenação dos não NULL independentemente de onde os NULLs pousam. A coluna flag controla o posicionamento de NULL; a segunda chave de ordenação controla tudo mais, e as duas são independentes uma da outra.
-
-### O atalho do MySQL: explorando coerção booleana
-
-O MySQL avalia `comm IS NULL` para `1` (verdadeiro) ou `0` (falso), que ordena diretamente sem precisar de um `CASE` completo:
+### Uma ordem sua
 
 ```sql
-select ename, sal, comm from emp order by comm is null, comm;   -- NULLs last
-select ename, sal, comm from emp order by comm is null desc, comm;  -- NULLs first
+select name
+from tickets
+order by case status
+           when 'urgent' then 1
+           when 'open'   then 2
+           else 3
+         end,
+         name;
 ```
 
-Mais curto do que a forma `CASE` portável, mas se apoia em uma coerção implícita de booleano para inteiro que não é óbvia para alguém não familiarizado com o idioma: vale um comentário onde é usado.
+O `case` transforma cada status em um número, e o banco ordena por ele. Se a mesma ordem aparece em várias consultas, salve o número em uma tabela de status.
 
-### Ordenando por uma chave dependente de dado
+### Números salvos como texto
 
-A mesma ideia de "expressão em vez de nome de coluna" ordena por colunas diferentes por linha:
+| Ordem | Resultado |
+|---|---|
+| `order by v` (texto) | `10`, `2`, `9` |
+| `order by v::int` | `2`, `9`, `10` |
 
-```sql
-select ename, sal, job, comm
-  from emp
- order by case when job = 'SALESMAN' then comm else sal end;
-```
+Um texto é comparado letra por letra, e `1` vem antes de `2`. A solução correta é mudar o tipo da coluna.
 
-Vendedores ordenam por `comm`; todo mundo mais ordena por `sal`: um `ORDER BY`, uma consulta, nenhum pós-processamento ou reordenação do lado do cliente.
+### Acentos e maiúsculas
+
+| Ordem | Resultado |
+|---|---|
+| `order by name` | Ana, Bia, caio, Élio, Zeca |
+| `order by name collate "C"` | Ana, Bia, Zeca, caio, Élio |
+
+A regra se chama **collation**. A `"C"` compara só os códigos: primeiro as maiúsculas, depois as minúsculas, depois os acentos. É mais rápida, e ruim para pessoas lerem. Se uma lista saiu estranha em um ambiente só, compare a collation dos dois bancos.
+
+### O índice precisa ter a mesma ordem
+
+Criei o índice `(score desc nulls last)` e pedi os 5 melhores:
+
+| Consulta | Plano |
+|---|---|
+| `order by score desc nulls last limit 5` | lê o índice e para |
+| `order by score desc limit 5` | lê a tabela inteira e ordena |
+
+Era um detalhe no texto, e a segunda não usou o índice.
 
 ## Trade-offs
 
-- **O livro trata o PostgreSQL como precisando do mesmo workaround de ordenação de NULL que MySQL e SQL Server: isso não é uma lacuna de "coisas mudaram desde 2020", é simplesmente impreciso.** O PostgreSQL tem `NULLS FIRST`/`LAST` nativo desde 2008, mais de uma década antes da segunda edição deste livro. Usar o workaround `CASE` portável no PostgreSQL ainda funciona, mas é verbosidade desnecessária para um problema que o banco de dados já resolve nativamente: recorra a `NULLS FIRST`/`LAST` lá em vez disso.
-- **Uma expressão `CASE` em `ORDER BY` obscurece a intenção à primeira vista.** `order by sal` diz a um leitor exatamente o que está acontecendo; `order by case when job = 'SALESMAN' then comm else sal end` exige avaliar mentalmente a expressão por linha antes mesmo de a chave de ordenação ficar clara: vale um comentário explicando *por que* a chave de ordenação varia, não só o que o `CASE` faz.
-- **O idioma `col IS NULL, col` do MySQL é conciso especificamente porque é engenhoso**: a mesma troca de qualquer one-liner que depende de uma coerção de tipo implícita: rápido de escrever, fácil de ler errado para alguém que não viu o truque antes.
+- **Ordenar por uma expressão não usa um índice comum.** Crie um índice na mesma expressão se a tabela for grande.
+- **Nunca monte o `ORDER BY` com um texto que vem do usuário.** Parâmetros não funcionam ali. Escolha em uma lista de colunas permitidas.
+- **Não ordene em uma subconsulta ou em uma view.** Só o último `ORDER BY` é garantido.
 
 ## Documentation Links
 

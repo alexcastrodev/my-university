@@ -1,59 +1,84 @@
 ---
-version: 1.0
-updatedAt: 2026-07-30
+version: 1.1
+updatedAt: 2026-12-24
 title: Tratando NULLs e Casamento de Padrões em SQL
-summary: Como IS NULL/IS NOT NULL e COALESCE tratam dados ausentes de forma portável entre bancos, como os curingas % e _ do LIKE casam texto parcial, e as pegadinhas de sensibilidade a maiúsculas e de índices (curingas no início vs no fim, pg_trgm) que diferem entre PostgreSQL, MySQL e SQL Server.
+summary: Como o NULL faz linhas sumirem de um filtro e muda médias, e como buscar uma parte de um texto com um índice.
 ---
 ## Objective
 
-NULL não se comporta como um valor: você não pode testá-lo com `=` ou `!=`, e transformá-lo em algo utilizável exige uma função dedicada em vez de uma comparação. Encontrar linhas por texto parcial também precisa de um operador totalmente diferente da igualdade. As duas coisas aparecem em quase toda consulta que toca dados reais e incompletos.
+`NULL` significa "não sei o valor". Por causa disso, comparações com ele não respondem sim nem não, e linhas somem do resultado sem um erro. Esta lição mostra os casos que mais enganam e como buscar uma parte de um texto sem uma consulta lenta.
 
 ## Use Cases
 
-- Filtrar linhas em que um campo opcional nunca foi preenchido (uma comissão que não se aplica a todo funcionário, um nome do meio que ninguém preencheu).
-- Substituir NULL por um padrão sensato para exibição ou aritmética: uma comissão NULL não deveria quebrar uma soma, deveria contar como zero.
-- Busca em texto livre ou por correspondência parcial em um recurso de pesquisa (o nome contém uma substring, o nome do arquivo termina com uma dada extensão) sem um motor de busca full-text.
+- Descobrir por que um filtro "perdeu" linhas.
+- Calcular uma média quando há valores vazios.
+- Buscar clientes por uma parte do nome.
 
 ## Deep Dive
 
-### Testando NULL: IS NULL / IS NOT NULL
+Rodei tudo com PostgreSQL 17, em uma tabela com 1 milhão de clientes. Em 250.000 deles, a cidade é `NULL`.
+
+### Linhas que somem
+
+Quem **não** é do Porto?
 
 ```sql
-select * from emp where comm is null;
+select count(*) from customers where city <> 'Porto';                  -- 500000
+select count(*) from customers where city is distinct from 'Porto';    -- 750000
 ```
 
-NULL nunca é igual (nem diferente) a nada, nem a ele mesmo. `comm = NULL` e `comm != NULL` são sempre desconhecidos, nunca verdadeiros, então retornam nada em silêncio em vez de dar erro. `IS NULL` / `IS NOT NULL` são a única forma correta de testá-lo.
+A primeira deixou de fora os 250.000 sem cidade. `NULL <> 'Porto'` não é verdadeiro: é `NULL`, e o `where` só aceita o que é verdadeiro. O `is distinct from` trata o `NULL` como um valor.
 
-### Substituindo NULL por um padrão: COALESCE
+Para procurá-los, use `city is null`. `city = null` nunca encontra nada.
+
+### O `NULL` se espalha
+
+| Expressão | Resultado |
+|---|---|
+| `1 + null` | `NULL` |
+| `'a' \|\| null` | `NULL`: o texto inteiro some |
+| `concat('a', null)` | `a` |
+| `coalesce(null, 0)` | `0` |
+
+### Contagens e médias ignoram o `NULL`
+
+| Expressão | Resultado para 10, `NULL`, 20 |
+|---|---|
+| `count(*)` | 3 |
+| `count(x)` | 2 |
+| `avg(x)` | **15** |
+| `avg(coalesce(x, 0))` | **10** |
+
+Nenhum resultado está errado. Decida o que o vazio significa: "não respondeu" ou "zero". E o `sum` sem nenhuma linha dá `NULL`, não 0: use `coalesce(sum(x), 0)`.
+
+### Uma coluna `unique` aceita vários `NULL`
+
+Inseri duas linhas com `NULL` em uma coluna `unique`, e ela aceitou as duas. Se só uma pode ficar vazia: `unique nulls not distinct`, a partir do PostgreSQL 15.
+
+### Buscar uma parte do texto
+
+O `%` é qualquer quantidade de caracteres, e o `_` é exatamente um. O `LIKE` diferencia maiúsculas; o `ILIKE` não.
+
+| Busca | Índice | Tempo |
+|---|---|---|
+| `like 'Customer 99999%'` | `btree (name text_pattern_ops)` | 0,4 ms |
+| `like '%99999'` | nenhum que sirva | 21 ms |
+| `like '%99999'` | `gin (name gin_trgm_ops)` | 3,8 ms |
+
+Um índice comum funciona como um dicionário: ajuda quando você sabe o **começo**. Para qualquer parte, use a extensão `pg_trgm`:
 
 ```sql
-select coalesce(comm, 0) from emp;
+create extension pg_trgm;
+create index on customers using gin (name gin_trgm_ops);
 ```
 
-`COALESCE` recebe um ou mais argumentos e retorna o primeiro que não é NULL: aqui, `comm` quando está preenchido, `0` caso contrário. O mesmo resultado pode ser alcançado com `CASE`:
-
-```sql
-select case when comm is not null then comm else 0 end from emp;
-```
-
-mas o `COALESCE` diz a mesma coisa com uma fração dos caracteres e, por ser SQL ANSI, funciona de forma idêntica no PostgreSQL, no MySQL e no SQL Server. O `COALESCE` também não é limitado a dois argumentos: `coalesce(nickname, first_name, 'Unknown')` retorna o primeiro valor não NULL entre quantas alternativas forem necessárias.
-
-### Casamento de padrões com LIKE
-
-```sql
-select ename, job
-  from emp
- where deptno in (10, 20)
-   and (ename like '%I%' or job like '%ER');
-```
-
-`%` casa com qualquer sequência de caracteres (inclusive nenhuma); `_` casa com exatamente um caractere. Onde o `%` fica muda o casamento: `'ER%'` casa com strings que *começam* com "ER", `'%ER'` casa com strings que *terminam* com "ER", e `'%ER%'` casa com "ER" aparecendo em qualquer lugar.
+Se o texto vem do usuário, escape o `%` e o `_`. Senão, uma busca por `%` devolve tudo (veja `testing-jdbc-and-spring-jdbc`).
 
 ## Trade-offs
 
-- **A sensibilidade a maiúsculas do `LIKE` não é a mesma entre bancos, e nada disso é óbvio pela própria consulta.** O `LIKE` do PostgreSQL diferencia maiúsculas por padrão (use `ILIKE` lá para casamento sem diferenciar); o MySQL e o SQL Server *não* diferenciam maiúsculas por padrão, porque suas collations padrão (`utf8mb4_0900_ai_ci` no MySQL 8, `SQL_Latin1_General_CP1_CI_AS` no SQL Server, com o `_ci`/`CI` indicando case-insensitive) se aplicam às comparações em geral, não só ao `LIKE`. A mesma consulta pode se comportar diferente só por rodar contra outro banco, ou contra uma coluna com outra collation.
-- **Um curinga no fim pode usar um índice; um no início não pode, e a correção para isso não é igualmente boa em todo lugar.** `LIKE 'foo%'` pode usar um índice B-tree padrão como leitura de intervalo de prefixo nos três bancos. `LIKE '%foo'` não pode: o banco não tem como buscar "termina com foo" em uma B-tree, então recorre à leitura de todas as linhas. O PostgreSQL tem uma correção feita sob medida: índices de trigramas do `pg_trgm` (`GIN`/`GiST`) de fato suportam busca arbitrária de substring/curinga no início. A ferramenta mais próxima do MySQL, `FULLTEXT` + `MATCH ... AGAINST`, é baseada em palavras/fronteiras, não em casamento real de substrings: mais fraca, e recomendada pela comunidade, não documentada como substituta do `LIKE`. O Full-Text Search do SQL Server *rejeita* explicitamente curingas no início (`CONTAINS('*foo')` não é válido, só `'foo*'` é); não há resposta nativa boa baseada em índice lá, e os contornos do mundo real são uma coluna computada invertida mais um índice, ou um motor de busca externo.
-- **`COALESCE` é portável; os atalhos de cada fornecedor não são só apelidos.** O `ISNULL(a, b)` do SQL Server sempre recebe só dois argumentos (diferente dos N do `COALESCE`), infere o tipo de retorno apenas pelo *primeiro* argumento (o que pode truncar um valor em silêncio se o tipo desse argumento for mais estreito que o do segundo) e é tratado como não anulável, enquanto o `COALESCE` segue as regras comuns de precedência de tipos e continua anulável se algum argumento for. Três comportamentos diferentes escondidos atrás do que parece ser uma simples troca de nome.
+- **Use `not null` sempre que o valor for obrigatório.** Cada coluna que aceita `NULL` é um caso a mais em todas as consultas.
+- **Um índice com `pg_trgm` é grande e deixa a escrita mais lenta.** Crie só nas colunas que têm uma busca.
+- **Para uma busca por palavras, com plurais e relevância, o `LIKE` não basta.** Use a busca textual do PostgreSQL.
 
 ## Documentation Links
 

@@ -23,7 +23,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How PostgreSQL, MySQL, and SQL Server each cap the number of rows a query returns (LIMIT, TOP, and the ANSI FETCH FIRST standard MySQL doesn't support), how to randomize the sample before capping it, and why TABLESAMPLE beats ORDER BY RANDOM() for large tables.",
+    "summary": "Why LIMIT without ORDER BY changes by itself, what happens with ties, and four ways of drawing random rows, with their times.",
     "publishedAt": "2026-07-30",
     "references": [
       {
@@ -77,7 +77,7 @@
         "feature": "java-concepts"
       }
     ],
-    "summary": "How IS NULL/IS NOT NULL and COALESCE handle missing data portably across databases, how LIKE's % and _ wildcards match partial text, and the case-sensitivity and indexing gotchas (leading vs trailing wildcards, pg_trgm) that differ across PostgreSQL, MySQL, and SQL Server.",
+    "summary": "How NULL makes rows disappear from a filter and changes averages, and how to search for a part of a text with an index.",
     "publishedAt": "2026-07-30",
     "references": [
       {
@@ -131,7 +131,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How to sort NULLs to a specific position independent of the non-NULL order, and how to sort by a key that depends on another column's value — and why the book's claim that PostgreSQL needs the same workaround as MySQL/SQL Server for NULL sorting is simply wrong (PostgreSQL has had native NULLS FIRST/LAST since 2008).",
+    "summary": "How to put empty values last, use an order of your own such as urgent first, and order numbers in text and names with accents.",
     "publishedAt": "2026-07-30",
     "references": [
       {
@@ -180,7 +180,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How UNION ALL vertically stacks rowsets and UNION does the same while deduplicating (at the cost of a sort), why column count and type compatibility rules are identical across PostgreSQL, MySQL, and SQL Server, and how MySQL 8.0.31 (2022) closed its long-standing INTERSECT/EXCEPT gap — while SQL Server still has no ALL variant for either.",
+    "summary": "Why UNION made money disappear from a report, when to use UNION ALL, and how INTERSECT and EXCEPT work.",
     "publishedAt": "2026-07-31",
     "references": [
       {
@@ -234,7 +234,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How MERGE conditionally updates, deletes, or inserts rows in one atomic statement across matched/unmatched source rows, why PostgreSQL had no MERGE at all until version 15 (2022) — two years after this book's 2nd edition — and why MySQL's INSERT ... ON DUPLICATE KEY UPDATE can insert-or-update but never delete in the same statement.",
+    "summary": "Insert or update in a single command: ON CONFLICT and MERGE, and which one gave a duplicate key error with 8 connections.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -510,7 +510,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How LEFT JOIN + IS NULL (an anti-join) finds rows in one table with no match in another, how the same LEFT JOIN mechanism — or a scalar subquery in the SELECT list — adds optional data to an already-correct query without dropping rows, and why MySQL and PostgreSQL both recognize the anti-join pattern and stop scanning early instead of evaluating it as a naive join-then-filter.",
+    "summary": "How to find who has no orders, why NOT IN can return nothing and take 20 seconds, and when a LEFT JOIN loses rows.",
     "publishedAt": "2026-08-01",
     "references": [
       {
@@ -559,7 +559,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Use a symmetric set difference (EXCEPT/MINUS, or a correlated-subquery fallback) to prove two tables or views hold exactly the same rows, duplicates included.",
+    "summary": "A query that finds all the differences between two tables, including repeated rows, when the count says that they are equal.",
     "publishedAt": "2026-08-03",
     "references": [
       {
@@ -613,7 +613,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How a missing or incomplete join condition silently multiplies row counts instead of erroring out, why the resulting row count is always the product of the input cardinalities, and why explicit ANSI JOIN syntax catches the mistake at parse time where old-style comma joins let it run.",
+    "summary": "What happens when the condition of a join is missing, how to notice it in the plan before running, and when to combine everything on purpose.",
     "publishedAt": "2026-08-03",
     "references": [
       {

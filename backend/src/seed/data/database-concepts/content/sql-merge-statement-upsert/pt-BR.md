@@ -1,107 +1,86 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 title: "Mesclando Registros: A Instrução MERGE e a Alternativa de Upsert do MySQL"
-summary: Como o MERGE atualiza, apaga ou insere linhas condicionalmente em uma única instrução atômica, conforme as linhas de origem casem ou não, por que o PostgreSQL não tinha MERGE nenhum até a versão 15 (2022), dois anos depois da 2ª edição deste livro, e por que o INSERT ... ON DUPLICATE KEY UPDATE do MySQL consegue inserir ou atualizar, mas nunca apagar, na mesma instrução.
+summary: Inserir ou atualizar em um comando só: ON CONFLICT e MERGE, e qual deles deu erro de chave duplicada com 8 conexões.
 ---
 ## Objective
 
-`MERGE` é uma única instrução que insere, atualiza ou apaga linhas condicionalmente em uma tabela de destino, dependendo de existir ou não uma linha correspondente em uma origem (o padrão "upsert", estendido com um ramo opcional de delete): se uma linha da origem casa com uma linha já existente no destino, atualize-a, e se, depois de avaliar esse casamento, alguma condição adicional valer, apague-a em vez disso; se não houver correspondência, insira uma nova linha montada a partir da origem. A lógica de casamento é um join entre destino e origem, avaliado com cláusulas `WHEN MATCHED` / `WHEN NOT MATCHED`, em vez de uma verificação `IF EXISTS` separada mais um `UPDATE`/`INSERT`/`DELETE` escrito à mão.
+"Se existe, atualize; se não, insira." Fazer isso com um `select` seguido de um `insert` falha quando dois pedidos chegam juntos. O PostgreSQL tem dois comandos para isso, o `ON CONFLICT` e o `MERGE`, e só um deles é seguro com pedidos simultâneos. Testei os dois.
 
 ## Use Cases
 
-- Sincronizar uma tabela de resumo ou de staging (por exemplo `emp_commission`) com uma tabela de origem (`emp`) em uma passada: atualizar as linhas existentes, inserir as novas e podar as linhas que não atendem mais a uma condição de negócio, sem três instruções separadas competindo entre si.
-- Jobs de ETL e de carga em lote que precisam de semântica idempotente de "inserir ou atualizar" contra uma tabela de destino identificada por uma chave natural ou substituta.
-- Qualquer fluxo que hoje exige um "verificar e depois ramificar" no nível da aplicação (`SELECT` para ver se uma linha existe, depois `UPDATE` ou `INSERT`), colapsando essa corrida entre verificar e agir em uma única instrução atômica.
+- Somar ao estoque ou a um carrinho.
+- Receber a mesma mensagem duas vezes sem duplicar.
+- Sincronizar uma tabela com um arquivo que chegou.
 
 ## Deep Dive
 
-### A sintaxe original do livro (um único WHEN MATCHED com UPDATE...DELETE)
+Rodei tudo com PostgreSQL 17.
 
-O exemplo da receita contra `emp_commission`/`emp` define a comissão de toda linha casada como 1000, depois a apaga se o salário do funcionário correspondente for menor que 2000, e insere diretamente as linhas sem correspondência:
-
-```sql
-merge into emp_commission ec
-using (select * from emp) emp
-   on (ec.empno = emp.empno)
- when matched then
-      update set ec.comm = 1000
-      delete where (sal < 2000)
- when not matched then
-      insert (ec.empno, ec.ename, ec.deptno, ec.comm)
-      values (emp.empno, emp.ename, emp.deptno, emp.comm)
-```
-
-O livro observa que o MySQL não tem `MERGE` nenhum, mas, fora isso, apresenta isto como portável para "qualquer RDBMS deste livro". Essa única cláusula `WHEN MATCHED` combinando um `UPDATE ... DELETE WHERE` em uma ação é sintaxe de Oracle/DB2: como as duas próximas seções mostram, nem o `MERGE` do PostgreSQL nem o do SQL Server aceitam essa forma combinada.
-
-### PostgreSQL: MERGE nativo desde o PostgreSQL 15 (2022), mas sem UPDATE...DELETE combinado
-
-O PostgreSQL **não** tinha instrução `MERGE` nenhuma quando a 2ª edição deste livro foi publicada, em dezembro de 2020; ela saiu pela primeira vez no PostgreSQL 15 (lançado em outubro de 2022), quase dois anos depois. As notas de lançamento do PostgreSQL 15 a listam diretamente em "Utility Commands": *"Add SQL MERGE command to adjust one table to match another"*, e a descrevem como parecida com `INSERT ... ON CONFLICT`, mas mais orientada a lotes (capaz de casar contra uma condição de join arbitrária, não só contra um conflito de chave única). Então a afirmação do livro de que "funciona em qualquer RDBMS deste livro" não valia de fato para o PostgreSQL na época em que foi escrita: não havia `MERGE` no PostgreSQL para rodá-la.
-
-Agora que ele existe, o `MERGE` do PostgreSQL ainda rejeita a ação de uma cláusula `UPDATE ... DELETE WHERE` do livro: segundo a documentação, "para cada linha candidata a mudança, a primeira cláusula que for avaliada como verdadeira é executada... no máximo uma cláusula `WHEN` é executada para qualquer linha candidata a mudança." A condição de delete precisa ser uma cláusula `WHEN MATCHED` própria, verificada *antes* da cláusula de update simples, para que ela fique com a linha quando for verdadeira:
+### `ON CONFLICT`
 
 ```sql
-merge into emp_commission ec
-using emp
-   on (ec.empno = emp.empno)
-when matched and emp.sal < 2000 then
-     delete
-when matched then
-     update set comm = 1000
-when not matched then
-     insert (empno, ename, deptno, comm)
-     values (emp.empno, emp.ename, emp.deptno, emp.comm);
+insert into stock (sku, quantity)
+values ('pen', 5)
+on conflict (sku) do update
+  set quantity = stock.quantity + excluded.quantity
+returning *;
 ```
 
-### SQL Server: MERGE disponível desde o SQL Server 2008, com a mesma restrição de duas cláusulas
+O `excluded` é a linha que você tentou inserir. O `stock` é a que já existe. A coluna precisa ter uma `primary key` ou `unique`.
 
-O `MERGE` do SQL Server é anterior ao livro em mais de uma década, e a documentação da Microsoft confirma o mesmo limite do PostgreSQL: no máximo duas cláusulas `WHEN MATCHED` são permitidas, e se houver duas, a primeira precisa ter um `AND <condição>`; uma cláusula faz o `UPDATE`, a outra faz o `DELETE`. Não há como escrever `UPDATE ... DELETE WHERE` como uma única ação, então a consulta é estruturalmente idêntica à versão do PostgreSQL 15+ acima (o SQL Server também exige que a instrução termine com ponto e vírgula):
+Se não há nada para atualizar, use `do nothing`. Atenção: nesse caso, o `returning` não devolve **nenhuma linha** quando ela já existia.
+
+### `MERGE`
 
 ```sql
-merge into emp_commission as ec
-using emp
-   on (ec.empno = emp.empno)
-when matched and emp.sal < 2000 then
-     delete
-when matched then
-     update set comm = 1000
-when not matched then
-     insert (empno, ename, deptno, comm)
-     values (emp.empno, emp.ename, emp.deptno, emp.comm);
+merge into stock s
+using incoming i on s.sku = i.sku
+when matched and i.quantity = 0 then delete
+when matched then update set quantity = i.quantity
+when not matched and i.quantity > 0 then
+  insert (sku, quantity) values (i.sku, i.quantity)
+returning merge_action(), s.sku, s.quantity;
 ```
 
-### MySQL: sem MERGE; INSERT ... ON DUPLICATE KEY UPDATE cobre só a metade de inserir ou atualizar
+Ele serve para sincronizar: insere, atualiza e apaga em um comando só. O `merge_action()`, a partir da versão 17, diz o que foi feito com cada linha.
 
-O MySQL ainda não tem instrução `MERGE`, em nenhuma versão atual (8.4/9.x). Seu upsert idiomático é `INSERT ... ON DUPLICATE KEY UPDATE`, que depende de uma violação de `UNIQUE`/`PRIMARY KEY` (não de uma condição de join) para decidir entre inserir ou atualizar:
+### Com 8 conexões ao mesmo tempo
 
-```sql
-insert into emp_commission (empno, ename, deptno, comm)
-select empno, ename, deptno, 1000
-  from emp
-on duplicate key update comm = 1000;
-```
+Elas inseriram, atualizaram e apagaram as mesmas 30 chaves, por 5 segundos:
 
-Isso exige que `emp_commission.empno` tenha de fato uma constraint `UNIQUE` ou `PRIMARY KEY`; sem ela, o MySQL não tem violação para detectar e toda linha é inserida como nova. Também não há ramo de delete: o passo "apagar se o salário for menor que 2000" do livro precisa de uma segunda instrução, separada, executada depois:
+| Forma | Erros de chave duplicada |
+|---|---|
+| `on conflict do update` | **nenhum**, em 69.575 transações |
+| `merge` | **sim**: 7 das 8 conexões pararam |
+| `if not exists (select ...) then insert` | **sim**: 7 das 8 conexões pararam |
 
-```sql
-delete ec
-  from emp_commission ec
-  join emp on emp.empno = ec.empno
- where emp.sal < 2000;
-```
+O `MERGE` olha primeiro e insere depois. Entre os dois momentos, outra conexão pode inserir a mesma chave. O `ON CONFLICT` foi feito para esse caso.
+
+### Qual usar
+
+| Situação | Comando |
+|---|---|
+| vários pedidos podem usar a mesma chave | `on conflict` |
+| um processo carrega um arquivo, sozinho | `merge` |
+| também precisa apagar | `merge` |
+
+### Três detalhes do `ON CONFLICT`
+
+- **A mesma chave duas vezes no comando** dá um erro: `cannot affect row a second time`. Agrupe antes de inserir.
+- **Ele consome números do `id`** mesmo quando só atualiza. No meu teste, existiam os ids 1 e 3, e não o 2. Isso é normal.
+- **Para não gravar sem necessidade,** acrescente `where stock.quantity <> excluded.quantity`. Se nada mudou, a linha não é tocada, e o `returning` vem vazio.
+
+### Em outros bancos
+
+O MySQL usa `insert ... on duplicate key update`. O SQL Server e o Oracle têm o `merge`; no SQL Server, use `with (holdlock)` quando há pedidos simultâneos.
 
 ## Trade-offs
 
-- **Nem o `MERGE` do PostgreSQL nem o do SQL Server aceitam a ação de uma cláusula `UPDATE ... DELETE WHERE` do livro.** Os dois exigem que a condição de delete seja sua própria cláusula `WHEN MATCHED AND ... THEN DELETE`, avaliada antes da cláusula simples `WHEN MATCHED THEN UPDATE` para que possa reivindicar a linha primeiro; a forma combinada do livro é sintaxe de Oracle/DB2, não um denominador comum entre engines.
-  ```sql
-  -- rejeitado no PostgreSQL e no SQL Server: DELETE não pode vir depois de UPDATE em um WHEN MATCHED
-  when matched then
-       update set comm = 1000
-       delete where (sal < 2000)
-  ```
-- **O upsert do MySQL consegue inserir ou atualizar, mas nunca apagar, na mesma instrução.** `INSERT ... ON DUPLICATE KEY UPDATE` não tem ramo de delete nenhum, então replicar o terceiro passo do livro (apagar as linhas cujo salário ficou abaixo de 2000) exige uma segunda instrução `DELETE`, separada: duas instruções que só são atômicas juntas se forem explicitamente envolvidas em uma transação, diferente do `MERGE` de instrução única dos outros dois engines.
-- **A afirmação de portabilidade do livro, "funciona em qualquer RDBMS deste livro", não valia para o PostgreSQL na época da publicação.** O PostgreSQL não tinha instrução `MERGE` até a versão 15, lançada em outubro de 2022, quase dois anos depois de esta 2ª edição (dezembro de 2020) ir para a gráfica. Quem rodasse esta receita contra um servidor PostgreSQL 12/13/14, o alvo do *PostgreSQL 12 High Availability Cookbook* da mesma época, receberia um erro de sintaxe, não um `MERGE` funcionando.
-- **O casamento baseado em join do `MERGE` é mais geral que `ON CONFLICT`/`ON DUPLICATE KEY UPDATE`, mas essa generalidade não é de graça.** As próprias notas de lançamento do PostgreSQL descrevem o `MERGE` como parecido com `INSERT ... ON CONFLICT`, mas "mais orientado a lotes"; para um upsert simples de chave única sem ramo de delete, `ON CONFLICT` (PostgreSQL) ou `ON DUPLICATE KEY UPDATE` (MySQL) normalmente é a escolha mais simples e idiomática; o `MERGE` justifica sua complexidade quando a lógica de casamento é um join de verdade ou um ramo de delete é necessário, como nesta receita.
+- **O `do nothing` esconde erros.** Se uma chave repetida é um problema, deixe o erro acontecer.
+- **Para arquivos grandes,** carregue tudo em uma tabela temporária com `copy` e depois faça um comando só.
+- **`set q = q + 1` não pode ser repetido.** Se a mesma mensagem chegar duas vezes, ele soma duas vezes. Salve o id da mensagem em uma coluna `unique`.
 
 ## Documentation Links
 
