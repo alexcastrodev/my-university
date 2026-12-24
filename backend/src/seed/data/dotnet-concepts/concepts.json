@@ -5163,7 +5163,7 @@
     "category": "ASP.NET Core",
     "title": "Caching: IMemoryCache, HybridCache and Distributed",
     "topic": "Caching & Performance",
-    "summary": "IMemoryCache is not atomic (stampede), lazy expiration, a SizeLimit that drops silently, IDistributedCache, HybridCache with L1/L2 and one factory run per key, tags, what invalidation does not reach on other servers, and the payload and key limits, with the measured result of each experiment.",
+    "summary": "A hundred people asked for the same report, and the database made it a hundred times, even with a cache. How to keep ready answers in .NET with HybridCache, share them by Redis, and erase them at the right time.",
     "publishedAt": "2026-10-28",
     "requires": [
       "dependency-injection-and-service-lifetimes"
@@ -5239,7 +5239,7 @@
     "category": "ASP.NET Core",
     "title": "Output Caching and HTTP Caching",
     "topic": "Caching & Performance",
-    "summary": "Caching whole responses three ways, measured with handler counters: HTTP headers and ETag with 304, the Response Caching middleware that a client switches off with one header and that ignores the query string, and Output Caching with policies, cache keys, tags, resource locking, limits and a real leak caused by the wrong middleware order.",
+    "summary": "Bia opened the page and read: hello, Ana. Keeping the whole answer ready is the fastest way to serve a page, and the easiest to show the data of the wrong person. How to do it right.",
     "publishedAt": "2026-10-28",
     "requires": [
       "middleware-pipeline-and-program-cs"
@@ -5315,7 +5315,7 @@
     "category": "ASP.NET Core",
     "title": "OpenTelemetry: Logs, Metrics and Traces",
     "topic": "Observability",
-    "summary": "ILogger, Meter and ActivitySource as the three framework APIs, what ASP.NET Core already emits on its own, what the SDK and the instrumentation packages add, context propagation, metric cardinality limits, histogram buckets, sampling, resources the path the OTLP exporter really posts to and the .NET 11 tracing rules for Activity (AddTracing, no manual ActivityListener), with the measured result of each experiment.",
+    "summary": "The request took 800 ms, and the drawing showed that 711 of them were in another service. How to see inside a system with logs, metrics and traces, with the standard that all the tools understand.",
     "publishedAt": "2026-10-28",
     "requires": [
       "middleware-pipeline-and-program-cs"
@@ -5411,7 +5411,7 @@
     "category": "ASP.NET Core",
     "title": "ILogger: Categories, Levels, Filtering and Scopes",
     "topic": "Observability",
-    "summary": "ILogger<T> and ILoggerFactory categories, log levels, the rule that picks one filter per provider and category, per-provider sections, AddFilter, EventId, message templates versus interpolation and CA2254, scopes, source-generated [LoggerMessage] logging and redaction of classified data, with the measured result of each experiment.",
+    "summary": "A dollar sign in the wrong place, and the number of the order disappeared from the log. How to write messages you can search for, choose what appears without publishing again, and not pay for what nobody reads.",
     "publishedAt": "2026-10-28",
     "requires": [
       "configuration-and-the-options-pattern"
@@ -5487,7 +5487,7 @@
     "category": "ASP.NET Core",
     "title": "Structured Logging with Serilog and Log Sinks",
     "topic": "Observability",
-    "summary": "Serilog behind ILogger in ASP.NET Core, run on .NET 10: message templates against interpolation, destructuring with masking, UseSerilog and the bootstrap logger, Console JSON and rolling File sinks configured in appsettings, LogContext, scopes and enrichers, request logging, redaction of sensitive data, an in-memory sink for tests, and Serilog against OpenTelemetry Logs.",
+    "summary": "One wrong letter in the configuration, and the application worked for a whole day without writing a line, and without an error. How to use Serilog, what it does better than the .NET log, and how to know when it fails.",
     "publishedAt": "2026-11-12",
     "requires": [
       "ilogger-categories-levels-filtering-and-scopes"
