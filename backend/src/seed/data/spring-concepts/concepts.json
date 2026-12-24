@@ -5472,7 +5472,7 @@
       },
       {
         "label": "Spring Batch API — ChunkOrientedStepBuilder",
-        "url": "https://docs.spring.io/spring-batch/docs/6.0.0-M2/api/org/springframework/batch/core/step/builder/ChunkOrientedStepBuilder.html",
+        "url": "https://docs.spring.io/spring-batch/reference/api/org/springframework/batch/core/step/builder/ChunkOrientedStepBuilder.html",
         "type": "doc"
       },
       {
@@ -6658,7 +6658,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How Spring Batch branches a job's flow on a step's String ExitStatus (not the persisted BatchStatus enum) using on() with */? wildcards, how to mint a custom exit status from a StepExecutionListener.afterStep() or a JobExecutionDecider, and the flow terminators end/fail/stopAndRestart — plus the migration from the deprecated XML batch namespace to the Java FlowBuilder DSL.",
+    "summary": "How a Spring Batch job chooses the next step, why on(\"FAILED\") can make a job that failed finish as COMPLETED, and how to react to a failure without losing the restart.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -6702,7 +6702,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How to pass a value from one step to a later one in a restart-safe way via the persisted job ExecutionContext and ExecutionContextPromotionListener versus a simpler but restart-unsafe holder bean, how to externalize a reusable sequence of steps as a Flow/FlowStep/JobStep, and how to end/fail/stopAndRestart a job declaratively from a step's exit status.",
+    "summary": "How to pass a value from one step to the next with the ExecutionContext of the job, so that it survives a restart, and why the context of the step delivers null.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -6761,7 +6761,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How to detect and act on job failures by reading execution history back from the job repository — the read-only JobExplorer for rich domain objects, the String/Long-typed JobOperator built for JMX, querying the BATCH_* metadata tables directly, and pushing alerts from a JobExecutionListener — plus the shift from hand-rolled JMX and the now-discontinued Spring Batch Admin to built-in Micrometer metrics and Spring Cloud Data Flow.",
+    "summary": "Three SQL queries that reveal jobs that did not run, skipped items and stuck executions, and the Spring Batch metrics that Spring Boot publishes.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -6815,7 +6815,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How to scale a Spring Batch step on a single machine with a TaskExecutor-backed multithreaded step or independent parallel flows joined by a split, the thread-safety-vs-restartability tension this creates for stateful readers (saveState=false, a synchronized reader, or the process-indicator pattern), and the Spring Batch 6.0 redesign where only the ItemProcessor runs on multiple threads, plus virtual-thread executors for I/O-bound work.",
+    "summary": "How to choose between threads in a step, parallel steps and partitions, with measured times, and why local chunking loses items when the job is restarted.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -6869,7 +6869,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "Remote chunking distributes one chunk-oriented step across JVMs — a master keeps the ItemReader, JobRepository and step, dispatching ChunkRequests over durable, guaranteed-delivery middleware (JMS/AMQP) to slaves that process and write and return only a StepContribution summary — so it pays off only when reading isn't the bottleneck, and unlike partitioning it depends on transacted re-delivery rather than per-chunk batch metadata for correctness; the book's hand-wired Spring Integration channels, MessagingTemplate gateway, RemoteChunkHandlerFactoryBean and ChunkProcessorChunkHandler (shipped separately with Spring Batch Admin) are today the spring-batch-integration module's @EnableBatchIntegration plus RemoteChunkingManagerStepBuilder/RemoteChunkingWorkerBuilder in manager/worker terminology, with ChunkHandler renamed ChunkRequestHandler, ChunkProvider deprecated in 6.0 with no replacement, ChunkProcessor's arguments reordered, and two new 6.0 siblings — local chunking via ChunkTaskExecutorItemWriter and remote step execution via RemoteStep.",
+    "summary": "How remote chunking works in Spring Batch 6.1 with the new manager builder, why the restart waits for lost replies, and when a simpler option is enough.",
     "publishedAt": "2026-08-06",
     "references": [
       {
@@ -6938,7 +6938,7 @@
         "feature": "spring-concepts"
       }
     ],
-    "summary": "How a manager step splits input data into partitions that each run as their own StepExecution of an untouched worker step, the partitioning SPI (Partitioner returning a Map of named ExecutionContexts, StepExecutionSplitter, and a PartitionHandler that decides local threads via TaskExecutorPartitionHandler or remote workers via MessageChannelPartitionHandler), how gridSize and #{stepExecutionContext[...]} late binding feed per-partition parameters, why restart works without durable messaging, and how partitioning compares to multithreaded steps, parallel steps, and remote chunking — plus the Spring Batch 6.0 changes: manager/worker vocabulary, partition classes relocated to org.springframework.batch.core.partition, JobExplorer folded into JobRepository, XML replaced by PartitionStepBuilder, and two new strategies (local chunking, remote step).",
+    "summary": "How to divide a table into parts and process them at the same time, with measured times, a restart that repeats only the part that failed, and the effect of unequal parts.",
     "publishedAt": "2026-08-06",
     "references": [
       {
