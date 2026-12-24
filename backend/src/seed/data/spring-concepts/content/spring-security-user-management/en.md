@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-29
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -31,7 +31,7 @@ public interface UserDetails extends Serializable {
 }
 ```
 
-The four `isXxx()` methods are all phrased so that `true` means "let this account through" — `isAccountNonExpired()` reading as a double negative is deliberate: the human mind associates `true` with the positive case and `false` with the negative one, so every one of the four methods fails the account by returning `false`. Applications that don't model expiry or locking simply return `true` from all four unconditionally.
+In the four `isXxx()` methods, `true` means "this account can enter". Since Spring Security 6.3 they already return `true` by default, so only write the ones that your application uses. The examples below write them all to show the contract.
 
 ### `GrantedAuthority`: one method, naming a privilege
 
@@ -107,6 +107,7 @@ A JPA entity that also implements `UserDetails` directly mixes two responsibilit
 
 ```java
 @Entity
+@Table(name = "users")   // "user" is a reserved word in PostgreSQL and H2
 public class User implements UserDetails {
   @Id private int id;
   private String username;
@@ -126,6 +127,7 @@ Splitting this into a plain JPA entity and a separate decorator restores a singl
 
 ```java
 @Entity
+@Table(name = "users")   // "user" is a reserved word in PostgreSQL and H2
 public class User {
   @Id private int id;
   private String username;
@@ -158,7 +160,7 @@ public interface UserDetailsService {
 }
 ```
 
-The `AuthenticationProvider` calls this method to find a user by username; if none exists, it throws `UsernameNotFoundException` (a `RuntimeException` under the hood — the `throws` clause is documentation only, since it ultimately extends `AuthenticationException`). A minimal implementation over an in-memory list needs nothing more:
+The `AuthenticationProvider` calls this method to find a user by username. If there is none, it throws `UsernameNotFoundException`. The client receives the same answer as for a wrong password, so it does not discover which users exist. A minimal implementation over an in-memory list:
 
 ```java
 public class InMemoryUserDetailsService implements UserDetailsService {
@@ -173,10 +175,13 @@ public class InMemoryUserDetailsService implements UserDetailsService {
     return users.stream()
         .filter(u -> u.getUsername().equals(username))
         .findFirst()
+        .map(u -> User.withUserDetails(u).build())
         .orElseThrow(() -> new UsernameNotFoundException("User not found"));
   }
 }
 ```
+
+**Return a new object each time.** After a login, Spring Security erases the password from the returned object, if it is of the class `User`. Without the line with `map`, the first login of `bill` answered 200, and the second one 401: the password in the list was already gone. The same happens if you keep the users in a cache.
 
 ### `UserDetailsManager`: `UserDetailsService` plus user-management operations
 

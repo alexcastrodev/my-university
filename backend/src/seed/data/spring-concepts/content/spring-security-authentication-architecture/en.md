@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-07-27
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -17,7 +17,7 @@ Understand the chain of components Spring Security uses to authenticate a reques
 
 ### The default project authenticates everything with HTTP Basic
 
-Adding only `spring-boot-starter-web` and `spring-boot-starter-security` is enough to secure every endpoint. Spring Boot registers one user (`user`) with a random UUID password printed to the console at startup:
+With only `spring-boot-starter-webmvc` and `spring-boot-starter-security`, every endpoint already asks for a login. Spring Boot creates one user (`user`) with a random password, printed in the console at startup:
 
 ```
 Using generated security password: 93a01cf0-794b-4b98-86ef-54860f36f7f3
@@ -107,7 +107,15 @@ public class ProjectConfig {
 }
 ```
 
-Once you supply a custom `UserDetailsService`, Spring Boot's autoconfigured `PasswordEncoder` no longer applies either — omitting the second bean fails authentication with `IllegalArgumentException: There is no PasswordEncoder mapped for the id "null"`, because the two beans are configured as a pair.
+Without the second bean, Spring Security expects each stored password to say which algorithm it uses. The password `12345` fails with a 401, and the log shows `each password must have a password encoding prefix`. For an example, write `{noop}12345` and leave out the `PasswordEncoder` bean. For real users, store the result of `PasswordEncoderFactories.createDelegatingPasswordEncoder().encode(...)`, which already comes with the prefix `{bcrypt}`.
+
+**A 403 can appear as a 401.** With the default configuration and HTTP Basic, a `POST` with the right password and without a CSRF token answered 401. The real error was a 403, but the error page (`/error`) also asked for a login. To see the real code, allow the internal error request:
+
+```java
+http.authorizeHttpRequests(requests -> requests
+    .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+    .anyRequest().authenticated());
+```
 
 ### Writing a custom `AuthenticationProvider`
 

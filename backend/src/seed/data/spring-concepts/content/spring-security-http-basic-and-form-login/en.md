@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-04
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -36,11 +36,13 @@ The bare-minimum way to require HTTP Basic authentication is a single call:
 
 ```java
 @Configuration
-public class ProjectConfig extends WebSecurityConfigurerAdapter {
+public class ProjectConfig {
 
-    @Override
-    protected void configure(HttpSecurity http) throws Exception {
-        http.httpBasic();
+    @Bean
+    SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+        http.httpBasic(Customizer.withDefaults());
+        http.authorizeHttpRequests(requests -> requests.anyRequest().authenticated());
+        return http.build();
     }
 }
 ```
@@ -50,13 +52,14 @@ which is how finer details — like the realm name sent back in the
 `WWW-Authenticate` header on a failed request — get set:
 
 ```java
-@Override
-protected void configure(HttpSecurity http) throws Exception {
+@Bean
+SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
     http.httpBasic(c -> {
         c.realmName("OTHER");
     });
 
-    http.authorizeRequests().anyRequest().authenticated();
+    http.authorizeHttpRequests(requests -> requests.anyRequest().authenticated());
+    return http.build();
 }
 ```
 
@@ -90,22 +93,21 @@ public class CustomEntryPoint implements AuthenticationEntryPoint {
 Registered alongside the realm name:
 
 ```java
-@Override
-protected void configure(HttpSecurity http) throws Exception {
+@Bean
+SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
     http.httpBasic(c -> {
         c.realmName("OTHER");
         c.authenticationEntryPoint(new CustomEntryPoint());
     });
 
-    http.authorizeRequests().anyRequest().authenticated();
+    http.authorizeHttpRequests(requests -> requests.anyRequest().authenticated());
+    return http.build();
 }
 ```
 
-`AuthenticationEntryPoint` is invoked by `ExceptionTranslationManager`, the
-component that bridges Java exceptions thrown inside the filter chain
-(`AuthenticationException`, `AccessDeniedException`) back into HTTP responses
-— the name doesn't obviously suggest "runs on authentication failure," which is
-worth knowing before hunting for a differently-named interface.
+The `ExceptionTranslationFilter` calls it when someone without a login asks for a protected page.
+
+**With your own entry point, `realmName` has no effect.** In my test, the `WWW-Authenticate` header disappeared, and without it the browser does not open the password window. If you need both, add the header in `commence()`.
 
 ### Form login: an autoconfigured login page, with zero HTML written
 
@@ -115,12 +117,13 @@ application:
 
 ```java
 @Configuration
-public class ProjectConfig extends WebSecurityConfigurerAdapter {
+public class ProjectConfig {
 
-    @Override
-    protected void configure(HttpSecurity http) throws Exception {
-        http.formLogin();
-        http.authorizeRequests().anyRequest().authenticated();
+    @Bean
+    SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+        http.formLogin(Customizer.withDefaults());
+        http.authorizeHttpRequests(requests -> requests.anyRequest().authenticated());
+        return http.build();
     }
 }
 ```
@@ -153,12 +156,12 @@ originally requested — rather than to a fixed landing page.
 triggered the login redirect:
 
 ```java
-@Override
-protected void configure(HttpSecurity http) throws Exception {
-    http.formLogin()
-        .defaultSuccessUrl("/home", true);
+@Bean
+SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    http.formLogin(form -> form.defaultSuccessUrl("/home", true));
 
-    http.authorizeRequests().anyRequest().authenticated();
+    http.authorizeHttpRequests(requests -> requests.anyRequest().authenticated());
+    return http.build();
 }
 ```
 
@@ -205,23 +208,27 @@ public class CustomAuthenticationFailureHandler
     public void onAuthenticationFailure(
         HttpServletRequest httpServletRequest,
         HttpServletResponse httpServletResponse,
-        AuthenticationException e) {
+        AuthenticationException e) throws IOException {
 
         httpServletResponse.setHeader("failed", LocalDateTime.now().toString());
+        httpServletResponse.sendRedirect("/login?error");
     }
 }
 ```
 
-Both are registered the same way, on the `FormLoginConfigurer`:
+**Your handler must finish the response.** Without the line with `sendRedirect`, a wrong password answered 200 with an empty page, because your handler replaces the default one, which made the redirect.
+
+Both are registered on the `FormLoginConfigurer`:
 
 ```java
-@Override
-protected void configure(HttpSecurity http) throws Exception {
-    http.formLogin()
+@Bean
+SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    http.formLogin(form -> form
         .successHandler(authenticationSuccessHandler)
-        .failureHandler(authenticationFailureHandler);
+        .failureHandler(authenticationFailureHandler));
 
-    http.authorizeRequests().anyRequest().authenticated();
+    http.authorizeHttpRequests(requests -> requests.anyRequest().authenticated());
+    return http.build();
 }
 ```
 
@@ -246,26 +253,22 @@ sequenceDiagram
 
 ### Running both methods together
 
-Once `formLogin()` is configured, HTTP Basic credentials on their own stop
-working — every unauthenticated request is redirected to the login form instead
-(`302 Found`), even with a valid `Authorization` header attached. Chaining
-`.httpBasic()` after `formLogin()` re-enables both at once:
+With only `formLogin()`, HTTP Basic does not work: a request with the right user and password in the `Authorization` header was redirected to the login page (`302`). Turn on both:
 
 ```java
-@Override
-protected void configure(HttpSecurity http) throws Exception {
-    http.formLogin()
+@Bean
+SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    http.formLogin(form -> form
         .successHandler(authenticationSuccessHandler)
-        .failureHandler(authenticationFailureHandler)
-    .and()
-        .httpBasic();
+        .failureHandler(authenticationFailureHandler));
+    http.httpBasic(Customizer.withDefaults());
 
-    http.authorizeRequests().anyRequest().authenticated();
+    http.authorizeHttpRequests(requests -> requests.anyRequest().authenticated());
+    return http.build();
 }
 ```
 
-With both active, a browser gets the login form as before, and a `curl -u
-user:password` call authenticates over HTTP Basic on the very same endpoint.
+With both, Spring Security looks at the request without a login: with `Accept: text/html`, it redirects to the form, and the others receive a 401.
 
 ## Trade-offs
 
@@ -279,38 +282,7 @@ user:password` call authenticates over HTTP Basic on the very same endpoint.
   horizontal scalability, since a server-side session ties a user to whichever
   node holds it (or requires a shared session store to fix that). The book
   points forward to OAuth 2 (its chapters 12-15) as the answer for that case.
-- **`AuthenticationEntryPoint`'s name doesn't describe what it does** — it's
-  invoked specifically on authentication *failure*, via
-  `ExceptionTranslationManager`, not on every request; reaching for a
-  differently-named interface when hunting for "customize the failed-auth
-  response" is an easy first guess to get wrong.
-- **Combining `formLogin()` and `httpBasic()` isn't automatic — the presence
-  of one silences the other unless both are explicitly chained.** A team
-  assuming "HTTP Basic still works because I never removed it" after adding
-  `formLogin()` will get a `302` redirect instead of the `401`/success they
-  expect, until `.httpBasic()` is added back alongside it.
-- **Book vs. today: the `.and()`-chained fluent style this section relies on
-  throughout (`formLogin()...and().httpBasic()`) is scheduled for removal in
-  Spring Security 7**, in favor of the Lambda DSL exclusively — confirmed via
-  the current Spring Security migration documentation. The equivalent
-  configuration today reads:
-  ```java
-  http
-      .formLogin(form -> form
-          .successHandler(authenticationSuccessHandler)
-          .failureHandler(authenticationFailureHandler)
-      )
-      .httpBasic(Customizer.withDefaults());
-  ```
-  Spring Security 7 also drops the no-argument `httpBasic()`/`formLogin()`
-  calls this section uses for the minimal-configuration examples — a
-  `Customizer` argument becomes mandatory, with `Customizer.withDefaults()` as
-  the explicit stand-in for "use the defaults." The underlying mechanics
-  (realm name, `AuthenticationEntryPoint`, `defaultSuccessUrl`,
-  success/failure handlers) are unchanged — only the configuration syntax
-  wrapping them is affected, the same `WebSecurityConfigurerAdapter`-to-
-  `SecurityFilterChain`-bean migration already noted elsewhere in this
-  workflow.
+- **Book vs. today.** The book extends `WebSecurityConfigurerAdapter` and joins the calls with `.and()`. Spring Security 7 has neither, nor `httpBasic()` and `formLogin()` without an argument. The examples above already use the current form, with a `SecurityFilterChain` bean and lambdas.
 
 ## Lab
 
