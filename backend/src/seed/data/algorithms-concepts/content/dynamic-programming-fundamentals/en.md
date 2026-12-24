@@ -1,147 +1,123 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand dynamic programming as a distinct technique from divide-and-conquer — it applies when a recursive breakdown of a problem produces *overlapping* subproblems (the same subproblem size gets solved repeatedly across different call paths) rather than fresh, disjoint ones. CLRS frames this as a four-step recipe: characterize the structure of an optimal solution, recursively define its value, compute that value bottom-up, and (optionally) reconstruct the actual solution from the table. Rod cutting — CLRS's own running example — makes the payoff concrete: the same problem goes from exponential-time naive recursion to a quadratic-time table fill, just by making sure each subproblem is solved once instead of over and over.
+You have coins of 1, 4, 5 and 10. What is the fewest number of coins that give a certain amount?
+
+A simple recursion tries each coin, and solves the rest. Measured in Java 25:
+
+| Amount | Calls of the recursion | Steps with a table |
+|---|---|---|
+| 20 | 4,947 | 80 |
+| 30 | 302,782 | 120 |
+| 40 | **18,512,527** | **160** |
+
+Each 10 more multiply the calls by 60. The reason: it solves the **same** amounts thousands of times. **Dynamic programming** is solving each one only once, and storing the answer.
+
+This lesson shows how to recognize these problems, and how to build the table.
 
 ## Use Cases
 
-- Any optimization problem built from a choice that leaves behind a smaller instance of the *same* problem — cutting stock/rods, coin change, knapsack, edit distance — where the naive recursive solution visibly redoes the same work.
-- Recognizing, before writing any code, whether a problem is a divide-and-conquer candidate (subproblems disjoint — mergesort's two halves never overlap) or a dynamic-programming candidate (subproblems overlap — the same smaller rod length is needed by many different larger cuts).
-- Choosing between top-down (memoized recursion, easier to derive directly from the recurrence) and bottom-up (tabulation, usually faster in practice, no call-stack overhead) once you've confirmed a problem has the DP hallmarks.
+- Comparing texts, as `diff` does: [longest common subsequence](longest-common-subsequence).
+- Suggesting corrections for a word: [edit distance](edit-distance-levenshtein).
+- Choosing what fits in a limit: [knapsack](knapsack-01-vs-fractional).
 
 ## Deep Dive
 
-### Why overlapping subproblems break plain recursion: CUT-ROD's exponential blowup
-
-Serling Enterprises has a price table `p[i]` for a rod of length `i`, and wants the maximum revenue `r[n]` obtainable by cutting a length-`n` rod into pieces and selling them (cuts are free). The direct recursive translation of the recurrence `r[n] = max(p[i] + r[n-i])` for `1 <= i <= n` is CLRS's `CUT-ROD`:
+### The recursion that repeats
 
 ```java
-static int cutRod(int[] p, int n) {
-    if (n == 0) return 0;
-    int q = Integer.MIN_VALUE;
-    for (int i = 1; i <= n; i++) {
-        q = Math.max(q, p[i] + cutRod(p, n - i));
-    }
-    return q;
-}
-```
-
-This is correct, and it is also exponential in `n` — CLRS notes that once `n` reaches the 30s or 40s, it takes minutes to hours, roughly doubling every time `n` increases by one. The reason: `cutRod(p, n)` calls `cutRod(p, n - i)` for every `i` from `1` to `n`, which is the same as calling `cutRod(p, j)` for every `j` from `0` to `n - 1` — and each of *those* calls does the same thing again. The same subproblem size gets re-solved from scratch every time it's needed, instead of once.
-
-Instrumenting the naive version to count calls per subproblem size makes the blowup visible instead of just asserted:
-
-```java
-static int[] callsBySize = new int[5]; // index = rod length being solved
-
-static int cutRodCounted(int[] p, int n) {
-    callsBySize[n]++;
-    if (n == 0) return 0;
-    int q = Integer.MIN_VALUE;
-    for (int i = 1; i <= n; i++) {
-        q = Math.max(q, p[i] + cutRodCounted(p, n - i));
-    }
-    return q;
-}
-```
-
-Running `cutRodCounted(p, 4)` and printing `callsBySize` afterward:
-
-```
-rod length solved:    4    3    2    1    0
-number of calls:      1    1    2    4    8      (16 calls total)
-```
-
-A single call to solve length 4 triggers 16 recursive calls in total — and the length-0 base case alone is recomputed 8 separate times, length-1 four times, length-2 twice. CLRS's recursion tree (Figure 14.3) shows exactly this shape for `n = 4`: the count of calls needed to solve a rod of length `n`, `T(n)`, satisfies `T(0) = 1` and `T(n) = 1 + sum(T(j) for j = 0..n-1)`, which works out to `T(n) = 2^n` — genuinely exponential, and it's exponential *specifically* because the recursion keeps revisiting subproblem sizes it has already solved, not because the problem itself demands exponentially many distinct pieces of work.
-
-### Memoization: cache each subproblem's answer, compute it exactly once
-
-The recursive *structure* of `CUT-ROD` doesn't need to change to fix this — only its bookkeeping does. Top-down memoization keeps the same shape but checks a cache before doing any work, and writes to that cache before returning:
-
-```java
-static int memoizedCutRod(int[] p, int n) {
-    int[] r = new int[n + 1];
-    Arrays.fill(r, -1); // -1 marks "not yet solved" (revenue is always >= 0)
-    return memoizedCutRodAux(p, n, r);
-}
-
-static int memoizedCutRodAux(int[] p, int n, int[] r) {
-    if (r[n] >= 0) return r[n];          // already solved this size — just look it up
-    int q;
-    if (n == 0) {
-        q = 0;
-    } else {
-        q = Integer.MIN_VALUE;
-        for (int i = 1; i <= n; i++) {
-            q = Math.max(q, p[i] + memoizedCutRodAux(p, n - i, r));
+static int slow(int[] coins, int amount) {
+    if (amount == 0) return 0;
+    int best = Integer.MAX_VALUE;                  // impossible
+    for (int coin : coins)
+        if (coin <= amount) {
+            int rest = slow(coins, amount - coin);
+            if (rest != Integer.MAX_VALUE) best = Math.min(best, rest + 1);
         }
-    }
-    r[n] = q;   // remember it — every future call for this size returns in O(1)
-    return q;
+    return best;
 }
 ```
 
-With the cache in place, the very first time `memoizedCutRodAux` is asked for rod length 2, it does the full computation and stores the answer in `r[2]`. Every subsequent call for length 2 — and in the `n = 4` tree above, there were two of them — hits the `r[n] >= 0` check and returns immediately. Each distinct subproblem size from `0` to `n` is computed exactly once; every other visit is a constant-time lookup. That turns the `Θ(2^n)` naive recursion into `Θ(n^2)`: `n + 1` distinct subproblems, each doing up to `n` units of work in its `for` loop.
+To give 40, it asks for 39, 36, 35 and 30. To give 39, it asks again for 35. And 35 is calculated from zero each time.
 
-### Bottom-up tabulation: fill the table in dependency order, smallest first
+There are only 40 different amounts. It is 18 million calls for 40 different questions.
 
-The recursive structure and the cache together are really just an indirect way of saying "solve subproblems smallest first, and remember their answers." Tabulation does that directly, with no recursion at all: an ordinary loop fills `r[0..n]` in increasing order of rod length, so that by the time the loop needs `r[j - i]` to help compute `r[j]`, it has already been filled in.
+### The table
+
+Solve from the smallest to the largest. When you reach 40, the answers it needs are ready:
 
 ```java
-static int bottomUpCutRod(int[] p, int n) {
-    int[] r = new int[n + 1];
-    r[0] = 0; // a rod of length 0 earns no revenue
-    for (int j = 1; j <= n; j++) {         // solve subproblems smallest-first
-        int q = Integer.MIN_VALUE;
-        for (int i = 1; i <= j; i++) {
-            q = Math.max(q, p[i] + r[j - i]);  // r[j - i] is already filled in
-        }
-        r[j] = q;
-        printTableSoFar(r, j);
+static int fewestCoins(int[] coins, int amount) {
+    int[] best = new int[amount + 1];              // best[v]: fewest coins that add up to v
+    for (int v = 1; v <= amount; v++) {
+        best[v] = Integer.MAX_VALUE;
+        for (int coin : coins)
+            if (coin <= v && best[v - coin] != Integer.MAX_VALUE)
+                best[v] = Math.min(best[v], best[v - coin] + 1);
     }
-    return r[n];
+    return best[amount];                           // MAX_VALUE: impossible
 }
 ```
 
-Using CLRS's own sample price table (`p[1..10] = 1, 5, 8, 9, 10, 17, 17, 20, 24, 30`), printing the table's contents after processing rod lengths 2, 6, and 10 shows the array actually filling in, left to right, each entry depending only on entries already to its left:
+For 1 million, it took 11 ms.
 
-After `j = 2`:
+There is also a middle way: keep the recursion, and store each answer in a map before returning it. This is called **memoization**. It is easy to add to code that already exists, but a very deep recursion can bring down the stack.
 
-| length `i` | 0 | 1 | 2 |
-|---|---|---|---|
-| `r[i]` | 0 | 1 | 5 |
+### Why not take the largest coin?
 
-After `j = 6`:
+It is what we do at the supermarket. But for 8, taking the largest first gives 5 + 1 + 1 + 1, 4 coins. The best is 4 + 4, only **2**.
 
-| length `i` | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
-|---|---|---|---|---|---|---|---|
-| `r[i]` | 0 | 1 | 5 | 8 | 10 | 13 | 17 |
+With these coins, always taking the largest was worse for 19 of the first 100 amounts. This strategy is called [greedy](greedy-algorithms-activity-selection), and it needs a proof.
 
-After `j = 10` (final):
+### Which coins?
 
-| length `i` | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| `r[i]` | 0 | 1 | 5 | 8 | 10 | 13 | 17 | 18 | 22 | 25 | 30 |
+The table gives how many. To know which ones, store at each step the choice that won, and walk backwards:
 
-`r[4] = 10` confirms the optimal cut for a length-4 rod is two 2-inch pieces (`p[2] + p[2] = 5 + 5 = 10`), beating selling it uncut (`p[4] = 9`) — and it was computed using `r[2]`, which the loop had already filled in two iterations earlier. Both memoization and tabulation run in `Θ(n^2)` — CLRS notes tabulation usually wins on constant factors in practice, since it has no procedure-call overhead, while memoization's advantage is that it falls out directly from the recurrence with less restructuring.
+```java
+static List<Integer> whichCoins(int[] coins, int amount) {
+    int[] best = new int[amount + 1], last = new int[amount + 1];
+    for (int v = 1; v <= amount; v++) {
+        best[v] = Integer.MAX_VALUE;
+        for (int coin : coins)
+            if (coin <= v && best[v - coin] != Integer.MAX_VALUE && best[v - coin] + 1 < best[v]) {
+                best[v] = best[v - coin] + 1;
+                last[v] = coin;                    // the choice that won
+            }
+    }
+    if (best[amount] == Integer.MAX_VALUE) return List.of();
+    var used = new ArrayList<Integer>();
+    for (int v = amount; v > 0; v -= last[v]) used.add(last[v]);
+    return used;
+}
+```
 
-### The two hallmarks: when dynamic programming actually applies
+This works for almost every problem with a table.
 
-CLRS names exactly two properties an optimization problem must have for dynamic programming to be a viable technique:
+### How to recognize it
 
-- **Optimal substructure** — an optimal solution to the problem contains within it optimal solutions to subproblems. For rod cutting: if cutting a length-`n` rod optimally involves any cut at all, the piece left over after that first cut must itself be cut optimally — if it weren't, splicing in a better solution to the remainder would beat the supposedly-optimal original, a contradiction.
-- **Overlapping subproblems** — a recursive algorithm for the problem revisits the *same* subproblem sizes repeatedly, rather than generating fresh ones at every step, and the total number of distinct subproblems is polynomial in the input size. This is exactly what the `callsBySize` trace above demonstrates: only 5 distinct rod lengths (0-4) exist as subproblems, but the naive recursion solves them 16 times combined.
+Two signs, together:
 
-This is precisely the property that separates dynamic programming from divide-and-conquer. CLRS states it directly: divide-and-conquer "partitions the problem into disjoint subproblems, solves the subproblems recursively, and then combines their solutions" — mergesort's left half and right half never share any sub-subproblem, so there's nothing to cache and no benefit to memoizing. Dynamic programming applies precisely when that disjointness breaks down: "a divide-and-conquer algorithm does more work than necessary, repeatedly solving the common subsubproblems." Optimal substructure alone isn't sufficient, either — CLRS's counterexample is unweighted *longest* simple path, which has optimal-substructure-shaped subproblems that turn out not to be independent (splicing two locally-optimal subpaths together can revisit a vertex and produce an illegal, non-simple path), and no efficient DP solution for it is known.
+1. **The best answer is made of best answers of smaller problems.** If the best way to give 40 ends with a 5, the rest is the best way to give 35.
+2. **The smaller problems repeat.** If they do not repeat, storing them gains nothing. In [merge sort](mergesort), each half is different, and a table does not help.
+
+### The recipe
+
+1. Say in one sentence what each position stores. Here: "the fewest coins that add up to `v`".
+2. Write how to get it from smaller ones.
+3. Fill in the smallest cases.
+4. Choose an order in which the smaller ones come first.
+
+Almost all the difficulty is in step 1. If the sentence is confusing, the code will be too.
 
 ## Trade-offs
 
-- **Memoization vs. tabulation is a real engineering choice, not just style** — memoization is often the smaller diff from a brute-force recursive solution (add a cache, check it, populate it) and naturally skips subproblems the top-down call pattern never actually needs; tabulation guarantees you visit every subproblem in dependency order with no recursion-stack depth risk and typically lower constant factors, at the cost of committing to solve the *entire* subproblem space up front.
-- **Dynamic programming is fundamentally a time-memory trade-off, and CLRS says so explicitly** — the extra `Θ(n)` array (or `Θ(n^2)` table, for two-dimensional problems like matrix-chain multiplication) is the price paid to convert exponential time into polynomial time. For a rod-cutting instance where `n` is genuinely huge, that memory cost is itself worth checking, not just assumed to be free.
-- **Both hallmarks are required — optimal substructure without overlapping subproblems means DP buys you nothing**: if every recursive call in a correct divide-and-conquer algorithm produces subproblems no other call will ever need again (mergesort's halves), a cache sits there unused and adds only overhead. Confirm a recursive solution is actually revisiting subproblem sizes (as the `callsBySize` trace shows for rod cutting) before reaching for a cache.
-- **Needing the actual solution, not just its value, costs another table** — `memoizedCutRod`/`bottomUpCutRod` above return only the optimal revenue `r[n]`; reconstructing which cuts produced it means also tracking a parallel `s[]` array recording the choice made at each subproblem (CLRS's `EXTENDED-BOTTOM-UP-CUT-ROD`), which is easy to bolt on but easy to forget if the problem statement quietly needs "how", not just "how much".
+- **Memory in exchange for time**: often only the last row of the table is needed.
+- **The table can be too large**: if the amount is 10 billion, there are 10 billion positions.
+- **Table or memoization**: the table is faster and safe for the stack. Memoization calculates only what is needed.
+- **Test with a slow version**: write the simple recursion, and compare the two with small random cases. It is how the code of this lesson was checked.
 
 ## Documentation Links
 

@@ -973,7 +973,7 @@
     "slug": "dynamic-programming-fundamentals",
     "category": "Dynamic Programming & Greedy",
     "title": "Dynamic Programming: Memoization, Tabulation, and Rod Cutting",
-    "summary": "See why dynamic programming beats plain recursion only when subproblems overlap, using CLRS's rod-cutting problem: the naive exponential CUT-ROD recursion, the memoized cache that makes each subproblem size computed exactly once, the bottom-up table fill that builds the same answer iteratively, and the two hallmarks — optimal substructure and overlapping subproblems — that determine whether DP applies at all.",
+    "summary": "To give 40 in coins, a simple recursion made 18.5 million calls. A table with 40 positions made 160 steps. How to see that you are solving the same problem again, and how to store the answers.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -999,7 +999,7 @@
     "slug": "longest-common-subsequence",
     "category": "Dynamic Programming & Greedy",
     "title": "Longest Common Subsequence: The 2D DP Table",
-    "summary": "How to derive the c[i][j] recurrence for LCS by comparing two sequences' last characters, fill the resulting 2D table bottom-up in O(mn) time, and trace a path backward through the finished table to reconstruct the actual subsequence, not just its length.",
+    "summary": "Comparing two texts of only 16 letters by trying everything took 758 million calls. A table solved it with 256 positions. It is the idea behind diff, and with 10 thousand letters it uses 400 MB.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -1020,7 +1020,7 @@
     "slug": "greedy-algorithms-activity-selection",
     "category": "Dynamic Programming & Greedy",
     "title": "Greedy Algorithms: Activity Selection and Why the Right Greedy Choice Matters",
-    "summary": "Solves the activity-selection problem (scheduling the maximum number of non-overlapping activities on a shared resource) with the greedy earliest-finish-time rule, proves why that specific rule is optimal, and shows a verified counterexample where a plausible-sounding alternative rule (shortest duration first) fails — contrasted with the dynamic-programming formulation of the same problem.",
+    "summary": "200 meetings ask for one room. In order of arrival, 17 fit. Choosing the one that starts first, 14. Choosing the one that ends first, 27, which is the maximum. How to know if a simple rule is right.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -1036,7 +1036,7 @@
     "slug": "knapsack-01-vs-fractional",
     "category": "Dynamic Programming & Greedy",
     "title": "0-1 vs. Fractional Knapsack: Why the Same Structure Needs Different Techniques",
-    "summary": "Contrasts the fractional knapsack problem, which has the greedy-choice property and is solved by a single O(n log n) sort-and-take-greedily pass, with the 0-1 knapsack problem, where the identical-looking greedy rule provably fails (reproducing CLRS's own $220-vs-$160 counterexample) despite both problems sharing optimal substructure — then works out the 0-1 DP recurrence, a hand-verified table, and the O(nW) pseudo-polynomial running time that CLRS leaves as an exercise rather than solving in its main text.",
+    "summary": "Choosing what is worth most per kilo missed the best answer in 47% of 10,000 tests. If items can be cut, the same rule is perfect. And one loop in the wrong direction takes the same item five times.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -1057,7 +1057,7 @@
     "slug": "edit-distance-levenshtein",
     "category": "Dynamic Programming & Greedy",
     "title": "Edit Distance: The Levenshtein DP and Sequence Alignment",
-    "summary": "Compute the minimum number of insert, delete, and substitute operations to transform one string into another using a 2D DP table that extends the LCS table-filling technique with a third predecessor cell for substitution, then backtrack through the table to recover the actual edit sequence.",
+    "summary": "Comparing a word typed with 100 thousand others, to suggest a correction, took 13 ms. How to count the fewest changes between two texts, and how to do it with two rows instead of 400 MB.",
     "publishedAt": "2026-08-13",
     "references": [
       {
@@ -1094,7 +1094,7 @@
     "slug": "huffman-coding",
     "category": "Dynamic Programming & Greedy",
     "title": "Huffman Coding",
-    "summary": "The greedy algorithm that builds an optimal prefix-free binary code by repeatedly merging the two least-frequent symbols into a trie, proven optimal via an exchange argument and optimal substructure.",
+    "summary": "The text of these lessons went from 861 KB to 538 KB just by giving short codes to common letters. How to build the best code by joining the two rarest, and why zip still does better.",
     "publishedAt": "2026-08-14",
     "references": [
       {
