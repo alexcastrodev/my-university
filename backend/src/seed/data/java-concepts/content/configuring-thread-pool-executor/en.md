@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-14
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -65,7 +65,7 @@ The core pool size is the target size: the implementation attempts to maintain t
 `ThreadPoolExecutor` lets you supply a `BlockingQueue` to hold tasks awaiting execution. There are three basic approaches:
 
 - **Unbounded queue** — the default for `newFixedThreadPool` and `newSingleThreadExecutor`, using an unbounded `LinkedBlockingQueue`. Tasks queue up if all worker threads are busy, but the queue can grow without bound if tasks keep arriving faster than they can be executed.
-- **Bounded queue** — such as an `ArrayBlockingQueue`, a bounded `LinkedBlockingQueue`, or a `PriorityBlockingQueue`. Bounded queues help prevent resource exhaustion but raise the question of what to do with new tasks once the queue is full (a saturation policy — see below). With a bounded work queue, queue size and pool size must be tuned together: a large queue with a small pool can reduce memory usage, CPU usage, and context switching, at the cost of potentially constraining throughput.
+- **Bounded queue**, such as an `ArrayBlockingQueue` or a `LinkedBlockingQueue` with a capacity. It prevents memory from running out, but you must decide what to do with new tasks when it is full (the saturation policy, below). The size of the queue and of the pool are tuned together: a large queue with a small pool uses less memory and CPU, and can limit throughput. `PriorityBlockingQueue` does **not** belong here: the number in its constructor is only the initial capacity, and it accepts tasks without limit.
 - **Synchronous handoff** — for very large or unbounded pools, a `SynchronousQueue` bypasses queueing entirely and hands tasks directly from producers to worker threads. It isn't really a queue: to put an element on it, another thread must already be waiting to accept the handoff. If no thread is waiting but the pool is below its maximum size, `ThreadPoolExecutor` creates a new thread; otherwise the task is rejected according to the saturation policy. `SynchronousQueue` is a practical choice only if the pool is unbounded or rejecting excess tasks is acceptable — `newCachedThreadPool` uses one.
 
 A FIFO queue (`LinkedBlockingQueue` or `ArrayBlockingQueue`) starts tasks in arrival order. For more control over execution order, a `PriorityBlockingQueue` orders tasks by priority, defined by natural order (if tasks implement `Comparable`) or by a `Comparator`.
@@ -120,7 +120,7 @@ public class MyThreadFactory implements ThreadFactory {
 
 `MyAppThread` (a custom `Thread` subclass) is where such customization actually lives — it can accept a pool-specific name, install a custom `UncaughtExceptionHandler` that logs the failure, and maintain statistics on how many threads have been created and are currently alive.
 
-If an application relies on security policies to grant permissions to particular codebases, `Executors.privilegedThreadFactory()` constructs pool threads with the same permissions, `AccessControlContext`, and `contextClassLoader` as the thread that created the factory — otherwise pool threads inherit permissions from whatever client happens to be calling `execute` or `submit` when a new thread is needed, which can cause confusing security-related exceptions.
+You may find `Executors.privilegedThreadFactory()` in old code. It was for applications with the Security Manager, which was permanently disabled in Java 24. The method is marked for removal: do not use it in new code.
 
 Most constructor options — core pool size, maximum pool size, keep-alive time, thread factory, rejected execution handler — can also be changed after construction via setters. If the executor came from one of the `Executors` factory methods (except `newSingleThreadExecutor`), it can be cast to `ThreadPoolExecutor` to reach those setters:
 
@@ -138,7 +138,8 @@ else
 
 `ThreadPoolExecutor` was designed for extension, with three hooks a subclass can override: `beforeExecute`, `afterExecute`, and `terminated`.
 
-- `beforeExecute` and `afterExecute` run in the thread that executes the task, so they can be used for logging, timing, monitoring, or statistics gathering. `afterExecute` is called whether the task completed normally or by throwing an `Exception` — but not if the task completed with an `Error`. If `beforeExecute` throws a `RuntimeException`, the task is not executed and `afterExecute` is not called.
+- `beforeExecute` and `afterExecute` run in the thread that executes the task, so they can be used for logging, timing, or statistics. `afterExecute` is called whether the task ended normally or by throwing, `Error` included, and receives what was thrown. If `beforeExecute` throws a `RuntimeException`, the task is not executed and `afterExecute` is not called.
+- **With `submit()`, the exception does not appear there.** It is kept in the `Future`: `afterExecute` receives `null`, and the `UncaughtExceptionHandler` is not called. If nobody calls `get()`, the error disappears. With `execute()`, both receive it.
 - `terminated` is called after the pool completes shutdown — once all tasks have finished and all worker threads have shut down. It can release resources, perform notification or logging, or finalize statistics.
 
 #### Example: adding statistics to a thread pool
@@ -151,6 +152,10 @@ public class TimingThreadPool extends ThreadPoolExecutor {
     private final Logger log = Logger.getLogger("TimingThreadPool");
     private final AtomicLong numTasks = new AtomicLong();
     private final AtomicLong totalTime = new AtomicLong();
+
+    public TimingThreadPool(int threads) {
+        super(threads, threads, 0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>());
+    }
 
     protected void beforeExecute(Thread t, Runnable r) {
         super.beforeExecute(t, r);
@@ -174,7 +179,7 @@ public class TimingThreadPool extends ThreadPoolExecutor {
     protected void terminated() {
         try {
             log.info(String.format("Terminated: avg time=%dns",
-                     totalTime.get() / numTasks.get()));
+                     totalTime.get() / Math.max(1, numTasks.get())));
         } finally {
             super.terminated();
         }

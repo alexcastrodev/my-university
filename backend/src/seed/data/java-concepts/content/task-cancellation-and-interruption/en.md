@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 ---
 ## Objective
 
@@ -176,6 +176,8 @@ try {
 
 Calling `cancel(true)` is harmless even if the task already finished — cancelling a completed task simply has no effect — which is why it's safe to call unconditionally in a `finally` block whenever the result is no longer needed, whether `get()` timed out, threw, or you simply stopped caring about the answer.
 
+**Careful with `close()` in this example.** It waits for the tasks to finish. I ran it with a timeout of 200 ms and a task of 2 seconds: if the task respects the interruption, everything ends in 216 ms. If it ignores it, `get()` gives up in 200 ms, and `close()` holds the caller until 2,000 ms. The timeout was lost. Use one executor for the whole application, and not one per call.
+
 ## Trade-offs
 
 - **Interruption is advisory, not preemptive** — a thread that never checks `isInterrupted()` and never calls an interruptible blocking method simply never notices it was interrupted; there is no way to force it to stop from the outside.
@@ -188,18 +190,18 @@ t.start();
 t.interrupt(); // flag is set; the loop above never looks at it
 ```
 - **Restore-vs-propagate is a real design decision, not boilerplate** — propagating pushes `InterruptedException` (and the `throws` clause) onto every caller up the chain; restoring keeps your method's signature clean but means the flag sits unchecked until whatever code polls it next gets around to doing so.
-- **Some blocking calls don't respond to interruption at all** — classic synchronous socket I/O (`InputStream.read()`/`OutputStream.write()` on a plain `Socket`) ignores `interrupt()` entirely; the usual workaround is closing the underlying socket so the blocked call fails with an exception instead, and there's no clean general fix beyond that.
+- **Reading from a socket does not respond to interruption on an ordinary thread.** The `read()` stays blocked, and the way out is to close the socket from another thread. On a **virtual** thread it is different: the interruption closes the socket, and the `read()` fails with `SocketException: Closed by interrupt`. In both cases, configure a read timeout (`setSoTimeout`). Waiting for a lock is similar: `synchronized` and `lock()` ignore the interruption, and `lockInterruptibly()` responds.
 ```java
 Socket socket = new Socket(host, port);
 Thread reader = new Thread(() -> {
     try {
-        socket.getInputStream().read(); // blocks; interrupt() has no effect here
+        socket.getInputStream().read(); // blocks; on a platform thread, interrupt() has no effect here
     } catch (IOException e) {
         // thrown once the socket is closed from outside
     }
 });
 reader.start();
-reader.interrupt(); // does nothing to unblock read()
+reader.interrupt(); // platform thread: does nothing to unblock read()
 socket.close();     // this is what actually unblocks it
 ```
 - **`cancel(true)` only guarantees delivery, not compliance** — it tells you the interrupt was successfully sent to the running thread, not that the task noticed and actually stopped; a task ignoring its own interrupt status keeps running regardless of how many times `cancel()` is called.

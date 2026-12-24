@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-23
 title: "Task Cancellation: Interrupção Feita Corretamente"
 summary: "Como Thread.interrupt() funciona de fato como uma flag de status cooperativa, por que engolir InterruptedException é o bug de concorrência mais comum, e como cancelar tasks corretamente via política de interrupção e Future.cancel()."
 ---
@@ -178,6 +178,8 @@ try {
 
 Chamar `cancel(true)` é inofensivo mesmo que a task já tenha terminado — cancelar uma task já concluída simplesmente não tem efeito nenhum — motivo pelo qual é seguro chamá-lo incondicionalmente em um bloco `finally` sempre que o resultado deixou de importar, seja porque `get()` deu timeout, lançou exceção, ou você simplesmente parou de se importar com a resposta.
 
+**Cuidado com o `close()` neste exemplo.** Ele espera as tarefas terminarem. Rodei com um timeout de 200 ms e uma tarefa de 2 segundos: se a tarefa respeita a interrupção, tudo acaba em 216 ms. Se ela ignora, o `get()` desiste em 200 ms, e o `close()` segura quem chamou até 2.000 ms. O timeout se perdeu. Use um executor para a aplicação inteira, e não um por chamada.
+
 ## Trade-offs
 
 - **Interrupção é consultiva, não preemptiva** — uma thread que nunca checa `isInterrupted()` e nunca chama um método bloqueante interruptível simplesmente nunca percebe que foi interrompida; não há como forçá-la a parar de fora.
@@ -190,18 +192,18 @@ t.start();
 t.interrupt(); // flag is set; the loop above never looks at it
 ```
 - **Restaurar vs. propagar é uma decisão real de design, não boilerplate** — propagar empurra `InterruptedException` (e a cláusula `throws`) para todo chamador acima na cadeia; restaurar mantém a assinatura do seu método limpa, mas significa que a flag fica sem checagem até que algum código que a sonda mais adiante finalmente o faça.
-- **Algumas chamadas bloqueantes simplesmente não respondem a interrupção** — I/O síncrono clássico de socket (`InputStream.read()`/`OutputStream.write()` em um `Socket` comum) ignora `interrupt()` completamente; a solução costumeira é fechar o socket subjacente para que a chamada bloqueada falhe com uma exceção em vez disso, e não há uma correção geral limpa além dessa.
+- **Ler de um socket não responde a interrupção em uma thread comum.** O `read()` continua bloqueado, e a saída é fechar o socket a partir de outra thread. Em uma **virtual** thread é diferente: a interrupção fecha o socket, e o `read()` falha com `SocketException: Closed by interrupt`. Nos dois casos, configure um timeout de leitura (`setSoTimeout`). Esperar por um lock é parecido: `synchronized` e `lock()` ignoram a interrupção, e `lockInterruptibly()` responde.
 ```java
 Socket socket = new Socket(host, port);
 Thread reader = new Thread(() -> {
     try {
-        socket.getInputStream().read(); // blocks; interrupt() has no effect here
+        socket.getInputStream().read(); // bloqueia; em uma thread comum, interrupt() não tem efeito aqui
     } catch (IOException e) {
         // thrown once the socket is closed from outside
     }
 });
 reader.start();
-reader.interrupt(); // does nothing to unblock read()
+reader.interrupt(); // thread comum: não desbloqueia o read()
 socket.close();     // this is what actually unblocks it
 ```
 - **`cancel(true)` só garante entrega, não conformidade** — ele diz a você que a interrupção foi entregue com sucesso à thread em execução, não que a task percebeu e de fato parou; uma task que ignora seu próprio interrupt status continua rodando não importa quantas vezes `cancel()` seja chamado.

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-14
+version: 1.1
+updatedAt: 2026-12-23
 title: Configurando e Dimensionando Thread Pools
 summary: "Cobre a fórmula do JCIP para calcular um tamanho ótimo de thread pool e a API do ThreadPoolExecutor para filas de trabalho, políticas de saturação, thread factories e hooks de extensão."
 ---
@@ -125,14 +125,7 @@ aguardando execução. Existem três abordagens básicas:
   Tarefas se enfileiram se todas as threads de trabalho estiverem ocupadas,
   mas a fila pode crescer sem limite se tarefas continuarem chegando mais
   rápido do que podem ser executadas.
-- **Fila limitada** — como uma `ArrayBlockingQueue`, uma
-  `LinkedBlockingQueue` limitada, ou uma `PriorityBlockingQueue`. Filas
-  limitadas ajudam a prevenir esgotamento de recursos, mas levantam a
-  questão do que fazer com novas tarefas quando a fila está cheia (uma
-  política de saturação — veja abaixo). Com uma fila de trabalho limitada, o
-  tamanho da fila e o tamanho do pool precisam ser ajustados juntos: uma
-  fila grande com um pool pequeno pode reduzir uso de memória, uso de CPU e
-  troca de contexto, ao custo de potencialmente restringir o throughput.
+- **Fila limitada**, como uma `ArrayBlockingQueue` ou uma `LinkedBlockingQueue` com capacidade. Ela evita que a memória acabe, mas você precisa decidir o que fazer com tarefas novas quando está cheia (a política de saturação, abaixo). O tamanho da fila e o do pool são ajustados juntos: uma fila grande com um pool pequeno gasta menos memória e CPU, e pode limitar a vazão. A `PriorityBlockingQueue` **não** entra aqui: o número no construtor dela é só a capacidade inicial, e ela aceita tarefas sem limite.
 - **Handoff síncrono** — para pools muito grandes ou ilimitados, uma
   `SynchronousQueue` ignora o enfileiramento completamente e entrega tarefas
   diretamente de produtores para threads de trabalho. Ela não é
@@ -236,13 +229,7 @@ instalar um `UncaughtExceptionHandler` customizado que registra a falha, e
 manter estatísticas de quantas threads foram criadas e estão atualmente
 vivas.
 
-Se uma aplicação depende de políticas de segurança para conceder permissões
-a codebases específicas, `Executors.privilegedThreadFactory()` constrói
-threads do pool com as mesmas permissões, `AccessControlContext` e
-`contextClassLoader` da thread que criou a factory — do contrário threads do
-pool herdam permissões de qualquer cliente que estiver chamando `execute` ou
-`submit` no momento em que uma nova thread é necessária, o que pode causar
-exceções confusas relacionadas a segurança.
+Você pode encontrar `Executors.privilegedThreadFactory()` em código antigo. Ele servia para aplicações com o Security Manager, que foi desativado de vez no Java 24. O método está marcado para remoção: não use em código novo.
 
 A maioria das opções de construtor — core pool size, maximum pool size,
 keep-alive time, thread factory, rejected execution handler — também podem
@@ -271,13 +258,8 @@ ele promete.
 `ThreadPoolExecutor` foi projetado para extensão, com três hooks que uma
 subclasse pode sobrescrever: `beforeExecute`, `afterExecute` e `terminated`.
 
-- `beforeExecute` e `afterExecute` rodam na thread que executa a tarefa,
-  então podem ser usados para logging, medição de tempo, monitoramento ou
-  coleta de estatísticas. `afterExecute` é chamado tanto se a tarefa
-  completou normalmente quanto se lançou uma `Exception` — mas não se a
-  tarefa completou com um `Error`. Se `beforeExecute` lança uma
-  `RuntimeException`, a tarefa não é executada e `afterExecute` não é
-  chamado.
+- `beforeExecute` e `afterExecute` rodam na thread que executa a tarefa, então servem para logging, medição de tempo ou estatísticas. `afterExecute` é chamado tanto se a tarefa terminou normalmente quanto se lançou algo, `Error` incluído, e recebe o que foi lançado. Se `beforeExecute` lança uma `RuntimeException`, a tarefa não é executada e `afterExecute` não é chamado.
+- **Com `submit()`, a exceção não aparece ali.** Ela fica guardada no `Future`: `afterExecute` recebe `null`, e o `UncaughtExceptionHandler` não é chamado. Se ninguém chama `get()`, o erro some. Com `execute()`, os dois a recebem.
 - `terminated` é chamado depois que o pool completa o shutdown — uma vez que
   todas as tarefas terminaram e todas as threads de trabalho encerraram.
   Pode liberar recursos, fazer notificação ou logging, ou finalizar
@@ -297,6 +279,10 @@ public class TimingThreadPool extends ThreadPoolExecutor {
     private final Logger log = Logger.getLogger("TimingThreadPool");
     private final AtomicLong numTasks = new AtomicLong();
     private final AtomicLong totalTime = new AtomicLong();
+
+    public TimingThreadPool(int threads) {
+        super(threads, threads, 0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>());
+    }
 
     protected void beforeExecute(Thread t, Runnable r) {
         super.beforeExecute(t, r);
@@ -320,7 +306,7 @@ public class TimingThreadPool extends ThreadPoolExecutor {
     protected void terminated() {
         try {
             log.info(String.format("Terminated: avg time=%dns",
-                     totalTime.get() / numTasks.get()));
+                     totalTime.get() / Math.max(1, numTasks.get())));
         } finally {
             super.terminated();
         }
