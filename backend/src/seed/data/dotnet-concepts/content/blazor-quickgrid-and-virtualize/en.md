@@ -1,193 +1,129 @@
 ---
-version: 1.0
-updatedAt: 2026-11-12
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-The most common screen of a business app is a table with sorting and pages, and
-the second most common is a list too long to render. Blazor ships a component for
-each: `QuickGrid` (the `Microsoft.AspNetCore.Components.QuickGrid` package) and
-`Virtualize` (in the framework). This concept builds both, shows the HTML the grid
-produces, the difference between giving it an `IQueryable` and an `ItemsProvider`,
-and what changed in .NET 11: the grid keeps its page and sort in the URL, so it
-works in static SSR, and `Virtualize` gained anchoring and a new analyzer warning.
-Everything marked as run was run on the .NET 11.0.100 GA with
-`WebApplicationFactory` and bUnit 2.15.2. There was no browser, so scrolling
-behavior is attributed to the documentation.
+A window shows only a piece of the street. You do not need the whole street in your living room to see it pass. A long list on the screen can do the same. With 10,000 products in the database:
+
+| Page | Lines created | Sent to the browser |
+|---|---|---|
+| Common, with `@foreach` | 10,000 | 3,314 KB |
+| With `Virtualize` | **18** | 226 KB |
+| Table with pages of 10 | 10 | 240 KB |
+
+In the second one, the user scrolls normally, as if everything were there. I went to the middle of the list, and it showed product 4,997, searching only for 18 lines.
 
 ## Use Cases
 
-- An admin or report page with sortable columns and a pager, in static SSR, with
-  links that can be shared and bookmarked.
-- A grid over a large table where only the visible page should be queried
-  (`ItemsProvider`).
-- A feed or log of thousands of rows rendered as a window (`Virtualize`).
-- Testing such a page without a browser, with `WebApplicationFactory` for the HTML
-  and bUnit for the component.
+- A table of products, orders or customers, with order and pages.
+- A long list that the user scrolls, such as a history.
 
 ## Deep Dive
 
-### QuickGrid over an IQueryable
+I ran everything on .NET 10.0.16 and 11.0.1, with a real browser and SQLite. The numbers of the table are from .NET 10. On .NET 11, `Virtualize` keeps more lines ready outside the screen: it was 42, and 278 KB.
+
+### QuickGrid: a table with pages
+
+```bash
+dotnet add package Microsoft.AspNetCore.Components.QuickGrid.EntityFrameworkAdapter
+```
+
+```csharp
+builder.Services.AddQuickGridEntityFrameworkAdapter();
+```
 
 ```razor
 @page "/products"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Components.QuickGrid
+@inject ShopDb Db
 
-<QuickGrid Items="Catalog.All" Pagination="pagination">
+<QuickGrid Items="Db.Products" Pagination="pages">
     <PropertyColumn Property="p => p.Name" Sortable="true" IsDefaultSortColumn="true" />
-    <PropertyColumn Property="p => p.Price" Sortable="true" />
+    <PropertyColumn Property="p => p.Price" Sortable="true" Format="0.00" />
 </QuickGrid>
-<Paginator State="pagination" />
+<Paginator State="pages" />
 
 @code {
-    private readonly PaginationState pagination = new() { ItemsPerPage = 5 };
+    private readonly PaginationState pages = new() { ItemsPerPage = 10 };
 }
 ```
 
-`Items` takes an `IQueryable<T>`; `PropertyColumn` binds a column to a property,
-`Sortable` makes it sortable, and `PaginationState` plus `Paginator` provide the
-pager. With 23 in-memory products, a plain `GET /products` returned the first five
-rows sorted by `Name` (`Name01` to `Name05`) and the pager read `Page 1 of 5`
-with `23 items`. With an Entity Framework Core `IQueryable` the documentation points to an
-adapter package for async queries (the package has an `IAsyncQueryExecutor` seam;
-I did not run EF here); see `blazor-data-access-and-streaming-rendering` for why the `DbContext` lifetime
-matters here.
+It looks like it loads everything, but look at the query it made:
 
-### What .NET 11 changed: state in the URL, controls as links
-
-The request `/products?page=2&sort=Name&direction=desc` returned `Name18` to `Name14`,
-and the markup shows why this works without a circuit:
-
-```text
-<th class="col-sort-desc" aria-sort="descending">
-  <a class="col-title" href="http://localhost/products?page=1&amp;sort=Name&amp;direction=asc">Name ...
-<a class="go-first"    href=".../products?sort=Name&amp;direction=desc" aria-disabled="true">
-<a class="go-next"     href=".../products?page=2&amp;sort=Name&amp;direction=desc">
-<a class="go-last"     href=".../products?page=5&amp;sort=Name&amp;direction=desc">
+```sql
+SELECT "p"."Id", "p"."Name", "p"."Price" FROM "Products" AS "p"
+ORDER BY "p"."Name" LIMIT 10 OFFSET 0
 ```
 
-The column headers and the pager are plain anchors, and the page, the sort column
-and the direction come from the query string. Things to notice, all from that run:
+The page and the order went to the database. It also makes a `COUNT`, to know how many pages there are.
 
-- The page number in the URL is **1-based** (`page=2` is the second page), while
-  `PaginationState.CurrentPageIndex` is zero-based.
-- The link to the first page omits `page`, and the disabled controls still carry an
-  `href` with `aria-disabled="true"`.
-- With `page=1` in the URL the header links kept `page=1`; I did not check what
-  they do from page 3, so test the combination you ship instead of assuming.
-- A test or a stylesheet that expects buttons in the header will break. The
-  release notes and the breaking change page for QuickGrid describe controls
-  rendering as links in 11.
+This `ORDER BY` only exists because of `IsDefaultSortColumn`. When I took it out, the query went without any order. Then, the database can deliver the lines in the order it wants, and the same product can appear on two pages. Always choose an initial column.
 
-The parameter names are configurable. `QuickGrid.QueryParameterNameOptions` takes a
-prefix (the constructor is `QueryParameterNameOptions(string prefix)`), so that two
-grids on one page do not fight over `page` and `sort`. I confirmed the type and the
-defaults (`page`, `sort`, `direction`) in the reference; I did not render two grids.
-`OnRowClick` also exists on the grid in 11; its behavior in the browser was not
-tested.
+The `ShopDb` injected here lives as long as the page. For a screen that only reads, with one table, it works. If there are others, use [the factory](blazor-data-access-and-streaming-rendering).
 
-### ItemsProvider: ask only for the slice
+### What changed in .NET 11
 
-With `Items` the grid slices an `IQueryable`. With `ItemsProvider` you receive a
-request and return one page plus the total, which is the shape for an API or a
-database call:
+On a page **without** a render mode, I clicked on "next page":
+
+| Version | Result |
+|---|---|
+| .NET 10 | Nothing happened |
+| .NET 11 | It went to `?page=2`, and showed product 11 |
+
+In 11, the buttons became links, and the page and the order stay in the address. The user can save it, send it to somebody, and go back with the browser. If you have CSS or tests that look for buttons in the header, review them.
+
+### Virtualize: a long list
 
 ```razor
-<QuickGrid ItemsProvider="provider" Pagination="pagination"> ... </QuickGrid>
+@page "/all-products"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ShopDb> Factory
 
-provider = async request =>
-{
-    var page = await Service.QueryAsync(request.StartIndex, request.Count ?? 5,
-                                        request.GetSortByProperties());
-    return GridItemsProviderResult.From(page.Items, page.Total);
-};
-```
-
-`request.GetSortByProperties()` returns `(PropertyName, Direction)` pairs. For
-`/remote?page=3&sort=Price&direction=desc` the service saw `Start=10, Count=5,
-sort "Price Descending"` and the page showed `Name13` down to `Name09`, so the work
-that left the server was one slice, not 23 rows. Two rules worth testing:
-`TotalItemCount` must be the total after filtering (it feeds the pager), and
-a provider is called with a `CancellationToken` that you should pass on.
-
-### Virtualize: render a window, not the list
-
-```razor
-<div style="height: 200px; overflow-y: auto">
-  <Virtualize Context="item" ItemsProvider="LoadAsync" ItemSize="20"
-              OverscanCount="3" ItemComparer="StringComparer.Ordinal">
-    <ItemContent><div class="row">@item</div></ItemContent>
-    <Placeholder><div class="row placeholder">...</div></Placeholder>
-  </Virtualize>
+<div style="height: 500px; overflow-y: auto">
+    <Virtualize Context="product" ItemsProvider="LoadAsync" ItemSize="50">
+        <div style="height: 50px">@product.Name</div>
+    </Virtualize>
 </div>
+
+@code {
+    private async ValueTask<ItemsProviderResult<Product>> LoadAsync(ItemsProviderRequest request)
+    {
+        await using var db = await Factory.CreateDbContextAsync(request.CancellationToken);
+        var total = await db.Products.CountAsync(request.CancellationToken);
+        var items = await db.Products.AsNoTracking().OrderBy(p => p.Id)
+            .Skip(request.StartIndex).Take(request.Count)
+            .ToListAsync(request.CancellationToken);
+        return new ItemsProviderResult<Product>(items, total);
+    }
+}
 ```
 
-`Virtualize` needs a scroll container with a bounded height, an item height
-(`ItemSize`, default 50 px per the reference) and a provider returning the items
-of a requested range plus the total (`ItemsProviderResult<T>`). In bUnit, with the
-JS runtime in loose mode and no real layout, a list of 10,000 items rendered 106
-rows, the first being `Item 0`, and the provider was asked for ranges of at most
-a few hundred items. The 106 is consistent with the documented `MaxItemCount`
-default of 100 plus the overscan, but I did not isolate the two. What bUnit cannot
-show is the scrolling: the browser side (an `IntersectionObserver`) decides which
-window to request next, and that is documented, not tested here.
+Three cares:
 
-What 11 adds, per the release notes and the reference:
+- the box needs a **fixed height**, with a scroll bar. Without it, there is no window;
+- `ItemSize` is the height of each line, in pixels. If it is wrong, the scroll bar jumps;
+- the query needs an `OrderBy`.
 
-- **Anchoring.** `AnchorMode` (the enum is `VirtualizeAnchorMode`, flags that can be
-  combined) controls what the viewport does at the edges when items arrive, so a
-  chat or log can stay pinned to the end. The release note's example writes
-  `AnchorMode="Start"`; the type exists in the GA reference, behavior not run.
-- **`ScrollToItemAsync(index)`** scrolls the viewport to an item (last call wins).
-- **`ItemComparer`** lets the component tell prepended items from appended ones when
-  provider windows overlap.
-- **Overscan.** The release notes say the default `OverscanCount` went from 3 to 15.
-  I set it explicitly and did not measure the default.
-- **A new analyzer warning.** Building the page without `ItemComparer` on a
-  `Virtualize` with an `ItemsProvider` gave `BL0011: Virtualize uses 'ItemsProvider'
-  without 'ItemComparer'. Set ItemComparer to an IEqualityComparer that identifies
-  items by a unique key.` Adding the comparer silenced it. For records and types
-  with value equality the reference says the default is fine.
+On .NET 11, the compiler warns (`BL0011`) and asks for an `ItemComparer`, which says when two items are the same.
 
-`QuickGrid` also exposes `AnchorMode` and, when virtualized, the same machinery.
+### Pages or scroll?
 
-### Testing it
+| Pages (`QuickGrid`) | Scroll (`Virtualize`) |
+|---|---|
+| Looking for something, comparing, printing | Following a history, a conversation |
+| The user knows where they are: "page 3" | It is faster to look quickly |
 
-Two layers, as in the lab. `WebApplicationFactory` for the static page: read the
-HTML, assert the rows and the hrefs. bUnit for the component: a grid loads its data
-asynchronously, so the first `Markup` has no rows yet and a test must wait.
-
-```csharp
-using var ctx = new BunitContext();
-ctx.JSInterop.Mode = JSRuntimeMode.Loose;          // QuickGrid and Virtualize import JS
-var cut = ctx.Render<Products>();
-cut.WaitForAssertion(() => Assert.Equal(5, cut.FindAll("tbody tr").Count));
-```
-
-bUnit 2 renamed things: `TestContext` is now `BunitContext` and `RenderComponent<T>`
-is `Render<T>` (the old names compile with a warning or an error, depending on the
-member). It ran on `net11.0` with 2.15.2.
+In doubt, prefer pages. With `Virtualize`, the Ctrl+F of the browser finds only the 18 lines that exist.
 
 ## Trade-offs
 
-- **`Items` is the easy path and loads through the `IQueryable`.** Fine for
-  in-memory or EF Core data, but with `ItemsProvider` you own the paging and the
-  total.
-  ```csharp
-  return GridItemsProviderResult.From(slice, totalAfterFilter);
-  ```
-- **State in the URL is shareable and testable, and it is also input.** `page` and
-  `sort` come from the user; a sort column your provider does not know must not
-  become an `OrderBy` on a string.
-- **Links, not buttons, change styling and tests.** They also give working
-  middle-click and back button in static SSR, at the price of a full navigation
-  (or an enhanced one) per click.
-- **`Virtualize` needs a fixed item height to be accurate.** With variable rows
-  the scrollbar estimates, and the placeholder must have a similar height.
-- **Virtualization hides the rest of the list from search and accessibility tools.**
-  Content outside the window is not in the DOM, so in-page find and some screen
-  reader flows will not see it.
-- **Version note.** `QuickGrid` is a separate package: pin it to the same major as the
-  framework (`11.0.0` here).
+- **Very distant pages are slow.** `OFFSET 900000` makes the database read and throw away 900,000 lines. Offer a good filter, so nobody needs to go there.
+- **The `COUNT` also costs**, in a table with millions of lines.
+- **QuickGrid is simple on purpose.** For editing in the cell, grouping or exporting, look for a commercial component or another library.
 
 ## Lab
 

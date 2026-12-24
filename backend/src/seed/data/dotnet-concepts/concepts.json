@@ -7085,7 +7085,7 @@
     "category": "Blazor",
     "title": "Blazor Component Lifecycle and Parameters",
     "topic": "Components & Forms",
-    "summary": "Which lifecycle hooks run in the prerender and in the interactive instance, when OnParametersSet fires, EventCallback versus a delegate, StateHasChanged and the dispatcher, cascading values and @key, measured with logs.",
+    "summary": "I inverted a list, and the note written for Ana stayed on the line of Carla. The life of a Blazor component, step by step, and the four errors that almost everybody makes in it.",
     "publishedAt": "2026-10-15",
     "requires": [
       "blazor-routing-layouts-and-navigation"
@@ -7147,7 +7147,7 @@
     "category": "Blazor",
     "title": "Blazor Data Access and Streaming Rendering",
     "topic": "Components & Forms",
-    "summary": "Why a DbContext injected into an interactive component lives as long as the circuit, IDbContextFactory, the duplicate query from prerendering and PersistentState, and why WebAssembly needs an API.",
+    "summary": "The price changed in the database from 1 to 2, the user clicked on refresh, and the screen continued to show 1. Why the DbContext behaves differently in Blazor, and the factory that solves it.",
     "publishedAt": "2026-10-15",
     "requires": [
       "blazor-component-lifecycle-and-parameters"
@@ -7214,7 +7214,7 @@
     "category": "Blazor",
     "title": "Blazor Forms: EditForm and Validation",
     "topic": "Components & Forms",
-    "summary": "Model, EditContext and DataAnnotationsValidator, when each rule fires, nested object and collection validation in .NET 10, server-side errors with ValidationMessageStore, InputBase<T>, and the link to minimal API validation.",
+    "summary": "The form said that everything was valid, and saved an order without a city. The rule existed, but nobody read it. How to make forms in Blazor, and the line that was missing.",
     "publishedAt": "2026-10-15",
     "requires": [
       "blazor-component-lifecycle-and-parameters"
@@ -7352,7 +7352,7 @@
     "category": "Blazor",
     "title": "Blazor QuickGrid and Virtualize",
     "topic": "Components & Forms",
-    "summary": "QuickGrid with sorting and paging over an IQueryable and over an ItemsProvider, page and sort kept in the URL in .NET 11 (headers and pager as links), Virtualize with ItemsProvider, ItemComparer and the BL0011 warning, tested with WebApplicationFactory and bUnit 2.15.2.",
+    "summary": "A page with 10,000 products created 10,000 lines and sent 3.3 MB. Another one, with the same products, created 18 and sent 0.2 MB. Two ready components of Blazor for large tables and long lists.",
     "publishedAt": "2026-11-12",
     "requires": [
       "blazor-data-access-and-streaming-rendering"
