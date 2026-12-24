@@ -1,221 +1,126 @@
 ---
-version: 1.2
-updatedAt: 2026-11-20
+version: 1.3
+updatedAt: 2026-12-24
 title: "EF Core, ADO.NET, Dapper e a Escolha da Abordagem de Acesso a Dados"
-summary: Três camadas sobre a mesma conexão, a mesma consulta nas três formas com tempos medidos, como misturá-las numa transação, providers do EF Core e o efeito do Native AOT.
+summary: "Fiz a mesma consulta com ADO.NET, Dapper e EF Core. A diferença entre o mais rápido e o mais lento foi de 0,1 ms. Como escolher, olhando para o que pesa de verdade."
 ---
 ## Objective
 
-O .NET oferece três formas comuns de falar com um banco, e elas não são
-alternativas no mesmo nível: são camadas. ADO.NET é a API base que todo driver
-relacional implementa. Dapper é um pequeno conjunto de extension methods que
-mapeia linhas para objetos em cima dela. EF Core é um ORM completo (LINQ, change
-tracking, migrations, um modelo) que, por baixo, também passa por um provider
-ADO.NET. Este conceito roda a mesma consulta nas três, mostra o que cada uma
-custa e o que entrega, e dá um critério de escolha, inclusive para quando usar
-duas delas na mesma unit of work. Cobre também como os providers do EF Core são
-empacotados e versionados, porque isso decide a quais bancos você chega,
-relacionais ou não.
+"O EF Core é lento, use o Dapper." Resolvi medir. A mesma consulta, trazendo 100 produtos do PostgreSQL:
+
+| Ferramenta | .NET 10 | .NET 11 |
+|---|---|---|
+| ADO.NET | 1,04 ms | 0,77 ms |
+| Dapper | 1,03 ms | 0,76 ms |
+| EF Core | 1,14 ms | 1,07 ms |
+
+A diferença ficou entre 0,1 e 0,3 **milésimo** de segundo. Um índice que falta custa centenas de vezes mais.
+
+São três jeitos de fazer a mesma viagem: montar o carro, alugar, ou pegar um táxi. Todos usam a mesma estrada, e a estrada é o que demora.
 
 ## Use Cases
 
-- Começar uma API de negócio nova e decidir se o EF Core basta ou se um caminho
-  de leitura quente deve descer para SQL.
-- Adicionar um relatório que junta cinco tabelas, em que o SQL escrito à mão é
-  mais claro que o LINQ que o geraria.
-- Portar um app legado que ainda usa Entity Framework 6.
-- Escrever uma ferramenta pequena ou um serviço Native AOT em que tempo de
-  startup e reflection pesam mais que um modelo rico.
+- Escolher como um projeto novo vai acessar o banco.
+- Decidir se uma consulta lenta deve sair do EF Core.
+- Usar dois deles juntos, na mesma transação.
 
 ## Deep Dive
 
-### Três camadas, uma conexão
+Rodei tudo no .NET 10.0.16 e no 11.0.1, com PostgreSQL 18 e Dapper 2.1. Não compare as duas colunas entre si: foram execuções diferentes.
 
-O ADO.NET define os tipos abstratos `DbConnection`, `DbCommand` e
-`DbDataReader`, e cada driver fornece os concretos (`SqliteConnection`,
-`NpgsqlConnection`, `SqlConnection`). Você escreve o SQL, define parâmetros, lê
-colunas por posição e cuida do mapeamento. O Dapper acrescenta métodos como
-`QueryAsync<T>` e `ExecuteAsync` em `IDbConnection`: o SQL continua visível, mas
-o mapeamento para objetos é automático. Os providers relacionais do EF Core ficam
-sobre os mesmos tipos do ADO.NET: quando você chama `ToListAsync`, o EF Core
-monta um `DbCommand` e lê um `DbDataReader`, exatamente como na primeira opção.
-Por isso o EF Core sempre paga o trabalho do ADO.NET mais o dele. A pergunta
-real é o tamanho desse custo extra e o que você recebe em troca.
+### A mesma consulta, três vezes
 
-### A mesma consulta de três formas
-
-Uma tabela com 20.000 produtos num arquivo SQLite, uma consulta: produtos de uma
-categoria acima de um preço, ordenados por preço (800 linhas). As três devolvem
-resultados idênticos (`same=True` na execução).
+**ADO.NET**: você faz tudo.
 
 ```csharp
-// ADO.NET: você escreve o SQL, os parâmetros e o mapeamento.
-await using var conn = new SqliteConnection(cs);
-await conn.OpenAsync();
-await using var cmd = conn.CreateCommand();
-cmd.CommandText = "SELECT Id, Name, Price FROM Products WHERE CategoryId = @c AND Price >= @min ORDER BY Price";
-cmd.Parameters.AddWithValue("@c", categoryId);
-cmd.Parameters.AddWithValue("@min", minPrice);
-var list = new List<ProductRow>();
-await using var r = await cmd.ExecuteReaderAsync();
-while (await r.ReadAsync())
-    list.Add(new ProductRow(r.GetInt32(0), r.GetString(1), r.GetDouble(2)));
+await using var command = dataSource.CreateCommand(
+    "SELECT id, name, price FROM products WHERE category_id = @category");
+command.Parameters.AddWithValue("category", categoryId);
 
-// Dapper: você escreve o SQL, o mapeamento é pelo nome da coluna.
-await using var conn = new SqliteConnection(cs);
-var rows = await conn.QueryAsync<ProductRow>(
-    "SELECT Id, Name, Price FROM Products WHERE CategoryId = @categoryId AND Price >= @minPrice ORDER BY Price",
-    new { categoryId, minPrice });
+var products = new List<ProductRow>();
+await using var reader = await command.ExecuteReaderAsync();
+while (await reader.ReadAsync())
+    products.Add(new ProductRow(reader.GetInt32(0), reader.GetString(1), reader.GetDecimal(2)));
+```
 
-// EF Core: você escreve LINQ, o EF Core escreve o SQL.
-var rows = await db.Products.AsNoTracking()
-    .Where(p => p.CategoryId == categoryId && p.Price >= minPrice)
-    .OrderBy(p => p.Price)
+**Dapper**: você escreve o SQL, e ele monta os objetos.
+
+```csharp
+await using var connection = await dataSource.OpenConnectionAsync();
+var products = await connection.QueryAsync<ProductRow>(
+    "SELECT id, name, price FROM products WHERE category_id = @categoryId",
+    new { categoryId });
+```
+
+**EF Core**: você escreve C#, e ele escreve o SQL.
+
+```csharp
+var products = await db.Products
+    .Where(p => p.CategoryId == categoryId)
     .Select(p => new ProductRow(p.Id, p.Name, p.Price))
     .ToListAsync();
 ```
 
-`ToQueryString()` na consulta do EF Core imprime o SQL que será enviado. Ele tem
-a mesma forma do escrito à mão (o `CAST` aparece porque o tipo da linha pede
-`long` e a entidade tem `int`):
+Nos três, o valor vai **separado** do texto da consulta. Nunca cole no texto: veja [o que acontece](ado-net-connections-commands-readers-and-pooling).
 
-```
-SELECT CAST("p"."Id" AS INTEGER), "p"."Name", "p"."Price"
-FROM "Products" AS "p"
-WHERE "p"."CategoryId" = 3 AND "p"."Price" >= 100.0
-ORDER BY "p"."Price"
-```
+### O que você ganha?
 
-Aqui os dois valores saíram inline porque eram locais `const`. Uma variável vira
-parâmetro de verdade (`@variableId`), o que conferi imprimindo os dois casos.
-Dapper e EF Core parametrizam por você; no ADO.NET só se você usar `Parameters`,
-nunca concatenação de string.
+| | ADO.NET | Dapper | EF Core |
+|---|---|---|---|
+| Quem escreve o SQL | Você | Você | Ele |
+| Monta os objetos | Você | Ele | Ele |
+| Sabe o que mudou, e salva só isso | Não | Não | Sim |
+| Cria e atualiza as tabelas | Não | Não | Sim, com [migrations](ef-core-migrations-workflow) |
+| O compilador avisa se você renomeia uma coluna | Não | Não | Sim |
 
-### Quanto custa, medido
+### Como escolher
 
-Um loop de tempo simples (aquecimento, depois a mediana de 15 rodadas de 200
-chamadas, conexão ou contexto novo a cada chamada, sem BenchmarkDotNet) em
-.NET 10.0.0, macOS 27.0.1, Arm64, 14 núcleos, arquivo SQLite no mesmo processo,
-800 linhas por consulta. Duas execuções completas deram o mesmo desenho:
+1. **Comece com o EF Core.** Ele resolve a maioria das telas de um sistema com menos código.
+2. **Uma consulta é difícil de escrever em C#?** Escreva o SQL dentro do próprio EF Core, com o [`SqlQuery`](raw-sql-unmapped-types-and-views).
+3. **São muitos relatórios, todos em SQL?** Acrescente o Dapper para eles.
+4. **Milhões de linhas entrando de uma vez?** Use o driver diretamente, com o `COPY`: veja [ADO.NET](ado-net-connections-commands-readers-and-pooling).
 
-```
-ADO.NET                    0.38 ms/consulta
-Dapper                     0.45 ms/consulta
-EF Core tracked entities   0.73 ms/consulta
-EF Core NoTracking+Select  0.79 a 0.81 ms/consulta
-```
+### Dois juntos, na mesma transação
 
-Leia pelo formato, não pelos dígitos. O Dapper soma uma constante pequena sobre
-o ADO.NET puro, o EF Core soma cerca de 0,35 ms a mais aqui, e como o banco roda
-no mesmo processo não há rede: este é quase o pior caso para o overhead relativo
-do EF Core. Num resultado pequeno como este, `AsNoTracking` com projeção não foi
-mais rápido que o tracking; o ganho só aparece com mais linhas ou muitas
-entidades repetidas, então meça a sua consulta antes de tratar isso como regra.
-
-### Streaming e mistura
-
-Carregar 800 linhas numa lista é aceitável; um milhão não é. As três formas
-conseguem ler uma linha por vez (saída da execução, cinco linhas):
+Você não precisa escolher só um. O EF Core empresta a conexão dele:
 
 ```csharp
-while (await reader.ReadAsync()) { ... }                  // ADO.NET: P1 P2 P3 P4 P5
-await foreach (var p in conn.QueryUnbufferedAsync<NameRow>(sql)) { ... } // Dapper
-await foreach (var p in db.Products.AsNoTracking().AsAsyncEnumerable()) { ... } // EF Core
+await using var transaction = await db.Database.BeginTransactionAsync();
+
+db.Products.Add(product);
+await db.SaveChangesAsync();
+
+await db.Database.GetDbConnection().ExecuteAsync(
+    "UPDATE products SET price = price * 2 WHERE category_id = @categoryId",
+    new { categoryId }, transaction.GetDbTransaction());
+
+await transaction.CommitAsync();
 ```
 
-Raramente você precisa escolher só uma. Um desenho comum é EF Core para
-escritas e leituras simples, e algumas consultas à mão onde o LINQ atrapalha. Elas
-podem compartilhar a conexão e a transação, e a unit of work continua atômica:
+Testei com um rollback no fim: a inserção do EF Core e a mudança do Dapper foram desfeitas juntas.
+
+Ele precisa de `using Microsoft.EntityFrameworkCore.Storage;` para o `GetDbTransaction`.
+
+### A minha consulta está lenta?
+
+Antes de trocar de ferramenta, olhe o SQL que o EF Core fez:
 
 ```csharp
-await using var tx = await db.Database.BeginTransactionAsync();
-var conn = db.Database.GetDbConnection();
-var affected = await conn.ExecuteAsync(
-    "UPDATE Products SET Price = Price * 2 WHERE CategoryId = @c",
-    new { c = 1 }, tx.GetDbTransaction());      // Dapper dentro da transação do EF Core
-await tx.RollbackAsync();                        // affected foi 5, os preços voltaram ao original
+Console.WriteLine(query.ToQueryString());
 ```
 
-`GetDbTransaction` é uma extension em `Microsoft.EntityFrameworkCore.Storage`.
-Se tudo que você precisa é uma consulta SQL para um tipo que não é entidade, o
-EF Core já tem: `db.Database.SqlQuery<NameRow>($"SELECT Name FROM Products WHERE Price > {25}")`
-(veja "Raw SQL, safely" no conceito de tradução de consultas).
+O problema é quase sempre um destes: falta um índice, [uma consulta para cada linha](loading-related-data-and-n-plus-one), ou trazer colunas que ninguém usa. Os três também existem no Dapper.
 
-### Providers, versões e o EF legado
+### E o NoSQL?
 
-Um provider do EF Core é um pacote NuGet para um motor de banco:
-`Microsoft.EntityFrameworkCore.SqlServer`, `.Sqlite`, `.InMemory` e `.Cosmos`
-vêm do time do EF Core, enquanto PostgreSQL, MySQL e Oracle vêm de outros
-fornecedores. Bancos não relacionais também têm providers: Cosmos DB do time do
-EF Core e MongoDB da própria MongoDB, ambos listados para EF Core 8, 9 e 10. A
-lista oficial avisa que providers em geral não funcionam entre versões maiores
-do EF Core, então um provider de terceiros pode atrasar uma versão. O EF Core 10
-saiu em novembro de 2025 como release LTS com suporte até 10 de novembro de 2028,
-e exige o SDK do .NET 10 para compilar e o runtime do .NET 10 para rodar: não
-roda em versões anteriores do .NET nem no .NET Framework. O Entity Framework 6 é
-estável, mas não recebe mais desenvolvimento ativo; a orientação é mantê-lo
-quando o código de dados é estável e portar para o EF Core quando ele evolui.
-
-Esse atraso ficou visível depois que o EF Core 11.0.0 saiu, em 10 de novembro de 2026.
-No NuGet em 20 de novembro de 2026 (dez dias depois): os providers da Microsoft
-(SqlServer, Sqlite, Cosmos) tinham uma 11.0.0 estável desde o dia do lançamento, e o
-provider do Npgsql ficou na 11.0.0-rc.3 até a 11.0.0 estável ser publicada nesse mesmo
-dia, exigindo EF Core `[11.0.0, 12.0.0)`. O `MySql.EntityFrameworkCore` da Oracle tinha
-a 10.0.12 como última estável e só uma 11.0.0 preview (as duas de 21 de outubro). O
-provider da MongoDB estava na 10.0.5, sem 11.x; a faixa de dependência dele não tem
-limite superior, então o restore não impediria, mas eu não o executei no EF Core 11. O
-provider comunitário Pomelo para MySQL parou na 9.0.0 (17 de agosto de 2025), feito só
-para EF Core 9, sem build para EF Core 10 nem 11. A página oficial de providers ainda
-listava os providers da Microsoft só até o EF Core 10 naquele dia. Confira o feed do
-provider antes de planejar um upgrade do EF.
-
-### O Native AOT muda a escolha
-
-Um file-based app (`dotnet run app.cs`) habilita publicação Native AOT por padrão
-no SDK do .NET 10. Minha primeira execução do código com Dapper falhou na hora
-com `PlatformNotSupportedException: Dynamic code generation is not supported on
-this platform`, porque o Dapper gera os mapeadores de linha em tempo de execução;
-a correção foi `#:property PublishAot=false`. O Dapper tem um gerador separado,
-em tempo de build, o Dapper.AOT, para esse caso. O suporte do EF Core a Native
-AOT e a consultas pré-compiladas continua documentado como experimental e não
-recomendado para produção (o EF Core 11 não mudou isso; só removeu a propriedade
-MSBuild `EFOptimizeContext` em favor de `EFScaffoldModelStage` e
-`EFPrecompileQueriesStage`), então num serviço Native AOT o ADO.NET puro é a opção
-sem ressalvas.
+O EF Core também conversa com o [Cosmos DB e o MongoDB](ef-core-nosql-cosmos-db-and-mongodb). Mas o jeito de pensar os dados é outro: a ferramenta ser a mesma não quer dizer que o modelo é.
 
 ## Trade-offs
 
-- **O EF Core esconde o SQL, então você precisa olhá-lo.** Um LINQ que lê bem
-  pode gerar um comando ruim. `ToQueryString()` e o logging deixam isso visível;
-  pular essa etapa é como N+1 e leituras sem limite chegam à produção.
-  ```csharp
-  Console.WriteLine(query.ToQueryString());
-  ```
-- **O Dapper mapeia por nome e pelos tipos do provider.** A primeira versão do
-  meu `ProductRow` usava `int Id` e o Dapper lançou `A parameterless default
-  constructor or one matching signature (System.Int64 Id, System.String Name,
-  System.Double Price) is required`, porque o SQLite devolve inteiros de 64 bits.
-  O mesmo código funciona num banco que devolve `int`, o que faz disso uma
-  armadilha de portabilidade.
-  ```csharp
-  record ProductRow(long Id, string Name, double Price); // casa com o que o SQLite devolve
-  ```
-- **O ADO.NET não tem rede de proteção.** Posições de coluna quebram em silêncio
-  quando o SELECT muda, e SQL concatenado é injeção. A velocidade vem de você
-  fazer o trabalho.
-  ```csharp
-  r.GetInt32(0) // falha em runtime se alguém reordenar as colunas
-  ```
-- **Duas ferramentas numa requisição precisam de uma conexão.** Uma chamada
-  Dapper com conexão própria não enxerga as mudanças não commitadas do EF Core
-  nem a transação dele. Reuse `db.Database.GetDbConnection()` e passe a
-  transação, como mostrado acima.
-- **SQL bruto amarra você a um banco.** A consulta escrita à mão funciona no
-  SQLite e pode precisar de reescrita para PostgreSQL, enquanto a versão LINQ é
-  portável entre providers relacionais (salvo funções específicas de provider).
-- **A diferença medida é real e pequena.** Uma fração de milissegundo por
-  consulta importa num caminho chamado milhares de vezes por segundo e raramente
-  fora dele. Otimize a consulta e os índices primeiro.
+- **O EF Core esconde o SQL.** Isso é confortável, até o dia em que ele faz um ruim. Aprenda a ler o que ele gera.
+- **Com o Dapper, um erro no SQL só aparece ao rodar.** Tenha um teste para cada consulta.
+- **Antes de atualizar o EF Core, confira o pacote do seu banco.** Os que não são da Microsoft podem demorar para ter a versão nova.
+- **Para Native AOT, há limites** no EF Core e no Dapper. Veja [Native AOT](native-aot-and-its-limits).
 
 ## Lab
 

@@ -1,161 +1,155 @@
 ---
-version: 1.1
-updatedAt: 2026-11-12
+version: 1.2
+updatedAt: 2026-12-24
 title: "Ciclo de Vida do DbContext e Change Tracking"
-summary: Um contexto por unidade de trabalho, pooling e IDbContextFactory, os estados das entidades no change tracker e quando usar AsNoTracking.
+summary: "Uma linha fez uma consulta usar 11 MB em vez de 83. Outra fez o segundo cliente receber os dados do primeiro. Quanto tempo um DbContext vive, e o que ele anota sobre cada objeto."
 ---
 ## Objective
 
-Um `DbContext` é uma unit of work: ele rastreia as entidades que você carrega,
-percebe o que mudou e grava a diferença no `SaveChanges`. A maioria dos bugs do
-EF Core que parecem aleatórios vem de entender mal duas coisas sobre ele.
-Primeiro, quanto tempo uma instância vive e quem a compartilha, porque ele não é
-thread-safe e acumula toda entidade que já viu. Segundo, o que o change tracker
-faz com cada entidade, porque isso decide qual SQL é enviado, quanta memória é
-retida e se uma query devolve o objeto que você já modificou.
+Carreguei os mesmos 100.000 produtos de três jeitos:
+
+| Consulta | Memória |
+|---|---|
+| `db.Products.ToListAsync()` | 83 MB |
+| A mesma, com `AsNoTracking()` | 52 MB |
+| `Select` com só as 3 colunas que uso | **11 MB** |
+
+O `DbContext` é um ajudante com um caderno. Para cada objeto que te entrega, ele anota uma cópia: "estava assim". Quando você diz "salve", ele compara um por um e descobre o que mudou.
+
+É útil se você vai mudar algo. Se só vai ler, é muita anotação à toa.
 
 ## Use Cases
 
-- Registrar `OrdersDbContext` numa aplicação ASP.NET Core para que cada
-  requisição receba sua própria instância e nunca a compartilhe com outra.
-- Usar um `DbContext` num `BackgroundService` ou num componente Blazor Server,
-  onde não há escopo de requisição para tomar emprestado.
-- Tornar mais barato um endpoint de listagem somente leitura, sem rastrear o que
-  ele carrega.
-- Entender por que uma segunda query para a mesma linha devolve a instância que
-  você já alterou, e não o que está no banco.
+- Deixar uma consulta de leitura mais leve.
+- Entender o erro "a second operation was started on this context".
+- Usar o banco em um serviço de segundo plano.
 
 ## Deep Dive
 
-### Um contexto por unidade de trabalho
+Rodei tudo no .NET 10.0.16 e no 11.0.1, com PostgreSQL 18.
 
-`AddDbContext` registra o contexto como scoped, o que numa aplicação web
-significa uma instância por requisição. Isso combina com a ideia de unit of
-work: carregar, alterar, salvar, descartar. Um `DbContext` não é thread-safe,
-então rodar duas queries ao mesmo tempo na mesma instância lança exceção:
+### O que o caderno te dá
 
 ```csharp
-// Errado: duas operações no mesmo contexto ao mesmo tempo.
-var a = db.Orders.ToListAsync(ct);
-var b = db.Customers.ToListAsync(ct);
-await Task.WhenAll(a, b); // InvalidOperationException: A second operation started on this context before a previous operation completed
-
-// Certo: dê await em cada uma, ou entregue a cada task seu próprio contexto de uma factory.
-var orders = await db.Orders.ToListAsync(ct);
-var customers = await db.Customers.ToListAsync(ct);
+var product = await db.Products.SingleAsync(p => p.Id == 1);
+product.Price = 7;
+await db.SaveChangesAsync();
 ```
 
-### Pooling e factories
+```sql
+UPDATE "Products" SET "Price" = @p0 WHERE "Id" = @p1
+```
 
-`AddDbContextPool` mantém um pool de instâncias e reinicia o estado delas entre
-os usos, o que elimina o custo de construir uma por requisição. O preço é uma
-regra: um contexto do pool não pode guardar estado por requisição em seus
-próprios campos, porque a instância sobrevive à requisição. Para código sem
-escopo, injete `IDbContextFactory<T>` e crie um contexto de vida curta onde
-precisar:
+Só a coluna que mudou foi no comando. Se eu ponho o **mesmo** preço de novo, ele não manda nada.
+
+### O que o caderno custa
+
+Com os 100.000 produtos anotados, chamei o `SaveChangesAsync` **sem ter mudado nada**:
+
+| | Tempo |
+|---|---|
+| Com 100.000 anotados | 316 ms |
+| Sem nada anotado | menos de 1 ms |
+
+Ele comparou todos, um por um, só para descobrir que não havia o que fazer.
+
+Então, para ler:
 
 ```csharp
-builder.Services.AddDbContextPool<OrdersDbContext>(o =>
-    o.UseNpgsql(connectionString));
-builder.Services.AddPooledDbContextFactory<ReportsDbContext>(o =>
-    o.UseNpgsql(connectionString));
+var products = await db.Products
+    .Select(p => new ProductRow(p.Id, p.Name, p.Price))
+    .ToListAsync();
+```
 
-internal sealed class NightlyJob(IDbContextFactory<ReportsDbContext> factory) : BackgroundService
+Prefira o `Select`: ele traz menos, e nada é anotado. Use o `AsNoTracking()` quando precisa do objeto inteiro.
+
+Uma armadilha: se você muda um objeto que veio com `AsNoTracking` e chama o `SaveChangesAsync`, ele salva **0 linhas, sem erro**. O objeto não está no caderno.
+
+### Quanto tempo ele vive?
+
+**Uma tarefa, um `DbContext`.** Em uma API, o `AddDbContext` já faz isso: um para cada pedido.
+
+Se ele vive demais, fica velho. Li um produto com preço 3, outro programa mudou para 555, e li de novo com o mesmo `DbContext`: ele disse **3**. Olhou no caderno. O `ReloadAsync` trouxe o 555.
+
+### Uma coisa por vez
+
+```csharp
+await Task.WhenAll(
+    db.Products.CountAsync(),
+    db.Products.MaxAsync(p => p.Price));
+```
+
+```text
+InvalidOperationException: A second operation was started on this context instance...
+```
+
+Ele tem só um par de mãos. Espere uma, e depois peça a outra. Ou use dois.
+
+Esse erro pode se esconder. Com uma tabela de só 50 linhas, repeti 200 vezes no .NET 10: falhou em 198, e **2 passaram**. Então um teste que passou não prova que o código está certo.
+
+### Em um serviço de segundo plano
+
+Um serviço vive a vida inteira do programa, e o `DbContext` deve viver pouco. Peça a fábrica:
+
+```csharp
+public class NightlyJob(IDbContextFactory<ShopDb> factory) : BackgroundService
 {
-    protected override async Task ExecuteAsync(CancellationToken ct)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await using var db = await factory.CreateDbContextAsync(ct); // contexto novo a cada execução
-        // ... consultar e salvar
+        using var timer = new PeriodicTimer(TimeSpan.FromHours(24));
+        while (await timer.WaitForNextTickAsync(stoppingToken))
+        {
+            await using var db = await factory.CreateDbContextAsync(stoppingToken);
+            await db.Products.Where(p => p.Price == 0).ExecuteDeleteAsync(stoppingToken);
+        }
     }
 }
 ```
 
-Um `BackgroundService` é singleton, então injetar nele um `DbContext` scoped
-falha na inicialização ou, pior, captura uma única instância pela vida inteira
-da aplicação.
-
-### O que o change tracker registra
-
-Toda entidade rastreada tem um estado: `Detached`, `Unchanged`, `Added`,
-`Modified` ou `Deleted`. Uma query que devolve entidades as inicia como
-`Unchanged` e guarda um snapshot dos valores. No `SaveChanges`, o EF Core compara
-cada entidade com seu snapshot (`DetectChanges`), e só as propriedades que
-diferem entram no `UPDATE`:
-
 ```csharp
-var order = await db.Orders.SingleAsync(o => o.Id == id, ct);
-order.Rename("Rush order");        // Modified, só a coluna alterada é gravada
-await db.SaveChangesAsync(ct);     // UPDATE orders SET name = @p0 WHERE id = @p1
-
-var state = db.Entry(order).State; // Unchanged de novo depois do save
+builder.Services.AddDbContextFactory<ShopDb>(o => o.UseNpgsql(connectionString));
+builder.Services.AddHostedService<NightlyJob>();
 ```
 
-O tracker também faz identity resolution: pedir a mesma chave duas vezes devolve
-a mesma instância, e a segunda query não sobrescreve o que você já mudou em
-memória.
+Se você pede o `DbContext` direto, em desenvolvimento o .NET nem deixa o programa iniciar: `Cannot consume scoped service 'ShopDb' from singleton`.
 
-### Dois detalhes do EF Core 11
-
-`ChangeTracker.GetEntriesForState(...)` não chama `DetectChanges`. No EF Core
-11.0.0 com SQLite, depois de carregar uma entidade e mudar uma propriedade,
-`GetEntriesForState(modified: true)` devolveu 0 entradas, e 1 depois de um
-`db.ChangeTracker.DetectChanges()` explícito. Chame `DetectChanges()` antes se
-for inspecionar estados antes do `SaveChanges`.
-
-Em testes de integração que trocam o banco, o EF Core 11 adiciona
-`services.RemoveDbContext<T>()`. Registrei `AddDbContext` para `prod.db`, chamei
-`RemoveDbContext<Ctx>()`, registrei de novo para `test.db`, e o contexto
-resolvido usou `test.db`. `AddPooledDbContextFactory<T>()` também ganhou uma
-sobrecarga sem parâmetros que usa o `DbContextOptions<T>` já registrado no
-container.
-
-### Pare de rastrear quando só lê
-
-Rastrear custa memória e CPU, porque cada entidade ganha um snapshot. Numa query
-somente leitura, `AsNoTracking` pula isso, e uma projeção para um DTO pula as
-entidades por completo:
+### Inserir muito
 
 ```csharp
-var rows = await db.Orders
-    .AsNoTracking()
-    .Where(o => o.CustomerId == customerId)
-    .Select(o => new OrderRow(o.Id.Value, o.Status, o.Total.Amount))
-    .ToListAsync(ct);
+foreach (var chunk in products.Chunk(500))
+{
+    db.Products.AddRange(chunk);
+    await db.SaveChangesAsync();
+    db.ChangeTracker.Clear();
+}
 ```
 
-Para contextos de vida longa, como uma importação em lote que carrega milhares de
-linhas, chame `db.ChangeTracker.Clear()` entre os lotes para que o tracker não
-guarde todas as entidades até o fim.
+O `Clear` arranca as páginas do caderno a cada grupo. Para 30.000 linhas, foi de 3,2 para 1,4 segundo no .NET 10, e de 2,7 para 1,6 no .NET 11.
+
+### Cuidado com o `AddDbContextPool`
+
+Ele usa o mesmo `DbContext` de novo nos próximos pedidos, para economizar o custo de criá-lo. O EF Core limpa o caderno. Mas ele não conhece o que **você** criou:
+
+```csharp
+public class ShopDb(DbContextOptions<ShopDb> options) : DbContext(options)
+{
+    public string? Tenant { get; set; }
+}
+```
+
+Preenchi o `Tenant` com "Ana" no primeiro pedido. O segundo, que não tinha preenchido nada, leu:
+
+```text
+Ana
+```
+
+Em um sistema com vários clientes, isso mostra os dados de um para o outro. Com o `AddDbContextPool`, não guarde nada seu na classe. Com o `AddDbContext` comum, isso não acontece.
 
 ## Trade-offs
 
-- **Pooling reaproveita instâncias, então estado vazado vaza entre
-  requisições.** Um campo atribuído ao contexto numa requisição pode ficar
-  visível na seguinte.
-  ```csharp
-  public sealed class OrdersDbContext : DbContext
-  {
-      public Guid CurrentTenant { get; set; } // perigoso num contexto com pool
-  }
-  // Resolva o tenant a partir de um serviço scoped dentro do query filter.
-  ```
-- **Queries com `AsNoTracking` devolvem entidades desconectadas.** Alterá-las e
-  chamar `SaveChanges` não grava nada, porque o contexto nunca as viu.
-  ```csharp
-  var o = await db.Orders.AsNoTracking().SingleAsync(x => x.Id == id, ct);
-  o.Rename("X");
-  await db.SaveChangesAsync(ct); // 0 linhas afetadas, sem erro
-  ```
-- **Queries sem tracking perdem a identity resolution.** Duas linhas que apontam
-  para o mesmo cliente geram dois objetos `Customer` separados, a menos que você
-  use `AsNoTrackingWithIdentityResolution`, que gasta parte da economia.
-- **Um contexto de vida longa cresce sem limite e fica desatualizado.** Manter um
-  único contexto por uma sessão inteira numa aplicação desktop ou Blazor Server
-  retém toda entidade que ele já carregou e mostra dados que outros usuários
-  alteraram desde então.
-- **`DetectChanges` é linear no número de entidades rastreadas.** Rastrear dezenas
-  de milhares de entidades deixa todo `SaveChanges` lento, outro motivo para
-  processar em lotes e limpar o tracker em vez de carregar tudo de uma vez.
+- **`AsNoTracking` em tudo também não é bom.** Em uma tela de edição, o caderno é o que deixa o salvamento simples.
+- **O `AddDbContextPool` ganha pouco.** Criar um `DbContext` é barato perto de ir ao banco. Use só se você mediu.
+- **No Blazor, a regra muda**, porque "um pedido" pode durar horas. Veja [dados no Blazor](blazor-data-access-and-streaming-rendering).
 
 ## Documentation Links
 
