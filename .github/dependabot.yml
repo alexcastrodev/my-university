@@ -13,6 +13,14 @@ updates:
         update-types: [minor, patch]
         # Each one alone: the PDF engine has a manual checklist (docs/pdf-reader.md), and katex has to match mermaid's.
         exclude-patterns: [pdfjs-dist, katex]
+      # Vitest and its coverage provider only work in the same version, so a major one comes as a single pull request.
+      vitest:
+        patterns: [vitest, '@vitest/*']
+        update-types: [major]
+    ignore:
+      # Angular 22 only accepts TypeScript 6.0. Drop this when Angular supports the next one.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major, version-update:semver-minor]
 
   - package-ecosystem: docker
     directory: /
