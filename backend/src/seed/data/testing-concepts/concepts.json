@@ -610,6 +610,44 @@
     ]
   },
   {
+    "slug": "property-based-testing-with-junit",
+    "id": 39,
+    "session": "Writing Good Unit Tests",
+    "category": "Java",
+    "title": "Property-Based Testing with JUnit",
+    "summary": "Three examples passed, and one property with 1,000 random cases found two problems, down to a single quote mark. How to write one with only JUnit, how to choose the inputs, and how to reduce a failure.",
+    "publishedAt": "2026-12-24",
+    "related": [
+      {
+        "label": "Metamorphic Testing",
+        "slug": "metamorphic-testing",
+        "feature": "testing-concepts"
+      },
+      {
+        "label": "Fuzzing Java with Jazzer",
+        "slug": "fuzzing-java-with-jazzer",
+        "feature": "testing-concepts"
+      }
+    ],
+    "references": [
+      {
+        "label": "Claessen and Hughes, \"QuickCheck: a lightweight tool for random testing of Haskell programs\", ICFP 2000",
+        "url": "https://doi.org/10.1145/351240.351266",
+        "type": "doc"
+      },
+      {
+        "label": "John Hughes, \"How to Specify It!\", 2020",
+        "url": "https://doi.org/10.1007/978-3-030-47147-7_4",
+        "type": "doc"
+      },
+      {
+        "label": "jqwik User Guide",
+        "url": "https://jqwik.net/docs/current/user-guide.html",
+        "type": "doc"
+      }
+    ]
+  },
+  {
     "slug": "metamorphic-testing",
     "id": 33,
     "session": "Writing Good Unit Tests",
