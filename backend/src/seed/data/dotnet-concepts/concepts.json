@@ -3178,7 +3178,7 @@
     "category": "ASP.NET Core",
     "title": "HttpClient and IHttpClientFactory",
     "topic": "HTTP Clients",
-    "summary": "Socket exhaustion with a client per request, the DNS problem of a static client and PooledConnectionLifetime, named and typed clients, DelegatingHandler, HttpClient.Timeout versus CancellationToken, ResponseHeadersRead and GetFromJsonAsync, and the .NET 11 InitialHttp2MaxConcurrentStreams, with the real result of each experiment.",
+    "summary": "A thousand calls left a thousand connections stuck in the system. How to call another service from .NET without exhausting the machine, and which errors to expect.",
     "publishedAt": "2026-10-15",
     "related": [
       {
@@ -3272,7 +3272,7 @@
     "category": "ASP.NET Core",
     "title": "Resilience: Retries, Timeouts and Circuit Breakers",
     "topic": "HTTP Clients",
-    "summary": "Microsoft.Extensions.Http.Resilience (Polly v8) on an HttpClient: standard handler defaults, retry with jitter and Retry-After, why retrying a POST is dangerous, attempt versus total timeout, circuit breaker and hedging, with what the server really received.",
+    "summary": "One line made the call survive the failure of the other service. And it also sent the same order three times. How to try again, give up and stop insisting, without creating a bigger problem.",
     "publishedAt": "2026-10-15",
     "requires": [
       "httpclient-and-ihttpclientfactory"
@@ -3385,7 +3385,7 @@
     "category": "ASP.NET Core",
     "title": "CORS for SPA and WebAssembly Clients",
     "topic": "HTTP Clients",
-    "summary": "Which headers the ASP.NET Core CORS middleware sends, what a preflight is, credentials and exposed headers, the configurations that fail silently (trailing slash, any origin with credentials, UseCors after authorization), verified with curl and real browser fetch calls.",
+    "summary": "The API answered 200, and the browser said that it was blocked. What CORS is, why curl never shows the problem, and how to release only your front end.",
     "publishedAt": "2026-10-15",
     "requires": [
       "httpclient-and-ihttpclientfactory"
@@ -3451,7 +3451,7 @@
     "category": "ASP.NET Core",
     "title": "Authentication and Authorization Fundamentals",
     "topic": "Security",
-    "summary": "Schemes and handlers, challenge versus forbid, cookie versus bearer and the .NET 10 cookie redirect change, claims, roles and policies, resource-based authorization and pipeline wiring mistakes, with the real 401/403 of each request.",
+    "summary": "A new route was open to everybody, and nobody noticed. How ASP.NET Core knows who is calling, how it decides what the person can do, and how to close everything by default.",
     "publishedAt": "2026-10-15",
     "requires": [
       "middleware-pipeline-and-program-cs"
@@ -3533,7 +3533,7 @@
     "category": "ASP.NET Core",
     "title": "JWT Bearer Tokens and ASP.NET Core Identity",
     "topic": "Security",
-    "summary": "What the JWT bearer handler validates and what it lets through (a 5 minute clock skew), why claims arrive under odd names, the opaque tokens of MapIdentityApi, what refresh, logout and the security stamp really revoke, passkeys in .NET 10, and where a browser should keep tokens.",
+    "summary": "A token expired two minutes ago, and the API accepted it. What .NET checks in a JWT, why the administrator is not recognized, and what logging out does not do.",
     "publishedAt": "2026-10-16",
     "requires": [
       "authentication-and-authorization-fundamentals"

@@ -1,194 +1,80 @@
 ---
-version: 1.0
-updatedAt: 2026-10-15
+version: 1.1
+updatedAt: 2026-12-24
 title: "Fundamentos de Autenticação e Autorização"
-summary: Esquemas e handlers, challenge versus forbid, cookie versus bearer e a mudança de redirect do .NET 10, claims, roles e policies, autorização baseada em recurso e os erros de ordem no pipeline, com o 401/403 real de cada requisição.
+summary: "Uma rota nova ficou aberta para todo mundo, e ninguém percebeu. Como o ASP.NET Core sabe quem está chamando, como decide o que a pessoa pode fazer, e como fechar tudo por padrão."
 ---
 ## Objective
 
-Autenticação responde "de quem é esta requisição?" e autorização responde
-"esse chamador pode fazer isto?". O ASP.NET Core separa as duas de propósito:
-um **esquema** de autenticação transforma um cookie ou um header em um
-`ClaimsPrincipal`, e as **policies** de autorização decidem em cima desse
-principal. O objetivo é ler a configuração de segurança de um app e prever, para
-qualquer requisição, se ela recebe 200, 401, 403 ou um redirect, e por quê.
-Todos os status codes deste conceito vieram de requisições reais contra um app
-.NET 10 (SDK 10.0.100).
+Alguém criou uma rota e esqueceu a proteção. Chamei-a sem login:
+
+| Aplicação | Resposta |
+|---|---|
+| Comum | **200, com os dados** |
+| Fechada por padrão | 401 |
+
+A diferença é uma configuração só, que esta lição mostra. Antes dela, duas palavras que parecem iguais:
+
+- **Autenticação**: quem é você?
+- **Autorização**: você pode fazer isso?
 
 ## Use Cases
 
-- Proteger uma minimal API ou um app renderizado no servidor com
-  `RequireAuthorization()` e policies nomeadas, em vez de `if` espalhados pelos
-  handlers.
-- Escolher entre cookie (navegador no mesmo site) e bearer token (API chamada
-  por outros programas), ou registrar os dois.
-- Deixar o app seguro por padrão: um endpoint novo nasce fechado até alguém
-  marcá-lo como público.
-- Regras que dependem do dado acessado ("só o dono edita este documento"), que
-  uma checagem fixa de role não consegue expressar.
+- Pedir login em uma API ou em um site.
+- Deixar só administradores em algumas rotas.
+- Deixar cada pessoa ver só o que é dela.
 
 ## Deep Dive
 
-### Esquemas, handlers e as três ações
+Rodei tudo no .NET 10.0.16 e no 11.0.1, com login por cookie.
 
-`AddAuthentication` registra o serviço de autenticação, e cada chamada como
-`AddCookie` ou `AddJwtBearer` registra um **esquema**: um nome ligado a um
-handler e às opções dele. Segundo a visão geral de autenticação da Microsoft, o
-handler tem três trabalhos:
+### Três pessoas, as mesmas rotas
 
-- **Authenticate**: montar o usuário a partir da requisição (decifrar o cookie,
-  validar o token) ou responder "sem resultado" ou "falha".
-- **Challenge**: responder a um chamador anônimo que bateu em um recurso
-  protegido. O handler de cookie redireciona para a página de login; o de JWT
-  bearer devolve 401 com `WWW-Authenticate: Bearer`.
-- **Forbid**: responder a quem está autenticado mas não tem permissão. O
-  handler de cookie redireciona para uma página de acesso negado; o de bearer
-  devolve 403.
+A Ana é administradora, e o Bob não:
 
-Com um único esquema registrado, ele vira o padrão. Com vários, você define o
-padrão em `AddAuthentication("...")` ou nomeia o esquema na policy; senão o
-framework lança "No authenticationScheme was specified".
+| Rota | Sem login | Bob | Ana |
+|---|---|---|---|
+| `/me` | 401 | 200 | 200 |
+| `/admin` | 401 | **403** | 200 |
+| `/doc/ana` | 401 | **403** | 200 |
 
-Um detalhe que pega quem escreve handler próprio: um `ClaimsIdentity` só conta
-como autenticado se tiver um authentication type. Rodando no app, as duas linhas
-abaixo imprimiram `False` e depois `True`:
+- **401**: não sei quem você é. Faça login.
+- **403**: sei quem você é, e você não pode.
+
+### Montando
 
 ```csharp
-new ClaimsIdentity([new Claim(ClaimTypes.Name, "x")]).IsAuthenticated          // False
-new ClaimsIdentity([new Claim(ClaimTypes.Name, "x")], "demo").IsAuthenticated  // True
-```
-
-### O app do experimento
-
-O app abaixo usa o esquema de cookie, uma fallback policy, uma policy de role,
-uma de claim, um requirement próprio e uma checagem baseada em recurso. O
-endpoint `/login` autentica qualquer um que pedir: ele existe só para gerar
-usuários no experimento e nunca deve ir para produção. O `PublishAot=false` está
-ali porque file-based apps usam Native AOT por padrão, e sem ele o app caiu na
-inicialização ao serializar o tipo anônimo devolvido por `/me`.
-
-```csharp
-#:sdk Microsoft.NET.Sdk.Web
-#:property PublishAot=false
-builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie();
-builder.Services.AddSingleton<IAuthorizationHandler, MinimumAgeHandler>();
-builder.Services.AddSingleton<IAuthorizationHandler, OwnerHandler>();
+builder.Services.AddAuthentication("cookie").AddCookie("cookie");
 builder.Services.AddAuthorizationBuilder()
-    .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
-    .AddPolicy("AdminOnly", p => p.RequireRole("admin"))
-    .AddPolicy("Sales", p => p.RequireClaim("department", "sales"))
-    .AddPolicy("Adult", p => p.AddRequirements(new MinimumAgeRequirement(18)));
-var app = builder.Build();
+    .AddPolicy("AdminOnly", p => p.RequireRole("admin"));
 
-app.MapPost("/login", async (HttpContext ctx, string name, string? role, string? dept, int? age) =>
-{   // SÓ PARA DEMO: não confere senha
-    var claims = new List<Claim> { new(ClaimTypes.Name, name) };
-    if (role is not null) claims.Add(new(ClaimTypes.Role, role));
-    if (dept is not null) claims.Add(new("department", dept));
-    if (age is not null) claims.Add(new("age", age.Value.ToString()));
-    await ctx.SignInAsync(new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme)));
-    return Results.Ok();
-}).AllowAnonymous();
-app.MapGet("/public", () => "anyone").AllowAnonymous();
-app.MapGet("/fallback", () => "covered by the fallback policy");
-app.MapGet("/text", () => "plain text").RequireAuthorization();
-app.MapGet("/me", (ClaimsPrincipal user) => new { user.Identity!.Name, IsAdmin = user.IsInRole("admin"),
-    Claims = user.Claims.Select(c => $"{c.Type}={c.Value}") }).RequireAuthorization();
-app.MapGet("/admin", () => new { ok = "admin" }).RequireAuthorization("AdminOnly");
-app.MapGet("/adult", () => new { ok = "adult" }).RequireAuthorization("Adult");
+app.MapGet("/me", (ClaimsPrincipal user) => new { user.Identity!.Name }).RequireAuthorization();
+app.MapGet("/admin", () => new { ok = true }).RequireAuthorization("AdminOnly");
 ```
 
-Não há chamada a `UseAuthentication()` nem a `UseAuthorization()`: o
-`WebApplication` adiciona os dois depois do roteamento quando os serviços estão
-registrados (veja o conceito do pipeline de middleware). Resultados, com `ana`
-(role admin, 30 anos) e `bob` (sem role, 16 anos):
-
-```text
-anonymous  GET /public    -> 200 anyone
-anonymous  GET /fallback  -> 302 Location: /Account/Login?ReturnUrl=%2Ffallback
-anonymous  GET /text      -> 302 Location: /Account/Login?ReturnUrl=%2Ftext
-anonymous  GET /me        -> 401 (Location header still present)
-ana        GET /admin     -> 200 {"ok":"admin"}
-bob        GET /admin     -> 403
-bob        GET /adult     -> 403
-```
-
-Tem três lições nessa tabela. `/fallback` não tem metadado nenhum de
-autorização e mesmo assim está protegido, por causa da fallback policy. 401
-quer dizer "não sei quem você é" (challenge) e 403 quer dizer "sei quem você é,
-e a resposta é não" (forbid). E o handler de cookie responde diferente para
-`/text` e para `/me`, o que a próxima seção explica.
-
-### Cookie versus bearer, e a mudança de redirect do .NET 10
-
-O navegador manda o cookie sozinho, o que combina com páginas renderizadas no
-servidor e front ends no mesmo site. O cookie que o app emitiu foi
-`.AspNetCore.Cookies=...; path=/; samesite=lax; httponly`: o JavaScript não
-consegue lê-lo, e o conteúdo é cifrado com o key ring do Data Protection, então
-várias instâncias atrás de um load balancer precisam compartilhar esse key ring.
-Como o navegador anexa o cookie por conta própria, endpoints autenticados por
-cookie que alteram estado também precisam de proteção antiforgery. Já o bearer
-token é anexado pelo chamador no header `Authorization`, o que combina com APIs
-chamadas por programas e apps mobile; o conceito de JWT bearer continua daí.
-
-Antes do .NET 10, o handler de cookie redirecionava todo challenge e todo
-forbid para uma página de login ou de acesso negado, exceto em requisições XHR.
-A partir do .NET 10, endpoints reconhecidos como API recebem 401 e 403. A nota
-de breaking change lista quais são: actions com `[ApiController]`, minimal APIs
-que leem ou escrevem JSON, endpoints que usam `TypedResults` e SignalR. Por isso
-`/me` (JSON) devolveu 401 e `/text` (string simples) devolveu 302. O 401 ainda
-traz o header `Location`; só o status mudou. Dá para forçar um comportamento ou
-outro por endpoint, e os dois foram conferidos:
-
-```text
-.RequireAuthorization().DisableCookieRedirect()         GET /text  -> 401
-.RequireAuthorization("AdminOnly").AllowCookieRedirect() GET /admin -> 302 to /Account/Login
-```
-
-### Claims, roles e policies
-
-Uma role é uma claim do tipo `ClaimTypes.Role`; `RequireRole("admin")` e
-`user.IsInRole("admin")` leem essa claim. O `/me` mostrou como as claims ficam
-dentro do principal:
-
-```text
-http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name=ana
-http://schemas.microsoft.com/ws/2008/06/identity/claims/role=admin
-department=sales
-age=30
-```
-
-Uma **policy** é uma lista de requirements, e todos precisam passar (E). Um
-requirement pode ter vários handlers, e basta um chamar `Succeed` para
-satisfazê-lo (OU), a não ser que algum handler chame `Fail`, que força a falha.
-Um handler que não chama nenhum dos dois deixa o requirement pendente, e
-pendente é falha. Por padrão todos os handlers rodam mesmo depois de uma falha
-(`InvokeHandlersAfterFailure` é `true`), e a documentação avisa que a ordem
-entre eles não é garantida.
+O usuário é um `ClaimsPrincipal`: uma lista de informações sobre ele, chamadas **claims**, como o nome e o papel. No login, depois de conferir a senha:
 
 ```csharp
-class MinimumAgeHandler : AuthorizationHandler<MinimumAgeRequirement>
-{
-    protected override Task HandleRequirementAsync(AuthorizationHandlerContext ctx, MinimumAgeRequirement req)
-    {
-        if (int.TryParse(ctx.User.FindFirst("age")?.Value, out var age) && age >= req.Age)
-            ctx.Succeed(req);
-        return Task.CompletedTask;   // sem Succeed: requirement fica pendente, bob leva 403
-    }
-}
+var claims = new List<Claim> { new(ClaimTypes.Name, "ana"), new(ClaimTypes.Role, "admin") };
+await context.SignInAsync(new ClaimsPrincipal(new ClaimsIdentity(claims, "cookie")));
 ```
 
-A escolha da policy segue os metadados: sem metadado, vale a fallback policy
-(que por padrão é `null`, ou seja, aberto); `RequireAuthorization()` sem nome
-usa a default policy (usuário autenticado); uma policy nomeada substitui as
-duas. `AllowAnonymous()` tira o endpoint da regra. A fallback policy só se
-aplica a requisições que chegam ao middleware de autorização, então arquivos
-estáticos servidos antes dele no pipeline ficam de fora.
+Não esqueça o segundo texto do `ClaimsIdentity`. Sem ele, a pessoa continua como não logada.
 
-### Autorização baseada em recurso
+### Feche tudo por padrão
 
-"Só o dono lê este documento" depende de um dado que o endpoint carrega, então
-não cabe em um atributo. Injete `IAuthorizationService` e passe o recurso:
+```csharp
+builder.Services.AddAuthorizationBuilder()
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+
+app.MapGet("/", () => "public").AllowAnonymous();
+```
+
+Agora, esquecer fecha, em vez de abrir. Marque com `AllowAnonymous()` o que é público: a página inicial, o login, o health check.
+
+### Regras que dependem dos dados
+
+"Só o dono pode ver o documento" não cabe em um atributo, porque você precisa saber de quem ele é:
 
 ```csharp
 app.MapGet("/doc/{owner}", async Task<Results<Ok<string>, ForbidHttpResult>>
@@ -198,59 +84,44 @@ app.MapGet("/doc/{owner}", async Task<Results<Ok<string>, ForbidHttpResult>>
     return result.Succeeded ? TypedResults.Ok(owner) : TypedResults.Forbid();
 }).RequireAuthorization();
 
-class OwnerHandler : AuthorizationHandler<OwnerRequirement, string>   // registrado como IAuthorizationHandler
+public record OwnerRequirement : IAuthorizationRequirement;
+
+public class OwnerHandler : AuthorizationHandler<OwnerRequirement, string>
 {
-    protected override Task HandleRequirementAsync(AuthorizationHandlerContext ctx, OwnerRequirement req, string owner)
+    protected override Task HandleRequirementAsync(
+        AuthorizationHandlerContext context, OwnerRequirement requirement, string owner)
     {
-        if (ctx.User.Identity?.Name == owner) ctx.Succeed(req);
-        return Task.CompletedTask;
+        if (context.User.Identity?.Name == owner) context.Succeed(requirement);
+        return Task.CompletedTask;                // sem o Succeed, é um não
     }
 }
+
+builder.Services.AddSingleton<IAuthorizationHandler, OwnerHandler>();
 ```
 
-Com `TypedResults` o endpoint conta como API: o anônimo recebeu 401, o `bob`
-pedindo o documento da `ana` recebeu 403 e o próprio documento, 200. A primeira
-versão usava `Results.Ok(...)` e `Results.Forbid()`, e a mesma requisição
-proibida devolveu um 302 para `/Account/AccessDenied`, porque o endpoint não foi
-reconhecido como API.
+Não esqueça essa conferência: uma pessoa trocar o número na URL e ver os dados de outra é uma das falhas mais comuns em APIs.
 
-### Erros de ordem e de registro
+### Cookie ou token?
 
-Se você mesmo chama os middlewares, a ordem é `UseRouting`,
-`UseAuthentication`, `UseAuthorization`. Trocar os dois últimos compilou, subiu
-e devolveu 401 para `/me` mesmo com cookie válido: a autorização rodou antes de
-alguém ler o cookie. Deixar de fora tanto `AddAuthentication` quanto
-`AddAuthorization` também sobe normalmente e falha a cada requisição com 500:
-"Endpoint HTTP: GET /me contains authorization metadata, but a middleware was
-not found that supports authorization." Nenhum dos dois erros aparece no build,
-então teste um endpoint protegido com e sem credencial.
+| | Cookie | [Token (JWT)](jwt-bearer-and-aspnet-core-identity) |
+|---|---|---|
+| Quem manda | O navegador, sozinho | O seu código |
+| Bom para | Sites | Aplicativos, outros serviços |
+| Cuidado com | [CSRF](csrf-protection-antiforgery-tokens-and-fetch-metadata) | Onde guardar |
+
+### Um redirecionamento no lugar do 401
+
+Sem login, `/me` deu 401, mas uma rota que devolve texto simples deu **302**, para uma página de login. Desde o .NET 10, o que parece uma API recebe 401, e o resto é redirecionado. Para forçar: `.DisableCookieRedirect()`.
+
+### A ordem importa
+
+Pus o `UseAuthorization` antes do `UseAuthentication`. Compilou, rodou, e a **Ana recebeu 401 em tudo**, mesmo logada. Em um projeto comum, não chame nenhum dos dois: o ASP.NET Core os põe na ordem certa. A exceção é quando você usa [CORS](cors-for-spa-and-wasm-clients): aí escreva os três, com o `UseCors` primeiro.
 
 ## Trade-offs
 
-- **Fallback policy versus opt-in.** Seguro por padrão protege todo endpoint
-  novo, mas health checks e páginas de login precisam de `AllowAnonymous()`
-  explícito, e arquivos estáticos antes do middleware de autorização continuam
-  públicos.
-- **Roles versus policies.** `RequireRole` é rápido, mas espalha nomes de role
-  pelos endpoints. Policies nomeadas deixam a regra em um lugar só.
-  ```csharp
-  .RequireAuthorization("AdminOnly")   // a regra muda uma vez, não em cada endpoint
-  ```
-- **Cookie versus bearer.** Cookies são automáticos, `HttpOnly` e simples para
-  navegador, mas trazem CSRF e o compartilhamento de chaves do Data Protection.
-  Bearer tokens evitam CSRF, mas o cliente precisa guardá-los e anexá-los.
-- **Um cookie válido sobrevive a uma conta desativada.** Segundo a documentação
-  de cookies, o cookie é a única fonte de identidade até expirar. O evento
-  `ValidatePrincipal` pode reconsultar o cadastro, com custo em toda
-  requisição.
-- **Redirect versus status code.** O .NET 10 decide por endpoint a partir dos
-  metadados. Um endpoint que devolve `IResult` simples continua redirecionando;
-  marque com `DisableCookieRedirect()` ou use `TypedResults` se o cliente espera
-  401/403.
-- **Checagem por recurso custa uma consulta.** `IAuthorizationService` com a
-  entidade carregada é preciso, mas o endpoint precisa carregar o dado antes de
-  decidir, e ainda cabe escolher entre 403 e um 404 que não revela que o recurso
-  existe.
+- **Quem está logado continua logado.** Se você bloqueia uma conta, o cookie continua valendo até expirar.
+- **O 403 confirma que a coisa existe.** Para um documento privado, um 404 conta menos.
+- **Arquivos do site podem ficar fora da regra**, se são servidos [antes da autorização](static-files-and-mapstaticassets).
 
 ## Lab
 
