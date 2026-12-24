@@ -957,7 +957,7 @@
     "slug": "bipartite-matching-and-assignment-problem",
     "category": "Graphs",
     "title": "Maximum Bipartite Matching and the Hungarian Algorithm",
-    "summary": "How M-augmenting paths and symmetric difference solve maximum bipartite matching directly — no max-flow reduction — with Hopcroft-Karp reaching O(√V·E), and how adding edge weights turns it into the assignment problem, which the Hungarian algorithm solves by repeatedly relabeling vertices so that some perfect matching appears inside an equality subgraph.",
+    "summary": "With 100 people and 100 tasks, giving each one the first free task placed 82. Letting people change places, 94. And in a problem with costs, deciding in a line cost twice as much as the best.",
     "publishedAt": "2026-08-17",
     "references": [
       {
@@ -1252,7 +1252,7 @@
     "slug": "k-means-clustering",
     "category": "Fundamentals",
     "title": "K-Means Clustering and Lloyd's Procedure",
-    "summary": "K-means clustering is NP-hard, so Lloyd's procedure settles for a provably-terminating local-search heuristic — alternately assigning points to their nearest center and recomputing each center as its cluster's centroid — until the assignment stops changing.",
+    "summary": "In data with 10 clear groups, k-means found the right ones in only 16 of 200 attempts. Choosing the start better, 127. How it works, how to choose the number of groups, and the mistake that ignores half the data.",
     "publishedAt": "2026-08-14",
     "references": [
       {
@@ -1268,7 +1268,7 @@
     "slug": "gradient-descent",
     "category": "Fundamentals",
     "title": "Gradient Descent",
-    "summary": "A general iterative method for finding a local minimum of a continuous function by repeatedly stepping opposite the gradient, with a provable convergence bound on convex functions that trades exact answers (like Gaussian elimination's Theta(n^3)) for a faster approximate one.",
+    "summary": "To find the price of houses, it needed 1 million steps. Putting the numbers on the same scale, 50 were enough. With a step a little larger, the answer exploded. The idea behind the training of AI models.",
     "publishedAt": "2026-08-14",
     "references": [
       {
@@ -1284,7 +1284,7 @@
     "slug": "linear-programming-formulation-and-duality",
     "category": "Fundamentals",
     "title": "Linear Programming: Formulating Problems and Duality",
-    "summary": "How to model a problem as a linear program in standard form — shortest paths, max-flow, minimum-cost flow, and multicommodity flow — why an optimal solution always sits at a vertex of the feasible region, and how duality turns a maximization LP into a minimization LP whose matching objective value certifies optimality.",
+    "summary": "A workshop with 40 boards and 60 hours: how many chairs and tables give the most profit? How to write this as a linear program, why the answer is always in a corner, and how much one more board is worth.",
     "publishedAt": "2026-08-18",
     "references": [
       {
@@ -1300,7 +1300,7 @@
     "slug": "simplex-tabular-method",
     "category": "Fundamentals",
     "title": "The Simplex Method: Solving Linear Programs by Pivoting",
-    "summary": "The tabular simplex method — turning inequality constraints into a starting dictionary via slack/surplus/artificial variables, reading solutions directly off a tableau, and pivoting via Gauss-Jordan elimination until optimal — picking up exactly where the sibling linear-programming-formulation-and-duality concept deliberately stopped short of the algorithm itself; also covers non-standard forms (minimization, >=/= constraints via the two-phase method) and the dual-simplex/generalized-simplex variants built on the same tableau machinery.",
+    "summary": "A problem with 300 products and 300 limits solved in 17 ms, although there are more corners than atoms in the universe. The simplex method step by step, in three small tables.",
     "publishedAt": "2026-08-18",
     "references": [
       {
