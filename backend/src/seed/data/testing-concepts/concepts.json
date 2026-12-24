@@ -888,7 +888,7 @@
     "session": "Spring and Database Testing",
     "category": "Spring",
     "title": "Testing Spring with SpringExtension",
-    "summary": "Loading a Spring ApplicationContext into a JUnit 5 test with @ExtendWith(SpringExtension.class) and @ContextConfiguration, injecting beans via @Autowired — with a note on today's @SpringJUnitConfig shortcut, from JUnit in Action, Third Edition, Ch. 16.",
+    "summary": "The tests passed alone and failed together: too many clients already. The cause was the 14th Spring context left open. How Spring reuses the context between tests, and what makes it create another one.",
     "publishedAt": "2026-08-06",
     "labUrl": "https://github.com/castrolabs/university-kurz-labs/tree/master/testing-concepts/spring-testcontext-and-springextension",
     "references": [

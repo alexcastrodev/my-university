@@ -1,94 +1,102 @@
 ---
-version: 1.0
-updatedAt: 2026-08-22
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Dev Services is Quarkus's answer to "I added a database dependency, now I have to go install and configure a database before I can even run the app." When an extension like `quarkus-datasource-postgresql` is on the classpath and no connection URL is configured, Quarkus automatically launches a matching Testcontainers container, wires the datasource to it, and tears it down when the app stops — with zero test or dev-mode boilerplate.
+In Quarkus, this is all the configuration that you need to have a database in development:
+
+```properties
+quarkus.datasource.db-kind=postgresql
+```
+
+There is no address and no password. When you start the application or the tests, Quarkus notices that they are missing, starts a **container** with PostgreSQL, and connects to it. This is **Dev Services**.
+
+```java
+@QuarkusTest
+class ProductTest {
+    @Inject ProductService products;
+
+    @Test
+    void hasTheFirstProduct() {
+        assertEquals(1, products.count());
+    }
+}
+```
+
+This test ran with a real PostgreSQL 18.7. The whole run, with two databases, took 7 seconds, with the image already downloaded.
 
 ## Use Cases
 
-- Running `quarkus:dev` on a fresh checkout with no local Postgres/Kafka/Redis install — the container just appears.
-- Integration tests that need a real database (not H2, not mocks) without a Testcontainers `@Container` field and lifecycle management in every test class.
-- Bootstrapping a database with schema extensions (like PostGIS) or seed data before Hibernate or Flyway ever touches it, via an init script that runs with elevated privileges.
-- Sharing one container across several services in a multi-module dev session instead of each spinning up its own.
+- A new person in the team, who runs the project on the first day.
+- Tests with a real database, instead of an imitation in memory.
+- Trying Kafka or Redis without installing anything.
 
 ## Deep Dive
 
-### The activation rule
+I ran this with Quarkus 4.0. You need Docker or Podman running on the machine.
 
-Dev Services activates when an extension is present **and** the corresponding external connection property is absent:
+### The rule
 
-```properties
-# no quarkus.datasource.jdbc.url set -> Dev Services starts a Postgres container automatically
+| Is there an address in the configuration? | What happens |
+|---|---|
+| No | Quarkus starts a container |
+| Yes | Quarkus uses yours, and starts nothing |
+
+It is only for development and tests. In production, without the address, the application does not start:
+
+```text
+Datasource '<default>' was deactivated automatically because its URL is not set.
+To activate the datasource, set configuration property 'quarkus.datasource.jdbc.url'.
 ```
 
-The moment you set `quarkus.datasource.jdbc.url` (or the `%prod` profile is active), Dev Services steps aside and your explicit config takes over — the same `application.properties` works unchanged from a laptop through to a real production datasource.
+### The line that turns it off
 
-### Choosing the container image
+Here is the most common mistake:
 
 ```properties
-quarkus.datasource.devservices.image-name=docker.io/library/postgres:18
-quarkus.datasource.devservices.port=5432
+# wrong: valid for everybody, so there is no more Dev Services
+quarkus.datasource.jdbc.url=jdbc:postgresql://db.company.com/shop
+
+# right: only in production
+%prod.quarkus.datasource.jdbc.url=jdbc:postgresql://db.company.com/shop
 ```
 
-Without `port` set, Quarkus picks a random free host port so multiple dev sessions don't collide.
+With the first one, your tests start to use the **production** database.
 
-### Init scripts, including privileged ones
+### Choosing the version
 
-A classpath SQL script can run against the freshly-started container before the app connects — the privileged variant runs with an elevated account, which matters for statements like `CREATE EXTENSION` that a normal application user can't run:
+Use the same one as production:
+
+```properties
+quarkus.datasource.devservices.image-name=postgres:18
+```
+
+### Extensions and initial data
+
+If the database needs something before the tables, such as an extension:
 
 ```properties
 quarkus.datasource.devservices.init-script-path=db/init.sql
-quarkus.datasource.devservices.init-privileged-script-path=db/setup-extensions.sql
 ```
 
-```sql
--- db/setup-extensions.sql
-CREATE EXTENSION IF NOT EXISTS postgis;
-```
+For test data, use [`import.sql`](schema-management-dev-mode-vs-production-mode).
 
-This is exactly how a Postgres Dev Services container becomes a working PostGIS container with no manual `docker run` step — the privileged script installs the extension the moment the container is up, before Hibernate creates the schema.
-
-### Turning it off, or reusing across restarts
+### Turning it off
 
 ```properties
-# global kill switch
-quarkus.devservices.enabled=false
-
-# per-service kill switch
+# only the database
 quarkus.datasource.devservices.enabled=false
+# everything
+quarkus.devservices.enabled=false
 ```
-
-By default a container is torn down when the dev session or test run ends. Opting into reuse keeps it running across restarts (faster iteration, at the cost of state carrying over between runs):
-
-```properties
-quarkus.datasource.devservices.reuse=true
-```
-
-```properties
-# ~/.testcontainers.properties
-testcontainers.reuse.enable=true
-```
-
-### Sharing one container across services
-
-```properties
-quarkus.kafka.devservices.shared=true
-quarkus.kafka.devservices.service-name=kafka
-```
-
-With `shared=true`, Quarkus looks for a running container labeled `quarkus-dev-service-kafka` with a matching service name before starting a new one — useful when several microservices in the same dev environment all want "a Kafka," not one each.
 
 ## Trade-offs
 
-- **Zero production footprint, by design** — Dev Services logic lives entirely in Quarkus's build-time `deployment` modules; it does not ship in the production artifact, so there's no risk of a stray container-launching code path reaching prod.
-- **A default 60-second startup timeout can bite on a slow machine or a large image** — a container that takes longer to pull or initialize fails the whole app startup unless you raise it explicitly:
-```properties
-quarkus.devservices.timeout=120
-```
-- **Reuse trades reproducibility for speed** — with `reuse=true`, a test run can inherit state (rows, schema drift) left over from a previous run, since "Quarkus will not reset the state of the database between runs unless you explicitly configure it to." Fine for fast local iteration, risky for CI where a clean slate matters.
-- **It's a development/test convenience, not a deployment tool** — the container it starts is genuinely ephemeral infrastructure; nothing about Dev Services helps you run Postgres in production, and reaching for it there is a category error.
+- **The first time is slow**: it needs to download the image. In the CI, keep the images in cache.
+- **The data disappears**: when you stop, the container is removed. This is good for tests. To keep it, use your own database in development.
+- **It needs Docker in the CI too**: check whether your environment allows it.
+- **Similar, but not the same as production**: it starts empty and small. An index that is missing does not appear with 10 rows.
 
 ## Documentation Links
 

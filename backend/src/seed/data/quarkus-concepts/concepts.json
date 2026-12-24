@@ -8,7 +8,7 @@
     "related": [
       { "label": "Multiple Persistence Units in Quarkus", "slug": "multiple-persistence-units-in-quarkus" }
     ],
-    "summary": "How Quarkus auto-detects the Hibernate dialect from your datasource, and how to pin an exact database version or override the dialect explicitly.",
+    "summary": "One application, two databases. It works, until one method writes to both. How to configure two databases in Quarkus, and what happens to the transaction.",
     "publishedAt": "2026-08-22",
     "references": [
       { "label": "Hibernate ORM guide — dialect and db-version configuration", "url": "https://quarkus.io/guides/hibernate-orm", "type": "doc" }
@@ -40,7 +40,7 @@
     "related": [
       { "label": "Flyway Integration with Hibernate ORM", "slug": "flyway-integration-with-hibernate-orm" }
     ],
-    "summary": "How quarkus.hibernate-orm.schema-management.strategy and sql-load-script differ between dev and production profiles, and why production should hand schema control to a migration tool.",
+    "summary": "I changed a migration file that had already run, and the application refused to start. How Flyway takes the tables to production in Quarkus, and what to do in a database that already existed.",
     "publishedAt": "2026-08-22",
     "references": [
       { "label": "Hibernate ORM guide — schema-management strategies, import.sql, %dev/%prod profiles", "url": "https://quarkus.io/guides/hibernate-orm", "type": "doc" }
@@ -196,7 +196,7 @@
       { "label": "Quarkus Dev Services: Zero-Config Containers for Dev and Test", "slug": "quarkus-dev-services" },
       { "label": "Multiple Persistence Units in Quarkus", "slug": "multiple-persistence-units-in-quarkus" }
     ],
-    "summary": "Hibernate Spatial maps JTS geometry types (Point, LineString, Polygon) to native PostGIS columns, so routes and areas can be indexed and queried spatially instead of serialized as JSON or scanned row by row.",
+    "summary": "I ran the tests without installing a database, without a URL and without a password, and there was a PostgreSQL 18 there. How Dev Services starts what your application needs, and the one line that turns it off without you noticing.",
     "publishedAt": "2026-08-22",
     "references": [
       { "label": "Hibernate ORM guide — Hibernate Spatial section — Quarkus guide", "url": "https://quarkus.io/guides/hibernate-orm", "type": "doc" },
