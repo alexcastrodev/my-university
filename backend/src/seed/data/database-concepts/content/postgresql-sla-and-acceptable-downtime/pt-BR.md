@@ -1,59 +1,83 @@
 ---
-version: 1.0
-updatedAt: 2026-07-30
+version: 1.1
+updatedAt: 2026-12-24
 title: "Design de SLA no PostgreSQL: Definindo Downtime Aceitável"
-summary: Como traduzir "quem usa o banco de dados e o que vai tolerar" em uma meta concreta de uptime expressa em noves, e como a checklist ad-hoc de SLA do livro mapeia para o vocabulário formal de hoje de SLI/SLO/SLA/error-budget e os benchmarks publicados de SLA de Postgres gerenciado (AWS RDS, Google Cloud SQL).
+summary: O que 99,9% e 99,99% significam em minutos, como medir a disponibilidade de fora e como usar o orçamento de erro.
 ---
 ## Objective
 
-Toda decisão de arquitetura coberta até agora (contagem de nós, quorum, indireção, fencing) responde "como sobrevivemos a uma falha". Nenhuma delas diz quanto downtime é de fato aceitável em primeiro lugar. Esse número não vem da equipe de banco de dados; vem de perguntar quem usa o sistema, o que vão tolerar, e transformar a resposta em uma meta concreta de uptime, expressa como uma porcentagem de "noves", contra a qual toda decisão de arquitetura posterior é medida.
+"O sistema precisa estar disponível 99,99% do tempo" soa bem, até você fazer a conta: são 4 minutos por mês. Esta lição transforma porcentagens em minutos, mostra como medir e ajuda a escolher um número que você consiga cumprir.
 
 ## Use Cases
 
-- Decidir se uma janela de manutenção precisa acontecer às 2 da manhã ou pode acontecer durante o horário comercial, com base em qual categoria de usuário está ativa naquele horário.
-- Justificar um investimento em HA (um nó witness, um segundo data center, uma stack de failover automatizado) apontando para um orçamento de downtime específico que ele precisa atingir, em vez de "mais disponibilidade é sempre melhor".
-- Alinhar expectativas com stakeholders *antes* de uma indisponibilidade acontecer, para que uma janela de manutenção de 20 minutos não seja tratada como uma crise por usuários que nunca foram avisados de que deveriam esperar por ela.
+- Combinar com o negócio um número de disponibilidade.
+- Decidir se uma manutenção cabe no mês.
+- Medir o que o usuário recebeu de verdade.
 
 ## Deep Dive
 
-### Usuários são categorias, não contas
+### Em minutos
 
-A checklist do livro começa identificando categorias de usuários, não contas individuais, e perguntando, para cada categoria: quando eles acessam o banco de dados, que timeout de consulta vão tolerar, eles perdem dinheiro durante uma indisponibilidade, é provável que voltem depois, deveriam ser incluídos em notificações de manutenção ou emergência. Um departamento de QA e 10.000 compradores de fim de ano são categorias diferentes com tolerância completamente diferente para exatamente a mesma indisponibilidade.
+| Meta | Por mês (30 dias) | Por ano |
+|---|---|---|
+| 99% | 7 h 12 min | 3 dias e 15 h |
+| 99,9% | 43 min | 8 h 46 min |
+| 99,95% | 22 min | 4 h 23 min |
+| 99,99% | **4 min 19 s** | 53 min |
+| 99,999% | 26 s | 5 min |
 
-### O que um "nove" de fato custa em downtime
+Compare com eventos reais. Uma troca automática depois de uma falha levou 23 segundos no meu teste com o Patroni: com 99,99%, cabem 11 delas no mês. Com 99,999%, cabe **uma**. Uma falha que espera alguém acordar já consome o mês dos 99,99%.
 
-"Porcentagem de uptime" só se torna acionável quando traduzida em um orçamento de tempo concreto por ano:
+### As partes se multiplicam
 
-| Uptime | Downtime / ano |
-|---|---|
-| 99% (dois noves) | ~3,65 dias |
-| 99,9% (três noves) | ~8,76 horas |
-| 99,99% (quatro noves) | ~52,6 minutos |
-| 99,999% (cinco noves) | ~5,3 minutos |
+Se a aplicação depende de três serviços, cada um com 99,9%, o total é 99,9% × 99,9% × 99,9% = **99,7%**. São 2 h 9 min por mês, e não 43 minutos. Não dá para prometer mais do que o seu provedor de nuvem garante a você, sem ter um segundo caminho.
 
-Cada nove adicional é aproximadamente uma redução de 10x no downtime tolerado, o que também é, aproximadamente, um salto de 10x no esforço de engenharia necessário para garantir isso. Se a manutenção planejada conta contra esse orçamento ou é descontada separadamente é uma decisão de escopo que o SLA precisa declarar explicitamente; os dois enquadramentos produzem metas efetivas bem diferentes a partir da mesma porcentagem de destaque.
+### Três siglas
 
-### Janelas de manutenção seguem a atividade do usuário, não o calendário
+| | O que é | Exemplo |
+|---|---|---|
+| SLI | o que você mede | % de pedidos respondidos em menos de 1 s |
+| SLO | a sua meta interna | 99,9% por mês |
+| SLA | o contrato, com multa | 99,5% por mês |
 
-A regra operacional do livro: não tire um nó crítico do ar enquanto mais de 5% dos usuários ativos estão na plataforma, e agende manutenção depois do fechamento do horário comercial oficial. Nós de disaster recovery, standbys e cópias de QA/dev têm mais margem; eles não são o que os usuários dependem diretamente, então mexer neles carrega menos risco, mesmo que ainda valha a pena mantê-los disponíveis para seus próprios consumidores (desenvolvedores, equipe de QA, ou um evento de failover de verdade).
+Deixe o SLA abaixo do SLO. O espaço entre eles é o seu tempo para reagir.
 
-### O SLA como contrato, não só como meta
+### Meça de fora
 
-Transformar tudo isso em um SLA assinado com clientes faz duas coisas ao mesmo tempo: define expectativas explícitas e acordadas (para que uma janela de manutenção não seja lida como quebra de confiança), e age como uma fronteira legal que limita responsabilidade caso uma indisponibilidade de fato aconteça. A checklist (porcentagem de uptime, regras de notificação, cadência de manutenção, o que conta como emergência) é o que de fato vai para esse contrato.
+O banco não registra que estava desligado. Um programa em outro lugar, fazendo o mesmo caminho do usuário a cada minuto, registra:
 
-### Livro vs. hoje: a mesma ideia, formalizada como SLO e error budget
+```sql
+create table probe (
+  at timestamptz primary key default now(),
+  ok boolean not null,
+  ms int not null
+);
 
-O livro usa apenas "SLA" e nunca o distingue da própria meta. A disciplina de SRE do Google, que se tornou o vocabulário padrão da indústria desde então, divide isso em três camadas: um **SLI** (Service Level Indicator, a métrica de fato medida, por exemplo, taxa de consultas bem-sucedidas), um **SLO** (Service Level Objective, a meta interna, por exemplo, 99,95%), e um **SLA** (a promessa externa, muitas vezes contratual, geralmente definida com mais folga do que o SLO para deixar margem). O **error budget** é simplesmente `1 − SLO`: uma quantidade concreta e gastável de indisponibilidade permitida, da qual tanto manutenção planejada quanto indisponibilidades não planejadas saem do mesmo poço; exatamente a pergunta do livro sobre "a manutenção planejada conta contra o número", só que com um nome e um modelo de contabilidade formal.
+select round(100.0 * count(*) filter (where ok and ms < 1000) / count(*), 3) as available
+from probe
+where at >= now() - interval '30 days';
+```
 
-Equipes também não precisam mais escolher um número de uptime do nada: PostgreSQL gerenciado hoje vem com um SLA publicado para servir de referência: o AWS RDS for PostgreSQL (Multi-AZ) publica **99,95%**, e o Google Cloud SQL for PostgreSQL publica **99,95%** em sua edição Enterprise (regional/HA) ou **99,99%** na Enterprise Plus. Nenhum dos dois números é um teto que um cluster autogerenciado precisa aceitar, mas ambos são um ponto de partida concreto e validado externamente para "qual porcentagem de uptime é esperada?", que o livro só conseguia responder perguntando por aí.
+Guarde a medição em outro banco. E conte a lentidão como falha: para quem espera 30 segundos, o sistema está fora.
 
-A heurística de "não tire um nó do ar enquanto mais de 5% dos usuários ativos estão nele" também foi parcialmente automatizada: o AWS RDS Multi-AZ ainda usa uma janela de manutenção semanal agendada (um descendente direto de "depois do horário comercial"), mas patches agora se aplicam primeiro ao standby, e então um failover automático, tipicamente bem abaixo de um minuto, o promove, em vez de um humano checando contagens de usuários ao vivo antes de mexer no primário.
+### O orçamento de erro
+
+Com 99,9%, você tem 43 minutos por mês para **gastar**. Isso serve para decidir:
+
+- sobra bastante: atualize, teste a troca de servidores, lance funções;
+- acabou: só correções, até o mês virar.
+
+Uma meta sempre superada com muita folga também diz algo: talvez você esteja pagando por mais do que precisa.
+
+### E a manutenção?
+
+Decida, por escrito, se a parada planejada conta. Para o usuário, é a mesma coisa. Se você consegue fazer a troca em 1,4 segundo, é mais simples contar tudo.
 
 ## Trade-offs
 
-- **Cada nove adicional custa aproximadamente uma ordem de magnitude a mais de esforço, por um orçamento absoluto de tempo proporcionalmente menor**: ir de três noves (8,76 horas/ano) para quatro noves (52,6 minutos/ano) exige aproximadamente o mesmo investimento relativo de engenharia que ir de quatro noves para cinco (5,3 minutos/ano), mesmo que o segundo salto recompre bem menos minutos reais.
-- **Se a manutenção conta contra o SLA muda o que "atingir a meta" sequer significa**: um SLA que exclui manutenção planejada pode parecer idêntico no papel a um que a inclui, enquanto representa uma confiabilidade real bem diferente para o usuário final; isso precisa ser declarado explicitamente, não deixado implícito na porcentagem de destaque.
-- **Um SLA assinado reduz exposição legal ao custo de flexibilidade operacional**: uma vez que a cadência de manutenção e as regras de notificação são contratuais, renegociá-las depois (um novo pipeline de deploy que quer uma janela diferente, digamos) exige reabrir o acordo, não só uma mudança de processo interno.
+- **Cada nove custa muito mais que o anterior.** De 99,9% para 99,99%, a reação manual deixa de ser uma opção.
+- **Uma média esconde a hora.** Dez minutos no domingo de manhã e dez minutos na Black Friday são o mesmo número.
+- **Comece medindo um mês,** e só depois prometa.
 
 ## Documentation Links
 

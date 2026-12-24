@@ -7368,7 +7368,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How Recovery Point Objective (data-loss tolerance) and Recovery Time Objective (downtime tolerance) drive PostgreSQL architecture decisions, and how synchronous replication's quorum commit turns an RPO target into an enforceable guarantee.",
+    "summary": "How much data you can lose and how long you can be stopped (RPO and RTO), with measured PostgreSQL times for each choice.",
     "publishedAt": "2026-07-27",
     "references": [
       {
@@ -7412,7 +7412,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How to derive how many PostgreSQL nodes a highly available cluster needs (backup, replicas, witness) and where to place them across data centers, and how Patroni's DCS-based quorum has replaced the manually placed witness node.",
+    "summary": "Why a PostgreSQL cluster needs an odd number of votes, where to put each server, and what happens when votes are missing.",
     "publishedAt": "2026-07-29",
     "references": [
       {
@@ -7461,7 +7461,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How witness-node voting rules avoid tied elections during automated failover, and how connection indirection (DNS, VIP, connection multiplexer, or load balancer) keeps applications from needing reconfiguration when the primary changes — today typically HAProxy polling Patroni's own REST health-check API.",
+    "summary": "Who decides the new PostgreSQL primary, and how the application finds it by itself, through the driver or a proxy.",
     "publishedAt": "2026-07-30",
     "references": [
       {
@@ -7510,7 +7510,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How fencing guarantees a demoted or isolated PostgreSQL primary genuinely can't accept writes anymore — STONITH (remote power-off) and SMITH (self-power-off on isolation) — and how Patroni's built-in watchdog now automates the SMITH half via a Linux softdog/hardware watchdog device instead of a hand-rolled isolation check.",
+    "summary": "Two primaries accepting writes at the same time: the situation provoked without and with protection, second by second.",
     "publishedAt": "2026-07-30",
     "references": [
       {
@@ -7559,7 +7559,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How multi-master PostgreSQL trades the failover/quorum problem for a write-conflict-avoidance problem, why mesh topology overhead grows as C = N*(N-1), and how the 2020 book's generic 'proprietary software' framing maps to today's EDB Postgres Distributed and the newly open-source pgEdge/Spock.",
+    "summary": "Two PostgreSQL that accept writes, a stock that became wrong without any error, and what to use instead.",
     "publishedAt": "2026-07-30",
     "references": [
       {
@@ -7613,7 +7613,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "How to translate 'who uses the database and what will they tolerate' into a concrete uptime target expressed in nines, and how the book's ad-hoc SLA checklist maps to today's formal SLI/SLO/SLA/error-budget vocabulary and published managed-Postgres SLA benchmarks (AWS RDS, Google Cloud SQL).",
+    "summary": "What 99.9% and 99.99% mean in minutes, how to measure availability from the outside, and how to use the error budget.",
     "publishedAt": "2026-07-30",
     "references": [
       {
@@ -7770,7 +7770,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Why silent CPU/RAM corruption can poison a synchronous primary and standby nearly simultaneously, how archiving WAL to a tertiary server with a deliberate hour-long cron/mtime delay buys time to detect it before it spreads, why the book's own recovery_min_apply_delay example doesn't actually delay by an hour, and why data checksums — not the book's vague 'monitors' — are the real detection mechanism this recipe depends on.",
+    "summary": "A changed byte that alters a balance without an error, the checksum that detects it, and a replica kept one hour in the past.",
     "publishedAt": "2026-08-05",
     "references": [
       {
@@ -8060,7 +8060,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Patroni's DCS-based architecture (etcd/ZooKeeper/Consul for consensus, HAProxy for routing, every node running the same reconciliation loop) for fully automated PostgreSQL failover, patronictl switchover for zero-downtime maintenance, and why Kubernetes operators (CloudNativePG, Zalando postgres-operator) have become a common deployment path today.",
+    "summary": "A PostgreSQL cluster with Patroni that exchanges the primary by itself, with four failures provoked and measured.",
     "publishedAt": "2026-08-05",
     "references": [
       {

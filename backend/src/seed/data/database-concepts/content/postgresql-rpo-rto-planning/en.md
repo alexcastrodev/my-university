@@ -1,61 +1,73 @@
 ---
-version: 1.0
-updatedAt: 2026-07-27
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Understand Recovery Point Objective (RPO — how much data the business can afford to lose in an outage) and Recovery Time Objective (RTO — how long an outage may last) as the two numbers that drive every downstream decision in a highly available PostgreSQL cluster, and how PostgreSQL's synchronous replication turns a stated RPO into an enforceable guarantee instead of a hope.
+Before choosing servers, answer two questions: how much data can you lose, and how long can you be stopped? They are called **RPO** and **RTO**. This lesson transforms the answers into configurations, with the times that I measured.
 
 ## Use Cases
 
-- Justifying to stakeholders why a single PostgreSQL node with nightly `pg_dump` backups doesn't meet a requirement of "we can't lose more than a few seconds of data" — the gap between stated RPO and actual architecture is where outages become incidents.
-- Translating a business SLA ("checkout must recover within 2 minutes") into a concrete PostgreSQL configuration choice: how many standbys, sync vs. async replication, and how failover is triggered.
-- Building a spreadsheet of every activity that can take the database offline (minor upgrade, major upgrade, reboot, switchover, failover) to catch cases where the *database layer's* realistic recovery time already exceeds what the rest of the application stack promises customers.
-- Deciding between quorum-based and priority-based synchronous replication when more than one standby exists, based on whether predictability or fault tolerance matters more.
+- Decide if a daily backup is enough.
+- Explain to the business what each level costs.
+- Discover if your real recovery time fits the promise.
 
 ## Deep Dive
 
-### RPO: how much data can you afford to lose
+I measured everything with PostgreSQL 17, with small databases and on the same machine. Use the numbers to compare, and measure yours.
 
-RPO describes the amount of data that may be lost following an unexpected outage before the system is operational again. It's not a technical measurement you calculate — it's a business decision you gather from stakeholders (VP/C-level, product managers, architects, infrastructure leads) *before* picking an architecture, because it drives node count, data synchronization method, and backup technology. Asking "how much data can we lose in a major outage?" almost always gets the answer "none!" — which is exactly why the conversation has to happen early: a zero-RPO architecture costs a lot more than a ten-second-RPO one, and the business needs to see that trade-off in dollars before committing to it.
+### RPO: how much can you lose?
 
-### RTO: how long can recovery take, and the spreadsheet that proves it
+| What you have | You lose, at most |
+|---|---|
+| `pg_dump` every night | one day |
+| Backup with the WAL files sent | the last file not yet sent |
+| Asynchronous replica | the last moments, normally milliseconds |
+| Synchronous replica | nothing, if one server survives |
 
-RTO is the amount of time an outage of the database layer may last, often written into a Service Level Agreement. The book's method for pinning this down is a simple spreadsheet: one row per activity that can take PostgreSQL offline, with columns for time-per-occurrence and how many times per year it happens.
+`archive_timeout = 60s` limits the second line to about one minute, even with few writes.
 
-| Activity | Time (s) | Count | Total (s) |
-|---|---|---|---|
-| Minor Upgrade | 30 | 4 | 120 |
-| Major Upgrade | 120 | 1 | 120 |
-| Reboot | 300 | 1 | 300 |
-| Switchover | 60 | 2 | 120 |
+Notice that a replica does not protect against a `delete` without a `where`: it copies the error. You need **both**, a replica and a backup.
 
-`Total = Time * Count`, summed across all rows, gives a cumulative yearly RTO contribution from the database layer alone. The point isn't the exact numbers — it's that RTO values amplify between layers: if the database's realistic RTO is higher than what a layer above it promises, that layer's RTO silently becomes wrong too. A classic sanity check for how strict a stated RTO really is: "five 9s" of uptime (99.999%) leaves only about 5 minutes of *total* downtime per year — barely enough for one unplanned reboot, let alone routine maintenance.
+### RTO: how long can you be stopped?
 
-### Turning "RPO = 0" into an actual guarantee: synchronous replication and quorum commit
+| Event | Time without writes in my test |
+|---|---|
+| Restart for a minor update | 0.8 s |
+| Planned exchange with Patroni | 1.4 s |
+| Primary killed, Patroni decides by itself | **23 s** |
+| Restore the backup after an error | 0.6 s, with 2 million rows |
 
-Business intent ("no data loss") only becomes real once it's backed by a durability guarantee PostgreSQL enforces on every commit. `synchronous_standby_names` configures which standbys a transaction must wait on before the primary reports success:
+The last one grows with the size. Copying 1 TB at 200 MB/s takes 1 hour and 23 minutes, before applying the changes. And without automation, add the time for someone to wake up, understand and decide. This is almost always the largest part.
 
+### What zero loss costs
+
+With a synchronous replica, each commit waits for the other server. On the same machine, I went from 13,804 to 9,076 commits per second. Between cities, each commit also pays the trip of the network.
+
+And with only one synchronous replica, when it stops, the writes stop too. Use two, and accept the answer of any one:
+
+```ini
+synchronous_standby_names = 'ANY 1 (r1, r2)'
 ```
-# priority-based: waits specifically for s1, falls back to s2 if s1 is down
-synchronous_standby_names = 'FIRST 1 (s1, s2, s3)'
 
-# quorum-based: waits for ANY 2 of the three listed standbys
-synchronous_standby_names = 'ANY 2 (s1, s2, s3)'
+It can also be by transaction. The payment waits, and the access log does not:
+
+```sql
+begin;
+set local synchronous_commit = off;
+insert into access_log (path) values ('/home');
+commit;
 ```
 
-With `synchronous_commit = on`, a commit waits until its WAL record is confirmed written to disk on both the primary and the required number of standbys — data can only be lost if the primary and every required standby crash at the same instant. That's what an RPO of zero actually looks like in a running system, not just a number on a slide.
+### Write it in a table
 
-### Book vs. today: incremental backup used to require third-party tools
-
-The book (2020, targeting PostgreSQL 12) leans on third-party tools like pgBackRest for efficient, low-RPO backup strategies — PostgreSQL itself had no way to take an incremental backup (only changed data since the last backup) without one. PostgreSQL 17 (2024) closed that gap natively: `pg_basebackup --incremental` takes a backup relative to a previous backup's manifest, and the companion `pg_combinebackup` tool reconstructs a full, restorable backup from a full backup plus its chain of increments. The RPO/RTO planning process the book describes is unchanged — but "how do we back up cheaply enough to hit our RPO" no longer forces a decision between a third-party tool and doing it the slow way.
+For each system, one line: how much it can lose, how long it can stop, what guarantees this today, and the **date of the last test**. An empty date means that nobody knows the answer.
 
 ## Trade-offs
 
-- **A zero-RPO guarantee costs write latency, not just infrastructure** — every commit under `synchronous_commit = on` waits for a network round trip to the required standbys; that's the price of "only lost if primary and standby crash together," and it's paid on every single write, not just during an outage.
-- **`FIRST n` is predictable, `ANY n` is resilient — pick one on purpose** — `FIRST n` always waits on the same named standbys, so latency is consistent and easy to reason about, but if that specific standby lags, every commit lags with it. `ANY n` tolerates one slow standby by falling back to the others, at the cost of which two standbys satisfied a given commit being non-deterministic.
-- **Naming more eligible standbys than you have running is a silent trap** — if `synchronous_standby_names` requires more replicas than are currently connected, commits don't fail, they hang indefinitely; RPO/RTO planning has to account for "what happens when a standby is down," not just the happy path.
-- **The RTO spreadsheet is a communication tool as much as a technical one** — the book is explicit that this process gets run multiple times: estimate, present to decision-makers, negotiate, re-estimate. Treating it as a one-shot calculation defeats its actual purpose, which is getting non-technical stakeholders to see the cost of the RTO they're asking for.
+- **Zero is the most expensive number.** Ask how much one hour stopped costs before asking for it.
+- **Not everything needs the same level.** Orders and reports may have different answers.
+- **The database is only one part.** If the application takes 5 minutes to start, the 23 seconds do not matter.
 
 ## Documentation Links
 

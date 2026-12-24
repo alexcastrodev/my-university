@@ -1,195 +1,100 @@
 ---
-version: 1.0
-updatedAt: 2026-08-05
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Not every failure crashes the server. A CPU or RAM fault can inject a bad byte
-while a page is in transit between disk and memory — PostgreSQL trusts that
-the data it reads is correct, so a flipped bit becomes a silently corrupted
-row or index entry, sometimes for weeks before anything notices. On a
-dual-node cluster with synchronous replication, that corruption can reach the
-standby almost as fast as it reaches the primary, because synchronous
-replication's entire job is to keep the two copies identical as quickly as
-possible. That defeats the point of having a second copy at all: there's
-nothing left to fail over to. This recipe's answer is to keep a tertiary WAL
-archive that's physically outside the replication path, and — the important
-part — to deliberately withhold WAL files from that archive for an hour so a
-monitor has time to notice corruption before it ever reaches the copy meant
-to survive it.
+A disk that dies is easy: the server falls and the replica takes over. The dangerous one is the disk that **returns a wrong value** and continues working. I changed one byte in a table file, and a balance went from 100,500 to 900,500 without any error. This lesson shows how to detect it, and a replica that stays one hour in the past.
 
 ## Use Cases
 
-- Hardening a synchronous primary/standby pair against a slow-onset CPU or
-  RAM fault that corrupts data on both nodes nearly simultaneously, which
-  plain streaming replication cannot protect against by design.
-- Building a tertiary, replication-independent WAL archive that PITR/restore
-  can still fall back on even if both live nodes turn out to be compromised.
-- Deciding between two different PostgreSQL-native ways to buy a detection
-  window — manually delaying when raw WAL bytes reach a tertiary copy versus
-  the built-in `recovery_min_apply_delay` — based on how much operational
-  complexity a given team can carry.
+- Discover damaged data before the backup spreads it.
+- Verify if checksums are turned on in your database.
+- Have a quick exit from a `delete` without a `where`.
 
 ## Deep Dive
 
+I tested with PostgreSQL 17, changing one byte of the file with the server turned off.
+
+### Without checksum
+
+| | Without checksum | With checksum |
+|---|---|---|
+| `select` of the row | **900500**, without warning | error |
+| `sum` of the table | wrong, without warning | error |
+| `pg_dump` | finishes normally, with the wrong value | fails |
+
+With the checksum turned on, each block of 8 kB has a control number, verified at each read from the disk:
+
+```text
+WARNING:  page verification failed, calculated checksum 26572 but expected 17113
+ERROR:  invalid page in block 3 of relation base/5/16384
+```
+
+An error is good news here: the replica or the backup has the correct value, and you know that you need it.
+
+### Is yours turned on?
+
+```sql
+show data_checksums;
+
+select datname, checksum_failures, checksum_last_failure
+from pg_stat_database
+where checksum_failures > 0;
+```
+
+Until PostgreSQL 17, it comes **turned off**. From 18 onwards, `initdb` turns it on, but a database that came from an update with `pg_upgrade` keeps what it had. To turn it on, with the server stopped:
+
+```bash
+pg_checksums --enable --progress -D /var/lib/postgresql/data
+```
+
+It rewrites all the files. To not stop, do it first on the replica, and then exchange the roles.
+
+### Rows that nobody reads
+
+The check only happens on reading. A damaged block in an old table can stay hidden for months. Read everything once in a while:
+
+- pgBackRest checks all the pages during the backup, if the checksum is on. Look at its log.
+- `pg_checksums --check` reads everything, with the server stopped. It is good for a restored copy.
+- `pg_amcheck` looks for errors in the **structure**, such as a broken index. In my test it did not notice the exchanged value, because the structure was still valid.
+
+### The replica in the past
+
+A replica copies an error in milliseconds. One more, delayed on purpose, gives time to react:
+
 ```mermaid
 flowchart LR
-    P["Primary"] -->|archive_command<br/>cp -an| L["/db/wal_archive<br/>(local, semi-permanent)"]
-    L -->|"cron, every minute<br/>mtime &gt; 60min only"| T["Tertiary server<br/>rsync ::archive"]
-    P -.->|recovery_min_apply_delay<br/>WAL applied now, COMMIT delayed| S["Standby<br/>(data on disk, not yet visible)"]
-```
-
-### Step 1: keep WAL locally instead of deleting it
-
-```ini
-# postgresql.conf, on the primary:
-archive_command = 'cp -an %p /db/wal_archive/%f'
-```
-
-```bash
-sudo mkdir -p -m 0700 /db/wal_archive
-sudo chown -R postgres /db/wal_archive
-pg_ctl -D /path/to/database reload
-```
-
-`cp`'s `-n` flag refuses to overwrite a file that's already there, so a
-retried or duplicated archive attempt can't clobber an existing WAL segment
-and quietly corrupt the archive itself.
-
-### Step 2: prune the local archive on a schedule
-
-```bash
-# /etc/cron.daily/del_archives
-find /db/wal_archive -name '0000*' \
-    -type f -mtime +2 -delete
-```
-
-```bash
-chmod a+x /etc/cron.daily/del_archives
-```
-
-Two or three days of local WAL is enough to cover PITR/restore needs without
-letting the archive grow unbounded; older segments have already been synced
-onward to the tertiary server by the time this deletes them.
-
-### Step 3: expose a tertiary rsync target
-
-```ini
-# /etc/rsyncd.conf, on the tertiary server (192.168.1.100):
-[archive]
-    path = /db/wal_archive
-    comment = Archived Transaction Logs
-    uid = postgres
-    gid = postgres
-    read only = true
-```
-
-```bash
-sudo mkdir -p -m 0700 /db/wal_archive
-sudo chown -R postgres /db/wal_archive
-```
-
-### Step 4: the deliberate delay — sync only what's already an hour old
-
-```bash
-# /etc/cron.d/sync_archives, on the primary (192.168.1.10):
-* * * * * postgres find /db/wal_archive -name '0000*' \
-    -type f -mmin +60 | \
-    xargs -I{} rsync {} 192.168.1.100::archive
-```
-
-This is the actual mitigation, not the archiving itself. The cron job runs
-every minute but `-mmin +60` only hands it files whose local mtime is already
-past an hour old, so a WAL segment written the instant a hardware fault
-strikes sits on the primary's own `/db/wal_archive` — untouched by the
-tertiary sync — for up to an hour. That's the window monitoring, logs, or a
-human have to catch the problem before the corrupted segment ever leaves the
-primary's disk and pollutes the one copy meant to survive it.
-
-### Alternative: PostgreSQL's own `recovery_min_apply_delay`
-
-The book's own "There's more..." section immediately walks back its earlier
-claim that "current versions of PostgreSQL don't have the ability to delay
-the replay stream" — a native delay has existed since PostgreSQL 9.4:
-
-```ini
-# recovery.conf on the standby, PostgreSQL 9.4–11:
-recovery_min_apply_delay = 3600
+    P[(Primary)] -->|immediate| R[(Replica)]
+    P -->|receives now, applies later| T[(Replica 1 h behind)]
 ```
 
 ```ini
-# postgresql.conf on the standby, PostgreSQL 12+ (the book's own target version):
-recovery_min_apply_delay = 3600
+# replica only for emergencies
+recovery_min_apply_delay = '1h'
 ```
 
-Unlike the rsync approach, this delays inside PostgreSQL's own replay logic
-on a live streaming standby — no cron job, no second `rsyncd.conf`, no
-tertiary server to provision. The catch, which the book states plainly: WAL
-records are still applied to the standby's data pages as fast as they
-arrive, only the `COMMIT` record itself is held back, so corrupt data is
-already sitting in the standby's files during the delay window — just not
-yet visible to a query. The rsync approach withholds the raw bytes entirely;
-`recovery_min_apply_delay` withholds only visibility.
+I ran `delete from t` on the primary: 0 rows there, and **100,000** still on the delayed one. The changes had already arrived at it, and were only waiting. So, I could choose the second at which to stop:
+
+```ini
+# postgresql.conf of the delayed replica, after stopping it
+recovery_target_time = '2026-12-24 14:31:50+00'
+recovery_target_action = 'promote'
+```
+
+It returned in 1.2 s, with all the rows, including one inserted shortly before the error. In a large database, this is much faster than restoring a backup.
+
+As soon as you notice the error, stop the application of the changes on it, so as not to lose the race: `select pg_wal_replay_pause();`.
+
+### On the machine
+
+Use memory with error correction (ECC), monitor the health of the disk with `smartctl`, and take machine errors in `dmesg` seriously. In the cloud, the provider takes care of this, but the checksum is still worth it.
 
 ## Trade-offs
 
-- **Book error, not book-vs-today: the book's own `recovery_min_apply_delay`
-  example doesn't actually delay by an hour.** Both of the book's config
-  snippets set the parameter to bare `3600` — but per the PostgreSQL 12
-  documentation (the book's own target version, worded identically to
-  today's docs), *"if this value is specified without units, it is taken as
-  milliseconds."* `3600` with no unit is 3.6 seconds, not an hour. Confirmed
-  against the current PostgreSQL documentation, which still states the same
-  rule verbatim:
-  ```ini
-  # what the book wrote (3.6 seconds, not an hour):
-  recovery_min_apply_delay = 3600
-
-  # what actually delays by an hour:
-  recovery_min_apply_delay = 3600000   # milliseconds
-  recovery_min_apply_delay = '1h'      # or, with an explicit unit
-  ```
-- **Book gap, not a book-vs-today change: the recipe never names the
-  mechanism that actually lets PostgreSQL detect this corruption in the
-  first place.** "How it works" only says the hour "gives monitors,
-  maintenance, and logs" time to notice — vague about what would actually
-  trip an alarm. Current PostgreSQL documentation is explicit that **data
-  checksums** are the built-in feature purpose-built for exactly this: a
-  checksum computed when a page is written and verified on every read,
-  catching precisely the kind of silent storage/page corruption this recipe
-  is defending against. Data checksums predate this book's PostgreSQL 12
-  target (available as an `initdb` option since PostgreSQL 9.3) but had to be
-  deliberately opted into — as of PostgreSQL 18 they're on by default,
-  closing that gap for any newly initialized cluster (the same PostgreSQL 18
-  default-checksums change already covered in this workflow's concept on
-  node-switching upgrades, which this recipe's detection story depends on
-  just as much):
-  ```sql
-  SHOW data_checksums;
-  ```
-- **The hour is a detection window, not a guarantee.** A fault that goes
-  unnoticed for longer than an hour — no monitoring alert, no failed
-  checksum read, nobody looking at logs — still reaches the tertiary copy.
-  The delay buys time; it doesn't replace having something actively watching
-  during that time.
-- **The whole mitigation lives outside PostgreSQL, in cron and file mtimes —
-  which makes it easy to accidentally disable.** The book's own "Secondary
-  delay" section says as much: during maintenance or a primary crash, the
-  right move is to comment out or delete `sync_archives` entirely so
-  corrupted-by-maintenance data doesn't propagate either, and remembering to
-  re-enable it afterward is a manual step nothing enforces.
-- **`recovery_min_apply_delay` is honored in nearly every situation except
-  crash recovery** — if the standby itself crashes and restarts, WAL already
-  received before the crash replays immediately on recovery, skipping the
-  configured delay for that batch. A caveat the book doesn't mention,
-  confirmed via the current documentation.
-- **`pg_receivewal` (the book's "See also" pick) is still the current tool
-  for streaming WAL to an archive location, unchanged in spirit** — it isn't
-  superseded here. Current documentation does add one operational note not
-  in the book: when `pg_receivewal` is the primary WAL backup method rather
-  than `archive_command`, using a replication slot (`--slot`) is now
-  explicitly recommended, since without one the primary is free to recycle
-  WAL segments before `pg_receivewal` has copied them.
+- **The delayed replica does not serve for taking over** in a failure, nor for reports. It is one more machine.
+- **It does not replace the backup.** After one hour, the error is in it too.
+- **The checksum has a small cost** in writing and reading. PostgreSQL itself changed the default to turned on.
 
 ## Documentation Links
 

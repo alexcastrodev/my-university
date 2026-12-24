@@ -1,117 +1,81 @@
 ---
-version: 1.0
-updatedAt: 2026-07-30
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Every architecture decision covered so far — node count, quorum, indirection,
-fencing — answers "how do we survive a failure." None of it says how much downtime
-is actually acceptable in the first place. That number doesn't come from the database
-team; it comes from asking who uses the system, what they'll tolerate, and turning
-the answer into a concrete uptime target — expressed as a percentage of "nines" —
-that every later architecture decision gets measured against.
+"The system needs to be available 99.99% of the time" sounds good, until you do the math: it is 4 minutes per month. This lesson transforms percentages into minutes, shows how to measure, and helps to choose a number that you can keep.
 
 ## Use Cases
 
-- Deciding whether a maintenance window needs to happen at 2 a.m. or can happen
-  during business hours, based on which category of user is active at that time.
-- Justifying an HA investment (a witness node, a second data center, an automated
-  failover stack) by pointing at a specific downtime budget it needs to hit, instead of
-  "more availability is always better."
-- Setting expectations with stakeholders *before* an outage happens, so a 20-minute
-  maintenance window isn't treated as a crisis by users who were never told to
-  expect it.
+- Agree with the business on an availability number.
+- Decide if a maintenance fits the month.
+- Measure what the user really received.
 
 ## Deep Dive
 
-### Users are categories, not accounts
+### In minutes
 
-The book's checklist starts by identifying categories of users — not individual
-accounts — and asking, for each category: when do they access the database, what
-query timeout will they tolerate, do they lose money during an outage, are they
-likely to come back afterward, should they be included in maintenance or emergency
-notifications. A QA department and 10,000 holiday shoppers are different categories
-with entirely different tolerance for the exact same outage.
+| Target | Per month (30 days) | Per year |
+|---|---|---|
+| 99% | 7 h 12 min | 3 days and 15 h |
+| 99.9% | 43 min | 8 h 46 min |
+| 99.95% | 22 min | 4 h 23 min |
+| 99.99% | **4 min 19 s** | 53 min |
+| 99.999% | 26 s | 5 min |
 
-### What a "nine" actually costs in downtime
+Compare with real events. An automatic failover took 23 seconds in my test with Patroni: with 99.99%, 11 of them fit in the month. With 99.999%, **one** fits. A failure that waits for a person to wake up already consumes the month of 99.99%.
 
-"Uptime percentage" only becomes actionable once translated into a concrete time
-budget per year:
+### The parts multiply
 
-| Uptime | Downtime / year |
-|---|---|
-| 99% (two nines) | ~3.65 days |
-| 99.9% (three nines) | ~8.76 hours |
-| 99.99% (four nines) | ~52.6 minutes |
-| 99.999% (five nines) | ~5.3 minutes |
+If the application depends on three services, each with 99.9%, the total is 99.9% × 99.9% × 99.9% = **99.7%**. This is 2 h 9 min per month, and not 43 minutes. It is not possible to promise more than what your cloud provider guarantees to you, without having a second path.
 
-Each additional nine is roughly a 10x reduction in tolerated downtime — which is
-also, roughly, a 10x jump in the engineering effort needed to guarantee it. Whether
-planned maintenance counts against this budget or is carved out separately is a
-scope decision the SLA has to state explicitly; the two framings produce very
-different effective targets from the same headline percentage.
+### Three words
 
-### Maintenance windows follow user activity, not the calendar
+| | What it is | Example |
+|---|---|---|
+| SLI | what you measure | % of requests answered in less than 1 s |
+| SLO | your internal target | 99.9% per month |
+| SLA | the contract, with a fine | 99.5% per month |
 
-The book's operational rule: don't take a critical node offline while more than 5% of
-active users are on the platform, and schedule maintenance after official business
-hours close. Disaster-recovery nodes, standbys, and QA/dev copies get more leeway
-— they're not what users depend on directly, so touching them carries less risk, even
-if it's still worth keeping them available for their own consumers (developers, QA
-staff, or an actual failover event).
+Keep the SLA below the SLO. The space between them is your time to react.
 
-### The SLA as a contract, not just a target
+### Measure from the outside
 
-Turning all of this into a signed SLA with clients does two things at once: it sets
-explicit, agreed-upon expectations (so a maintenance window doesn't read as broken
-trust), and it acts as a legal boundary that limits liability if an outage does occur. The
-checklist — uptime percentage, notification rules, maintenance cadence, what counts
-as an emergency — is what actually goes into that contract.
+The database does not record that it was off. A program in another place, making the same path as the user every minute, does:
 
-### Book vs today: the same idea, formalized as SLO and error budget
+```sql
+create table probe (
+  at timestamptz primary key default now(),
+  ok boolean not null,
+  ms int not null
+);
 
-The book uses only "SLA" and never distinguishes it from the target itself. The
-Google SRE discipline that's become the industry-standard vocabulary since splits
-this into three layers: an **SLI** (Service Level Indicator — the actual measured
-metric, e.g., successful-query ratio), an **SLO** (Service Level Objective — the
-internal target, e.g., 99.95%), and an **SLA** (the external, often contractual promise,
-usually set looser than the SLO to leave margin). The **error budget** is simply
-`1 − SLO`: a concrete, spendable quantity of allowed unreliability that planned
-maintenance and unplanned outages draw from the same pool — which is exactly the
-book's "does planned maintenance count against the number" question, just given a
-name and a formal accounting model.
+select round(100.0 * count(*) filter (where ok and ms < 1000) / count(*), 3) as available
+from probe
+where at >= now() - interval '30 days';
+```
 
-Teams no longer have to pick an uptime number from nothing, either: managed
-PostgreSQL now ships with a published SLA to benchmark against — AWS RDS for
-PostgreSQL (Multi-AZ) publishes **99.95%**, and Google Cloud SQL for PostgreSQL
-publishes **99.95%** on its Enterprise edition (regional/HA) or **99.99%** on Enterprise
-Plus. Neither number is a ceiling a self-managed cluster must accept — but both are a
-concrete, externally-validated starting point for "what uptime percentage is
-expected?" that the book could only answer by asking around.
+Store the measurements in another database. And count slowness as failure: for whoever waits 30 seconds, the system is down.
 
-The "don't take a node offline while more than 5% of active users are on it" heuristic
-has also been partly automated away: AWS RDS Multi-AZ still uses a scheduled
-weekly maintenance window (a direct descendant of "after business hours"), but
-patches now apply to the standby first, then an automatic failover — typically well
-under a minute — promotes it, rather than a human checking live user counts before
-touching the primary.
+### The error budget
+
+With 99.9%, you have 43 minutes per month to **spend**. It serves for decisions:
+
+- there is a lot left: update, test the failover, release features;
+- it is over: only corrections, until the month turns.
+
+A target always exceeded by a lot also says something: perhaps you are paying for more than you need.
+
+### And maintenance?
+
+Decide, in writing, if the planned stop counts. For the user, it is the same thing. If you can do the exchange in 1.4 second, it is simpler to count everything.
 
 ## Trade-offs
 
-- **Each additional nine costs roughly an order of magnitude more effort, for a
-  proportionally smaller absolute time budget** — going from three nines (8.76
-  hours/year) to four nines (52.6 minutes/year) demands roughly the same relative
-  engineering investment as going from four nines to five (5.3 minutes/year), even
-  though the second jump buys back far fewer actual minutes.
-- **Whether maintenance counts against the SLA changes what "meeting the target"
-  even means** — an SLA that excludes planned maintenance can look identical on
-  paper to one that includes it, while representing very different actual user-facing
-  reliability; this has to be stated explicitly, not left implicit in the headline
-  percentage.
-- **A signed SLA reduces legal exposure at the cost of operational flexibility** — once
-  maintenance cadence and notification rules are contractual, renegotiating them
-  later (a new deploy pipeline that wants a different window, say) requires
-  re-opening the agreement, not just an internal process change.
+- **Each nine costs much more than the previous one.** From 99.9% to 99.99%, manual reaction is no longer an option.
+- **An average hides the hour.** Ten minutes on Sunday morning and ten minutes on Black Friday are the same number.
+- **Start by measuring one month,** and only then promise.
 
 ## Documentation Links
 
