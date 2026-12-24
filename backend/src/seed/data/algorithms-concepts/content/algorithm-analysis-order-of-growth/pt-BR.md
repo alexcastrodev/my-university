@@ -1,73 +1,94 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 title: "Análise de Algoritmos: Ordem de Crescimento e Notação Assintótica"
-description: "Como descrever o tempo de execução de um algoritmo independentemente do hardware e do tamanho da entrada, usando a notação til/ordem-de-crescimento de Sedgewick e os limites formais O/Ω/Θ de Cormen."
+description: "Dobrar os dados deixou uma ordenação 4 vezes mais lenta e outra 2 vezes. Com 200 mil números, 4,5 segundos contra 8 ms. Como prever isso antes de rodar, o que o Big O diz, e o que ele esconde."
 ---
 ## Objetivo
 
-Entenda como descrever o tempo de execução de um algoritmo em função do tamanho da entrada `N`, independentemente da máquina em que roda ou do quão cuidadosa foi a implementação — o vocabulário ("ordem de crescimento", "Big-O", "notação assintótica") que toda discussão sobre algoritmos, todo livro-texto e toda entrevista técnica assume que você já conhece.
+Dois programas ordenam os mesmos números, em Java 25:
+
+| Números | Ordenação por inserção | `Arrays.sort` |
+|---|---|---|
+| 25.000 | 68 ms | 1,3 ms |
+| 50.000 | 274 ms | 1,8 ms |
+| 100.000 | 1.111 ms | 3,9 ms |
+| 200.000 | **4.491 ms** | **7,9 ms** |
+
+Olhe cada coluna de cima para baixo. Os dados dobraram. A primeira levou **4 vezes** mais em cada linha, e a segunda, cerca de 2 vezes. Com 1,6 milhão, a primeira levaria quase 5 minutos, e a segunda, menos de um décimo de segundo.
+
+Isso é a **ordem de crescimento**: não quanto tempo leva, mas como o tempo cresce quando os dados crescem.
 
 ## Casos de Uso
 
-- Comparar dois algoritmos para o mesmo problema *antes* de implementar qualquer um dos dois, evitando construir a abordagem mais lenta.
-- Prever se um algoritmo que funciona bem num dataset de teste de 1.000 linhas ainda vai terminar em tempo razoável numa tabela de produção com 10.000.000 de linhas.
-- Explicar, numa entrevista técnica ou num code review, *por que* uma solução é melhor que outra — "é O(n log n) em vez de O(n²)" é uma afirmação precisa e verificável; "parece mais rápido" não é.
+- Prever se uma solução rápida no teste vai sobreviver à produção.
+- Comparar duas ideias antes de escrevê-las.
+- Descobrir por que uma página ficou lenta depois de um ano, sem ninguém mudar o código.
+- Entrevistas: é a pergunta que vem depois de qualquer solução.
 
 ## Aprofundamento
 
-### Os limites formais de Cormen: O, Ω e Θ
+### As de Sempre
 
-O CLRS define três notações assintóticas, cada uma limitando a taxa de crescimento de uma função por um lado diferente:
+| Nome | Notação | Ao dobrar os dados | Exemplo |
+|---|---|---|---|
+| Constante | O(1) | igual | ler de um `HashMap` |
+| Logarítmica | O(log n) | um passo a mais | busca binária |
+| Linear | O(n) | 2 vezes | somar uma lista |
+| Linear vezes log | O(n log n) | pouco mais de 2 | ordenar bem |
+| Quadrática | O(n²) | **4 vezes** | dois laços, um dentro do outro |
+| Exponencial | O(2ⁿ) | o tempo **ao quadrado** | tentar todas as combinações |
 
-- **O(g(n))** — um limite *superior*: a função cresce no máximo tão rápido quanto `g(n)`.
-- **Ω(g(n))** — um limite *inferior*: a função cresce no mínimo tão rápido quanto `g(n)`.
-- **Θ(g(n))** — um limite *justo* (tight): a função cresce exatamente nessa taxa (é tanto O(g(n)) quanto Ω(g(n))).
+Com 1 milhão de itens e 1 bilhão de operações por segundo: linear, 1 ms. Quadrática, 17 minutos. Exponencial não termina com 100 itens.
 
-Pegue `7n³ + 100n² − 20n + 6`. Seu termo de maior ordem é `7n³`, então:
+### Como Achar no Código
 
-```
-7n³ + 100n² − 20n + 6  é  O(n³)   — cresce no máximo tão rápido quanto n³ (também vale para O(n⁴), O(n⁵), ...)
-7n³ + 100n² − 20n + 6  é  Ω(n³)   — cresce no mínimo tão rápido quanto n³ (também vale para Ω(n²), Ω(n), ...)
-7n³ + 100n² − 20n + 6  é  Θ(n³)   — ambos valem, então o limite é justo
-```
+- Um laço sobre os dados: `n`.
+- Um laço dentro do outro: multiplique, `n × n`.
+- Um depois do outro: fique com o maior.
+- Cortar pela metade a cada passo: `log n`.
 
-Só o termo de maior ordem importa — constantes e termos de ordem menor são assintoticamente irrelevantes, o que é exatamente o que torna a notação útil para comparar algoritmos independentemente dos detalhes de implementação.
-
-### O atalho de Sedgewick: aproximações til e ordem de crescimento
-
-Sedgewick e Wayne chegam na mesma ideia por uma via mais computacional. Contar quantas vezes o `if` interno dispara num loop triplamente aninhado sobre um array de tamanho `N` dá uma fórmula exata, mas incômoda:
-
-```
-N(N−1)(N−2)/6  =  N³/6 − N²/2 + N/3
-```
-
-Para `N = 1.000`, o termo dominante `N³/6 ≈ 166.666.667` ofusca completamente o resto (`−N²/2 + N/3 ≈ −499.667`) — então eles definem a **notação til** (`~`): `g(N) ~ f(N)` significa `g(N)/f(N) → 1` conforme `N` cresce. Isso permite escrever `N³/6 − N²/2 + N/3 ~ N³/6` e descartar tudo exceto o termo dominante. A **ordem de crescimento** é então só o formato desse termo dominante, `f(N) = N^b (log N)^c`.
-
-### O vocabulário de taxas de crescimento que os dois livros usam
+O perigo está no laço escondido. Isto tem **um** laço visível, e é quadrático:
 
 ```java
-// Uma noção aproximada de como essas classes escalam, para a MESMA medida abstrata de custo:
-constant:      1                 // indexação de array, lookup em hash
-logarithmic:   log N             // busca binária
-linear:        N                 // varrer um array uma vez
-linearithmic:  N log N           // mergesort, quicksort (caso médio), heapsort
-quadratic:     N²                // insertion sort, selection sort, loops aninhados sobre a mesma entrada
-cubic:         N³                // multiplicação de matrizes ingênua
-exponential:   2^N                // enumeração de subconjuntos por força bruta
+for (String name : names)
+    if (!result.contains(name)) result.add(name);
 ```
+
+Em um `ArrayList`, o `contains` percorre a lista. Troque `result` por um `LinkedHashSet` e fica linear. Uma consulta ao banco dentro de um laço é o mesmo erro.
+
+### Como Descobrir Sem o Código
+
+Rode com `n` e com `2n`, e divida os tempos:
+
+| Razão | Provavelmente é |
+|---|---|
+| cerca de 1 | constante ou logarítmica |
+| cerca de 2 | linear, ou n log n |
+| cerca de 4 | quadrática |
+| cerca de 8 | cúbica |
+
+Use tamanhos que levem pelo menos alguns centésimos de segundo, e rode algumas vezes antes, para o Java compilar o código.
+
+### O Que a Notação Joga Fora
+
+O Big O ignora multiplicadores fixos. Eles importam quando os dados são poucos: com 16 números, a ordenação por inserção levou 109 ns e um merge sort, 242 ns, embora o segundo cresça melhor. É por isso que as ordenações reais mudam de algoritmo para pedaços pequenos.
+
+Ela também ignora onde os dados estão na memória, o que pode mudar o tempo várias vezes.
+
+### Pior, Médio e as Três Letras
+
+- **O**: cresce **no máximo** assim.
+- **Ω**: cresce **no mínimo** assim.
+- **Θ**: os dois, exatamente assim.
+
+Na conversa, as pessoas dizem O querendo dizer Θ. O que faz diferença é dizer **qual caso**: um `HashMap` é O(1) em média, e um atacante pode escolher o pior.
 
 ## Trade-offs
 
-- **Θ é mais rigoroso que `~`, mas custa mais para estabelecer** — provar formalmente um limite Θ justo exige mostrar que tanto um limite O quanto um Ω valem; a aproximação til chega numa resposta praticamente útil mais rápido, só descartando termos de ordem menor, ao custo de não ser uma prova formal.
-- **"Big-O" na conversa cotidiana (incluindo na maioria das entrevistas) quase sempre significa o limite Θ, não um limite superior literal** — dizer que um algoritmo "é O(n²)" quando na verdade é Θ(n) é tecnicamente verdadeiro (n cresce no máximo tão rápido quanto n²), mas enganoso; saiba que o atalho falado da área é mais frouxo que a definição do livro-texto, e por padrão declare o limite justo quando você o conhece.
-- **A notação assintótica não diz nada sobre o fator constante** — um algoritmo O(n) com uma constante oculta grande pode rodar mais devagar na prática do que um algoritmo O(n log n) para todo tamanho de entrada que realmente aparece em produção, já que a notação só descreve o comportamento quando `n → ∞`:
-
-  ```java
-  // Ambos são O(n), mas o segundo faz ~50x mais trabalho por elemento.
-  int sumFast(int[] a) { int s = 0; for (int x : a) s += x; return s; }
-  int sumSlow(int[] a) { int s = 0; for (int x : a) for (int i = 0; i < 50; i++) s += x / 50; return s; }
-  ```
+- **A notação compara ideias**, e não programas. Entre dois da mesma ordem, meça.
+- **Poupar tempo costuma custar memória**: o `Set` guarda outra cópia dos nomes.
+- **`n` pequeno para sempre**: o código mais simples ganha. Para os 27 estados de um país, qualquer busca serve.
 
 ## Documentation Links
 
