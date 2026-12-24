@@ -1,130 +1,107 @@
 ---
-version: 1.0
-updatedAt: 2026-08-06
+version: 1.1
+updatedAt: 2026-12-24
 title: Lendo XML e Múltiplos Resources no Spring Batch
-summary: Leia XML grande um fragmento por vez com StaxEventItemReader e um unmarshaller do Spring OXM, e processe um conjunto ordenado de arquivos como um único fluxo contínuo de itens com MultiResourceItemReader.
+summary: Como ler um XML grande um elemento por vez e vários arquivos como um só, e por que strict(true) impede um job de terminar com sucesso sem ler nada.
 ---
 ## Objective
 
-A entrada de um batch nem sempre é um único arquivo flat. Duas outras formas são comuns: um documento XML grande, e um *diretório* inteiro de arquivos chegando via FTP ou SCP. O Spring Batch lê os dois sem carregar tudo em memória. `StaxEventItemReader` faz streaming de um documento XML um fragmento por vez — casando um nome de elemento raiz e entregando cada fragmento a um `Unmarshaller` do Spring OXM que o transforma num objeto de domínio. `MultiResourceItemReader` envolve um *único* `ItemReader` delegate (um `FlatFileItemReader`, um `StaxEventItemReader`) e o alimenta com um array ordenado de `Resource`s, para que um step processe um conjunto de arquivos inteiro como um único stream de itens contínuo.
-
-Os dois preservam o modelo chunk-oriented, item por vez, que mantém o Spring Batch estável em memória (veja `spring-batch-chunk-processing`), e os dois são `ItemStream`s, então persistem sua posição e conseguem retomar no meio de um arquivo depois de um restart.
+Esta lição cobre dois casos: um XML grande, lido um elemento por vez, e uma pasta com vários arquivos, lidos como se fossem um só. No segundo, um caminho errado faz o job terminar com sucesso **sem ler nada.**
 
 ## Use Cases
 
-- Importar uma exportação XML de vários gigabytes (catálogo de produtos, feed de negociação) onde carregar o documento inteiro com DOM esgotaria o heap.
-- Ligar cada fragmento XML diretamente a um objeto de domínio através do Spring OXM, reutilizando o mesmo marshaller para leitura e escrita.
-- Processar cada arquivo depositado num diretório de entrada (`file:data/input/*.xml`) num único step, sem saber os nomes exatos dos arquivos de antemão.
-- Aplicar uma única definição de reader — arquivo flat ou XML — uniformemente sobre um conjunto de arquivos formatados de forma idêntica, e depois reiniciar exatamente onde uma execução que falhou parou.
+- Importar um catálogo em XML que não cabe na memória.
+- Processar, em um step, todos os arquivos que chegaram no dia.
+- Continuar do arquivo certo depois de um erro.
 
 ## Deep Dive
 
-### `StaxEventItemReader`: streaming de fragmentos XML através de um `Unmarshaller`
+Testei tudo com Spring Batch 6.1.
 
-A entrada é um único documento cuja raiz contém muitos fragmentos idênticos. O reader casa `fragmentRootElementName` (`product` aqui) e materializa exatamente um fragmento por `read()`:
+### XML, um elemento por vez
 
 ```xml
 <products>
-  <product>
-    <id>PR....210</id>
-    <name>BlackBerry 8100 Pearl</name>
-    <price>124.60</price>
-  </product>
-  <!-- ...thousands more... -->
+  <product><id>1</id><name>Table</name><price>1.5</price></product>
+  <product><id>2</id><name>Chair</name><price>0.9</price></product>
 </products>
 ```
 
-```xml
-<bean id="productItemReader"
-      class="org.springframework.batch.item.xml.StaxEventItemReader">
-  <property name="fragmentRootElementName" value="product" />
-  <property name="resource" value="classpath:input/products.xml" />
-  <property name="unmarshaller" ref="productMarshaller" />
-</bean>
-
-<bean id="productMarshaller"
-      class="org.springframework.oxm.xstream.XStreamMarshaller">
-  <property name="aliases">
-    <util:map id="aliases">
-      <entry key="product" value="com.manning.sbia.reading.Product" />
-      <entry key="price"   value="java.math.BigDecimal" />
-    </util:map>
-  </property>
-</bean>
-```
-
-`StaxEventItemReader` implementa `ItemReader` em cima de StAX e, por delegar a conversão a um `Unmarshaller` do Spring OXM, permanece independente de qualquer parser específico. Suas duas propriedades-chave são `fragmentRootElementName` (o elemento que marca um objeto) e `unmarshaller` (XML → objeto). O livro liga o `Unmarshaller` com Spring OXM — sua listagem usa `CastorMarshaller`, mas a ligação mais rápida é um `XStreamMarshaller` cujo mapa de aliases nomeia cada raiz de fragmento e tipo de campo, exatamente como a referência atual ainda mostra.
-
-StAX importa *porque* é um parser **pull**: o reader pede o próximo evento, então consegue retornar um único `<product>` e manter o uso de heap constante independente do tamanho do arquivo. DOM primeiro construiria a árvore do documento inteiro em memória — tudo bem para um arquivo de configuração, fatal para uma exportação grande. (SAX também faz streaming, mas seu modelo de callback *push* não se encaixa de forma limpa no contrato pull-um-item de `ItemReader.read()`.)
-
-### `MultiResourceItemReader`: um step, um conjunto inteiro de arquivos
-
-Quando os arquivos chegam num diretório sob um padrão conhecido, envolva um único reader delegate e deixe o `MultiResourceItemReader` iterar os resources casados em ordem:
-
-```xml
-<bean id="multiResourceReader"
-      class="org.springframework.batch.item.file.MultiResourceItemReader">
-  <property name="resources" value="file:data/input/products-*.xml" />
-  <property name="delegate" ref="productItemReader" />
-</bean>
-```
-
-Ele tem só duas propriedades: `resources` (um `Resource[]`, normalmente um padrão wildcard resolvido pelo Spring) e `delegate`. Ele trata um resource de cada vez, sequencialmente, injetando cada `Resource` no delegate e fazendo streaming de seus itens antes de passar para o próximo — então o processamento de chunk a jusante vê um único stream de itens ininterrupto sobre o conjunto inteiro. O delegate pode ser o `StaxEventItemReader` acima ou um `FlatFileItemReader` (`spring-batch-reading-flat-files`); ele precisa implementar `ResourceAwareItemReaderItemStream`, para que o reader consiga entregar-lhe um `Resource` e salvar/restaurar sua posição.
-
-Por ser um `ItemStream`, o `MultiResourceItemReader` escreve seu progresso — em qual resource do array está, mais o offset do delegate dentro desse resource — no `ExecutionContext` do step a cada commit, então um restart reabre o arquivo correto no item correto. A ordenação dos resources precisa ser estável entre execuções, o que ele garante com um `Comparator`; a documentação avisa que adicionar novos arquivos ao diretório no meio de um job pode corromper um restart, então um job deveria ser dono do seu diretório de entrada até terminar.
-
-### Livro vs. hoje: builders substituem o XML, e JAXB supera o XStream
-
-Desde o Spring Batch 4 a ligação `<bean>` é substituída por builders fluentes, e a propriedade única `fragmentRootElementName` vira `addFragmentRootElements(...)` (que aceita vários nomes de elemento):
-
 ```java
-@Bean
-public StaxEventItemReader<Product> productItemReader(Jaxb2Marshaller productMarshaller) {
-  return new StaxEventItemReaderBuilder<Product>()
-      .name("productItemReader")
-      .resource(new ClassPathResource("input/products.xml"))
-      .addFragmentRootElements("product")
-      .unmarshaller(productMarshaller)
-      .build();
+@XmlRootElement(name = "product")
+@XmlAccessorType(XmlAccessType.FIELD)
+public class Product {
+  String id;
+  String name;
+  BigDecimal price;
 }
 
 @Bean
-public Jaxb2Marshaller productMarshaller() {
+Jaxb2Marshaller productMarshaller() {
   Jaxb2Marshaller marshaller = new Jaxb2Marshaller();
-  marshaller.setClassesToBeBound(Product.class);   // Product is @XmlRootElement(name = "product")
+  marshaller.setClassesToBeBound(Product.class);
   return marshaller;
 }
 
 @Bean
-public MultiResourceItemReader<Product> multiResourceReader(
-    @Value("file:data/input/products-*.xml") Resource[] resources,
-    StaxEventItemReader<Product> productItemReader) {
-  return new MultiResourceItemReaderBuilder<Product>()
-      .delegate(productItemReader)
-      .resources(resources)
+StaxEventItemReader<Product> xmlReader(Jaxb2Marshaller productMarshaller) {
+  return new StaxEventItemReaderBuilder<Product>()
+      .name("xmlReader")
+      .resource(new FileSystemResource("products.xml"))
+      .addFragmentRootElements("product")
+      .unmarshaller(productMarshaller)
       .build();
 }
 ```
 
-Duas mudanças em relação ao texto de 2012. Primeiro, o unmarshaller: o livro (e o exemplo XML da referência atual) usa `XStreamMarshaller` com um mapa de aliases, mas o XStream tem um longo histórico de CVEs de execução remota de código por deserialização insegura, então código novo faz o binding com o `Jaxb2Marshaller` (JAXB), type-safe — ou um mapper XML do Jackson — em vez disso. Segundo, empacotamento: o Spring Batch 6.0 moveu essas classes de infraestrutura de `org.springframework.batch.item.*` para `org.springframework.batch.infrastructure.item.*`, e o namespace XML `batch:` está deprecated, então os builders acima são o idioma atual, não uma conveniência opcional. Confirmado pela referência atual do Spring Batch — *XML Item Readers and Writers* e *Multi-File Input* — e pela referência do Spring Framework *Marshalling XML by Using Object-XML Mappers (OXM)*.
+O `addFragmentRootElements` diz qual elemento é um item. O reader entrega um `<product>` por chamada, e o resto do arquivo fica no disco.
+
+Você precisa de duas dependências, porque o Java não inclui mais o JAXB:
+
+```xml
+<dependency>
+  <groupId>org.springframework</groupId>
+  <artifactId>spring-oxm</artifactId>
+</dependency>
+<dependency>
+  <groupId>org.glassfish.jaxb</groupId>
+  <artifactId>jaxb-runtime</artifactId>
+</dependency>
+```
+
+Testei o reinício: com chunks de 2 e um erro no item 4, a primeira execução gravou 2 itens. A segunda continuou do terceiro.
+
+### Vários arquivos
+
+```java
+@Bean
+@StepScope
+MultiResourceItemReader<Product> allFiles(
+    @Value("#{jobParameters['input.files']}") Resource[] files,
+    FlatFileItemReader<Product> oneFile) {
+  return new MultiResourceItemReaderBuilder<Product>()
+      .name("allFiles")
+      .resources(files)
+      .delegate(oneFile)
+      .strict(true)
+      .build();
+}
+```
+
+Inicie com `input.files=file:./data/products-*.csv`. O reader percorre os arquivos na ordem dos nomes e salva em qual parou.
+
+**O `strict(true)` é a linha mais importante.** Sem ele, quando nenhum arquivo combina com o padrão, o job termina como `COMPLETED` com zero itens, e só o log tem um aviso. Isso aconteceu no meu próprio teste: escrevi `file:m*.csv`, e ele não achou nada. Com `file:./m*.csv`, achou os dois arquivos.
+
+### Saber de qual arquivo veio um item
+
+Implemente `ResourceAware` no item. O reader chama `setResource` com o arquivo daquela linha. Isso ajuda muito quando alguém pergunta de onde veio um valor errado.
 
 ## Trade-offs
 
-- **Streaming StAX vs. DOM em memória** — `StaxEventItemReader` materializa um fragmento por `read()`, então o uso de heap é independente do tamanho do documento; a unidade é o que `fragmentRootElementName` nomear. DOM carregaria a árvore inteira primeiro, o que não escala para entradas do tamanho de um batch.
-
-  ```java
-  .addFragmentRootElements("product")   // one Product per read(), not the whole file
-  ```
-
-- **Conveniência do XStream vs. segurança do JAXB** — `XStreamMarshaller` não precisa de nenhuma annotation (só o mapa de aliases), mas é não tipado e carrega o histórico de CVEs de deserialização do XStream; `Jaxb2Marshaller` exige classes vinculadas/anotadas, mas é verificado por tipo e o default recomendado hoje.
-
-  ```java
-  marshaller.setClassesToBeBound(Product.class);   // explicit, validated binding
-  ```
-
-- **Um step, conjunto de arquivos inteiro — mas single-threaded e sensível à ordem no restart** — `MultiResourceItemReader` lê resources um após o outro numa única thread, e a corretude do restart depende de ordenação estável e de não mutar o diretório de entrada durante a execução. Para paralelismo, particione os arquivos entre threads (uma estratégia de escala) em vez de esperar que o reader faça fan-out sozinho.
-
-- **O delegate precisa ser um `ResourceAwareItemReaderItemStream`** — você não pode entregar ao `MultiResourceItemReader` um `ItemReader` arbitrário; o delegate precisa aceitar um `Resource` injetado e expor estado de `ItemStream` para que a posição possa ser salva e restaurada através da fronteira entre resources. Ligação late-bound e step-scoped combina naturalmente com isso (veja `spring-batch-step-scope-and-spel-late-binding`).
+- **Não mude a pasta com o job rodando.** A posição é salva como "arquivo número 3, linha 500". Um arquivo novo muda os números, e o reinício continua no lugar errado. Mova os arquivos para uma pasta desta execução antes de iniciar.
+- **Ele lê um arquivo por vez.** Para ler vários ao mesmo tempo, use partições (veja `spring-batch-partitioning`).
+- **Não use o XStream com arquivos de terceiros.** Ele tem um histórico de falhas graves de segurança ao ler dados não confiáveis. O JAXB só lê as classes que você declara.
+- **Um formato simples custa menos.** Se você puder escolher, um JSON por linha é mais fácil de ler, de cortar e de reiniciar do que um XML.
 
 ## Documentation Links
 
