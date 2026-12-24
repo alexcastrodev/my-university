@@ -1,88 +1,94 @@
 ---
-version: 1.0
-updatedAt: 2026-08-22
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Quarkus REST (built on RESTEasy Reactive) handles `multipart/form-data` requests — the format browsers and API clients use to send a file alongside regular form fields in one request — through the `@RestForm` annotation and a dedicated `FileUpload` type, instead of making you parse the multipart body by hand.
+Receiving a photo together with other data of the form takes one method:
+
+```java
+@Path("/photos")
+public class PhotoResource {
+
+    record Info(String name) { }
+
+    @POST
+    @Consumes(MediaType.MULTIPART_FORM_DATA)
+    public void upload(@RestForm String description,
+                       @RestForm("photo") FileUpload file,
+                       @RestForm @PartType(MediaType.APPLICATION_JSON) Info info) throws IOException {
+        if (file == null) throw new BadRequestException("photo is required");
+        String name = UUID.randomUUID().toString();          // never the name sent by the user
+        Files.copy(file.uploadedFile(), java.nio.file.Path.of("/data/photos", name));
+    }
+}
+```
+
+It works. But do not trust what arrives. I sent an **HTML with a script**, saying that it was an image:
+
+| What Quarkus showed | Value |
+|---|---|
+| `file.contentType()` | `image/png` |
+| The real content | `<script>alert(1)</script>` |
+
+The type is only what the sender wrote. This lesson shows how to receive, the limits, and what to check.
 
 ## Use Cases
 
-- Accepting a file upload (a GPX track, a profile photo, a CSV import) alongside plain text metadata (a description, a name) in a single POST request.
-- Enforcing size limits on individual form fields or the file itself before the handler method even runs.
-- Deserializing one part of a multipart request as JSON (e.g. a `Person` object sent as a form part) while other parts stay plain strings or files.
-- Reading uploaded content immediately in the handler, since the temporary file backing it disappears once the request completes unless explicitly moved.
+- Sending a profile photo or a document.
+- Importing a spreadsheet.
+- A form with files and data in the same request.
 
 ## Deep Dive
 
-### The basic multipart handler
+I ran everything with Quarkus 4.0, sending files with `curl`.
 
-```java
-@POST
-@Path("/upload")
-@Consumes(MediaType.MULTIPART_FORM_DATA)
-public void multipart(@RestForm String description,
-                       @RestForm("track") FileUpload file,
-                       @RestForm @PartType(MediaType.APPLICATION_JSON) Person uploader) {
-    // description is a plain form field
-    // file exposes the uploaded file's metadata and content
-    // uploader is deserialized from a JSON part via @PartType
-}
-```
+### Each part
 
-`@RestForm` binds one named part of the multipart request to a method parameter; `@PartType` tells Quarkus how to deserialize a part that isn't plain text.
+| Parameter | Receives |
+|---|---|
+| `@RestForm String` | A common field |
+| `@RestForm FileUpload` | A file |
+| `@RestForm @PartType(APPLICATION_JSON) Info` | A part in JSON, already converted |
+| `@RestForm(FileUpload.ALL) List<FileUpload>` | All the files |
 
-### Reading the uploaded file
+If the file does not come, the parameter is `null`. There is no automatic error.
 
-`FileUpload` exposes the part's file name, content type, and a path to where Quarkus staged the uploaded bytes on disk — read it inside the handler, since that staged file is only guaranteed to exist for the lifetime of the request:
+### The file is temporary
 
-```java
-@RestForm("track") FileUpload file;
+Quarkus keeps the file in a temporary folder, and erases it when answering. I looked afterwards, and it no longer existed. Copy it **inside** the method. If you leave it for a task that runs later, it will not find anything.
 
-// inside the handler:
-Path staged = file.uploadedFile();
-String original = file.fileName();
-try (InputStream in = Files.newInputStream(staged)) {
-    // parse the GPX content here
-}
-```
+### Limits
 
-### Accepting an arbitrary number of files
+| What I sent | Answer |
+|---|---|
+| File of 3 KB | 200 |
+| Text field of 3 KB | **413** |
+| File of 11 MB | **413** |
 
-When part names aren't known ahead of time, `FileUpload.ALL` collects every file part into a list:
-
-```java
-@RestForm(FileUpload.ALL) List<FileUpload> files;
-```
-
-### Size limits
-
-Every part — not just files — is capped by a configurable maximum, and a request that exceeds it never reaches the handler:
+There are two different limits:
 
 ```properties
-quarkus.http.limits.max-form-attribute-size=2048
+# the whole request: 10 MB by default
+quarkus.http.limits.max-body-size=50M
+# each text field: 2 KB by default
+quarkus.http.limits.max-form-attribute-size=1M
 ```
 
-A request with an oversized part gets an HTTP 413 response automatically.
+The second only applies to fields, and not to files. It is the one that surprises: a comment a little longer already fails. After raising the two, both passed.
 
-### Where uploaded files live, and cleanup
+### Before keeping a file
 
-```properties
-quarkus.http.body.uploads-directory=/tmp/uploads
-quarkus.http.body.delete-uploaded-files-on-end=true
-```
-
-With `delete-uploaded-files-on-end` enabled (commonly the default posture in production), Quarkus deletes the staged temp file once the response is sent — so anything you need to keep must be copied out (to a database, object storage, or a permanent path) during the handler, not read lazily afterward.
+- **Create the name yourself.** I sent the name `../../etc/x.png`, and it arrived as `x.png`. Even so, two people can send `photo.png`, and one would erase the other.
+- **Look at the content**, and not at the type sent. A PNG starts with fixed bytes, and a library such as Apache Tika recognizes them.
+- **Keep it outside the folder of the site**, and deliver it with `Content-Disposition: attachment`. So, an HTML does not run in the browser of somebody.
+- **Ask for login**, and limit how many each person can send.
 
 ## Trade-offs
 
-- **The staged file is request-scoped, not durable** — treating `FileUpload.uploadedFile()` as a stable path you can read from later (a background job, a queued task) breaks the moment `delete-uploaded-files-on-end` cleans it up; move or persist the content before the handler returns.
-- **`@PartType(MediaType.APPLICATION_JSON)` couples a form part to a specific serialization format** — convenient for a single JSON-shaped part among file fields, but if every field is JSON, a plain JSON body without multipart is usually the simpler design.
-- **A low `max-form-attribute-size` default (2048 bytes) is easy to hit by surprise** — it applies to every part, including ordinary text fields, not only files; a moderately long text field can 413 until the property is raised.
-```properties
-quarkus.http.limits.max-form-attribute-size=1048576
-```
-- **`FileUpload.ALL` trades structure for flexibility** — it's the right call when the set of files is genuinely dynamic, but for a fixed, known set of named parts, individual `@RestForm("name")` parameters give the compiler and the reader more to go on.
+- **Large files pass through your application**: for videos, it is better for the browser to send them directly to the storage (S3, for example), with a temporary address.
+- **Raising the limit is for everybody**: the value counts for the whole application, and not only for this route.
+- **For only JSON, do not use multipart**: a normal body is simpler.
 
 ## Documentation Links
 

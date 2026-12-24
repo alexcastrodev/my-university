@@ -1,77 +1,103 @@
 ---
-version: 1.0
-updatedAt: 2026-08-22
+version: 1.1
+updatedAt: 2026-12-24
 title: "Metamodelo Estático com o Processador de Anotação do Hibernate"
-summary: "O processador hibernate-processor gera classes de metamodelo type-safe para que queries CriteriaBuilder referenciem atributos de entidade em tempo de compilação, em vez de por string."
+summary: "Um erro de digitação no nome de um campo só aparece quando alguém abre a tela. Com a classe Book_, o mesmo erro nem compila. Como ligar isso no Quarkus."
 ---
 ## Objective
 
-O metamodelo estático é a forma do Hibernate transformar nomes de campo de entidade em símbolos verificados em tempo de compilação, em vez de literais de string propensos a erro. O processador de anotação `hibernate-processor` varre suas classes `@Entity` em tempo de compilação e gera uma classe companheira por entidade (convencionalmente com sufixo `_`), cujos campos estáticos espelham os atributos persistentes da entidade, então uma query da Criteria API pode referenciar `MyEntity_.name` em vez da string `"name"`, e um erro de digitação vira um erro de compilação em vez de um `IllegalArgumentException` em tempo de execução.
+Uma tela de busca tem filtros opcionais, e a consulta é montada aos pedaços. Nesse tipo de código, o nome do campo costuma ser um texto:
+
+```java
+book.get("titel")      // deveria ser "title"
+```
+
+Compila. O erro só aparece quando alguém usa aquele filtro. O Hibernate pode gerar uma classe, `Book_`, com os nomes dos campos:
+
+```java
+book.get(Book_.titel)  // não compila
+```
+
+| Erro | Com texto | Com `Book_` |
+|---|---|---|
+| Nome errado | `Could not resolve attribute 'titel'`, ao rodar | **Não compila** |
+| Comparar um número com um texto | O compilador não verifica | **Não compila** |
+
+Esta lição mostra como ligar, e quando vale a pena.
 
 ## Use Cases
 
-- Construir queries `CriteriaBuilder` onde nomes de atributo precisam sobreviver a refatorações: renomeie um campo, obtenha um erro de compilação em toda query que o referenciava, em vez de uma falha silenciosa em tempo de execução.
-- Qualquer base de código com mais do que um punhado de queries de Criteria API, onde referências de atributo baseadas em string se tornam um passivo de manutenção.
-- Times que querem autocomplete de IDE para atributos de entidade ao construir queries dinâmicas, montadas programaticamente.
+- Telas de busca com filtros que podem vir ou não.
+- Renomear um campo e o compilador mostrar o que quebrou.
+- Projetos que já usam a Criteria API.
 
 ## Deep Dive
 
-### Habilitando o processador no build
+Rodei tudo com Quarkus 4.0.
 
-O metamodelo não é gerado automaticamente só porque o Hibernate ORM está no classpath; o `hibernate-processor` precisa ser registrado explicitamente como um processador de anotação. Para Maven, ele é adicionado à configuração do `maven-compiler-plugin`, com gerenciamento de dependência forçado, para que a versão do processador acompanhe a versão do Hibernate ORM que o Quarkus gerencia:
+### Ligando
+
+O Hibernate já vem com o Quarkus, mas o gerador precisa ser declarado. No Maven:
 
 ```xml
 <plugin>
     <artifactId>maven-compiler-plugin</artifactId>
     <configuration>
+        <annotationProcessorPathsUseDepMgmt>true</annotationProcessorPathsUseDepMgmt>
         <annotationProcessorPaths>
             <path>
                 <groupId>org.hibernate.orm</groupId>
                 <artifactId>hibernate-processor</artifactId>
             </path>
         </annotationProcessorPaths>
-        <annotationProcessorPathsUseDepMgmt>true</annotationProcessorPathsUseDepMgmt>
     </configuration>
 </plugin>
 ```
 
-Para Gradle, o equivalente é declarar o processador como uma dependência `annotationProcessor`, com a versão fixada via uma plataforma imposta, para que corresponda ao BOM do Hibernate ORM que o Quarkus já gerencia:
+A linha `UseDepMgmt` usa a mesma versão do Hibernate que o Quarkus usa. No Gradle:
 
 ```gradle
-annotationProcessor enforcedPlatform("${quarkusPlatformGroupId}:quarkus-bom:${quarkusPlatformVersion}")
+annotationProcessor enforcedPlatform("io.quarkus.platform:quarkus-bom:4.0.2")
 annotationProcessor 'org.hibernate.orm:hibernate-processor'
 ```
 
-### O que é gerado
+Testei a versão do Maven. Ao compilar, aparece uma classe `Book_` para cada entidade `Book`.
 
-Para uma entidade `MyEntity`, o processador emite uma classe `MyEntity_` no mesmo pacote, com um campo estático por atributo persistente. Esses campos são tipados contra os tipos de atributo do metamodelo do Hibernate, o que é o que permite à Criteria API checar tipos no acesso a atributo, em vez de aceitar uma string arbitrária.
-
-### Usando o metamodelo com CriteriaBuilder
-
-A classe gerada é consumida diretamente onde quer que você passaria uma string de nome de atributo para a Criteria API:
+### Usando
 
 ```java
-var builder = session.getCriteriaBuilder();
-var criteria = builder.createQuery(MyEntity.class);
-var e = criteria.from(MyEntity_.class);
-criteria.where(e.get(MyEntity_.name).equalTo(name));
+List<Book> search(String title, Integer minPages) {
+    var cb = em.getCriteriaBuilder();
+    var query = cb.createQuery(Book.class);
+    var book = query.from(Book.class);
+
+    var filters = new ArrayList<Predicate>();
+    if (title != null)    filters.add(cb.equal(book.get(Book_.title), title));
+    if (minPages != null) filters.add(cb.greaterThan(book.get(Book_.pages), minPages));
+
+    query.where(filters.toArray(new Predicate[0]));
+    return em.createQuery(query).getResultList();
+}
 ```
 
-`e.get(MyEntity_.name)` resolve para uma expressão de caminho fortemente tipada para o atributo `name`; o compilador verifica tanto que `name` existe em `MyEntity` quanto que o valor passado a `equalTo` é atribuível ao seu tipo.
+Repare: o `from` recebe `Book.class`, a entidade. O `Book_` só entra no `get`. Se você escrever `from(Book_.class)`, não compila.
 
-### Onde isso se encaixa em relação a outros estilos de query
+### O que mais este gerador faz
 
-O metamodelo estático só importa se você estiver escrevendo queries de Criteria API diretamente; é uma rede de segurança em tempo de compilação para esse estilo específico de construção dinâmica de query. É ortogonal a (e pode coexistir com) estilos de acesso a dados de nível mais alto: as strings de query simplificadas do Panache e os métodos de repositório declarativos do Jakarta Data não precisam nem usam as classes `_` geradas, já que não pedem que você referencie atributos por nome em código Java da forma como o `CriteriaBuilder` pede.
+A mesma dependência também cria os [repositórios do Jakarta Data](jakarta-data-repositories), e lá ela confere até o texto das consultas. Se as suas consultas são fixas, prefira esse caminho: é bem mais curto que a Criteria API.
+
+### Qual usar
+
+| Consulta | Use |
+|---|---|
+| Fixa | JPQL, Panache ou Jakarta Data |
+| Com filtros que mudam | Criteria API com `Book_` |
 
 ## Trade-offs
 
-- **Custo em tempo de build, não em tempo de execução**: o processador adiciona um passo de compilação e fontes geradas para revisar/ignorar no controle de versão, mas tem overhead zero em tempo de execução, uma vez compilado.
-- **Só compensa com uso real de Criteria API**: se uma base de código majoritariamente usa strings JPQL, finders do Panache, ou repositórios Jakarta Data, montar o processador de metamodelo para uma ou duas queries dinâmicas provavelmente não vale a configuração de build.
-- **Alinhamento de versão importa**: o `hibernate-processor` precisa acompanhar a mesma versão de Hibernate ORM do runtime, motivo pelo qual a configuração recomendada o fixa através do próprio gerenciamento de dependência do Quarkus (`annotationProcessorPathsUseDepMgmt` / a plataforma imposta), em vez de uma versão fixada à mão.
-  ```xml
-  <annotationProcessorPathsUseDepMgmt>true</annotationProcessorPathsUseDepMgmt>
-  ```
-- **Classes geradas são artefatos de compilação**: precisam ser excluídas de edições manuais e tipicamente de revisões de diff no controle de versão, já que são regeneradas a cada build a partir da fonte de verdade que é a entidade.
+- **A Criteria API é longa**: o que ocupa dez linhas aqui ocupa uma em JPQL. Use só quando a consulta muda de verdade.
+- **Não edite nem faça commit de `Book_`**: ela é criada de novo a cada compilação, dentro de `target`.
+- **A IDE pode reclamar no começo**: compile uma vez, para as classes existirem.
 
 ## Documentation Links
 

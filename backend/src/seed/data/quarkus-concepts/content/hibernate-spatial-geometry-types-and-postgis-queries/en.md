@@ -1,108 +1,105 @@
 ---
-version: 1.0
-updatedAt: 2026-08-22
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
-Hibernate Spatial extends Hibernate ORM's type system so a geometry column (a point, a line, a polygon) is a first-class entity field backed by the database's native spatial type — PostGIS on PostgreSQL — instead of being serialized into a JSON blob or a pair of plain `double` columns. That means the database can index it, filter by it, and answer questions like "which rows fall inside this area" without pulling every row into the JVM to check.
+"Which stores are up to 5 km from me?" PostgreSQL answers this with the **PostGIS** extension, and Hibernate knows how to save a point of the map:
+
+```java
+@Entity
+public class Store {
+    @Id @GeneratedValue Long id;
+    String name;
+    Point place;          // org.locationtech.jts.geom.Point
+}
+```
+
+With 300 thousand stores, I searched for those up to 50 km away:
+
+| | Time |
+|---|---|
+| Without an index | 870 ms |
+| With an index for places | **6.3 ms** |
+
+This lesson shows how to save, how to search in **meters**, and three easy mistakes.
 
 ## Use Cases
 
-- Storing a GPS track (a running route, a delivery path) as a single `LineString` column instead of a separate table of lat/lng rows.
-- Answering "what's near me" queries (`ST_DWithin`) directly in SQL instead of computing Haversine distance for every row in application code.
-- Enforcing that a stored geometry is valid and in a known coordinate system (SRID), so two geometries from different sources can be compared correctly.
-- Building map-based features (a bounding-box search, a "does this delivery zone contain this address" check) on top of a relational database you already run, without standing up a dedicated GIS datastore.
+- "Near me": stores, drivers, houses for sale.
+- Knowing if an address is inside a delivery area.
+- Saving routes.
 
 ## Deep Dive
 
-### Enabling the extension
-
-Hibernate Spatial ships as a separate Hibernate ORM module. In a Quarkus project it's just another dependency — no separate spatial dialect class to configure, since modern Hibernate ORM (6+, which Quarkus 3.x uses) detects spatial support on the classpath and wires it into the standard PostgreSQL dialect automatically:
-
-```xml
-<dependency>
-    <groupId>org.hibernate.orm</groupId>
-    <artifactId>hibernate-spatial</artifactId>
-</dependency>
-```
-
-The PostgreSQL side needs the PostGIS extension enabled once per database:
+I ran everything with Quarkus 4.0 and PostGIS 3.5. The PostGIS image ran in emulation on my machine, so look at the difference between the times, and not at each one. You need the `hibernate-spatial` dependency (`org.hibernate.orm`) and, in the database:
 
 ```sql
-CREATE EXTENSION IF NOT EXISTS postgis;
+create extension if not exists postgis;
 ```
 
-### Declaring a geometry field
-
-An entity field just needs to be typed as a JTS (Java Topology Suite) geometry type — `Point`, `LineString`, `Polygon`, or the common supertype `Geometry` — and Hibernate Spatial maps it automatically, no custom `@Type` annotation required:
+### Saving a point
 
 ```java
-import org.locationtech.jts.geom.LineString;
+static final GeometryFactory MAP = new GeometryFactory(new PrecisionModel(), 4326);
 
-@Entity
-public class Route {
-    @Id
-    @GeneratedValue
-    Long id;
-
-    String name;
-
-    LineString path; // mapped to a PostGIS geometry column
-}
+store.place = MAP.createPoint(new Coordinate(-8.6291, 41.1579));   // longitude, latitude
 ```
 
-### Coordinate system: SRID and GeometryFactory
+`4326` is the code of the coordinates of the GPS. It is called SRID.
 
-A geometry's SRID (Spatial Reference System Identifier) says which coordinate system its numbers mean — 4326 is plain WGS84 latitude/longitude, the one GPS devices and `Apple Health`/Strava exports use. JTS geometries carry their SRID as plain state (`Geometry.getSRID()` / `setSRID(int)`), and it is not inferred from the coordinates — you have to set it explicitly when you build a geometry, or every spatial comparison against a properly-tagged column is comparing apples to oranges:
+### Mistake 1: changing the order
+
+People say "latitude, longitude". Here it is the opposite: **longitude first**. I changed the order in a point in Porto, and it ended up 7,499 km away. No error appeared.
+
+### Mistake 2: thinking that the number is in meters
+
+In a common column, the distance comes in **degrees**:
+
+| Store | `distance` | In meters |
+|---|---|---|
+| Gaia | 0.022 | 2,119 |
+| Lisbon | 2.49 | 273,925 |
+| São Paulo | 75.04 | 8,168,605 |
+
+So, searching with "500" gives the whole planet, and not 500 meters. To use meters, convert to `geography`:
+
+```sql
+select name from store
+where st_dwithin(place::geography,
+                 st_setsrid(st_makepoint(:lon, :lat), 4326)::geography,
+                 5000)
+```
+
+It is native SQL. In Quarkus, use `em.createNativeQuery`.
+
+### Mistake 3: forgetting the SRID
+
+With `new GeometryFactory()`, the SRID becomes 0. Saving **worked**, and only afterwards the queries failed: `Operation on mixed SRID geometries`. Have a single `GeometryFactory` in the whole project, as above.
+
+### The index
+
+```sql
+create index on store using gist ((place::geography));
+```
+
+It must be on the same expression used in the search. With an index only on `place`, the time stayed the same.
+
+### In JPQL
 
 ```java
-GeometryFactory factory = new GeometryFactory(new PrecisionModel(), 4326);
-Coordinate[] coords = { new Coordinate(-46.633, -23.550), new Coordinate(-46.634, -23.551) };
-LineString path = factory.createLineString(coords);
-// path.getSRID() == 4326
+select s.name from Store s where distance(s.place, :point) < 0.05
+select s.name from Store s where within(s.place, :area) = true
 ```
 
-A common Quarkus pattern is to expose that `GeometryFactory` as a CDI bean pre-bound to your application's SRID, so every part of the codebase that builds geometries uses the same coordinate system by construction:
-
-```java
-@ApplicationScoped
-public class GeometryConfig {
-    @Produces
-    @ApplicationScoped
-    GeometryFactory geometryFactory() {
-        return new GeometryFactory(new PrecisionModel(), 4326);
-    }
-}
-```
-
-### Querying with spatial functions
-
-Hibernate Spatial registers a standard set of spatial functions (from the Simple Feature Specification) usable in HQL, plus dialect-specific ones like `dwithin`:
-
-```java
-@Query("select r from Route r where within(r.path, :area) = true")
-List<Route> findRoutesWithin(@Param("area") Polygon area);
-```
-
-```java
-// distance-based search — "routes with a point within 500 meters of here"
-"select r from Route r where dwithin(r.path, :origin, 500) = true"
-```
-
-Functions available include `distance`, `within`, `contains`, `intersects`, `dwithin`, and `envelope` (a geometry's bounding box) — each translates to the matching PostGIS `ST_*` function underneath.
+Both work, in degrees. But `dwithin(...)` alone, which appears in many examples, was refused by this version of Hibernate. Call it like this: `function('st_dwithin', s.place, :point, 0.05) = true`.
 
 ## Trade-offs
 
-- **A real spatial index beats computing distance in Java** — a `GIST` index on the geometry column lets PostGIS prune candidates before returning rows; computing Haversine distance for every row in application code (as a simpler alternative does) means scanning the whole table every time.
-- **JTS's coordinate order is (x, y), i.e. (longitude, latitude)** — the opposite of how humans usually say "lat, lng." Swapping them silently produces a geometry that's technically valid but wrong, often off by a continent, with no error to catch it.
-```java
-// WRONG: reads as (latitude, longitude) but JTS wants (x=lon, y=lat)
-new Coordinate(-23.550, -46.633);
-// RIGHT
-new Coordinate(-46.633, -23.550);
-```
-- **Ties your schema to PostGIS** — once a column is a native geometry type, switching to a database without a spatial extension means a real migration, not a config change; plain lat/lng columns are more portable but push every spatial query's logic into application code.
-- **SRID mismatches fail silently, not loudly** — comparing a 4326 geometry against one with no SRID set (or a different one) doesn't throw; it just returns wrong results, since the numbers are compared without regard to what they mean.
+- **You become tied to PostGIS**: exchanging the database becomes a project.
+- **`geography` is more expensive to calculate**: in exchange, the answer is in meters and correct in the whole world.
+- **For few places, you do not need this**: with 200 stores, two number columns and a calculation in Java are enough.
+- **In the tests, use the image with PostGIS**: the common PostgreSQL image does not have the extension.
 
 ## Documentation Links
 
