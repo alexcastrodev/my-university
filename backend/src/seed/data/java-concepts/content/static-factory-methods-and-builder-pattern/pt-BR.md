@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 title: Métodos de Fábrica Estáticos e o Padrão Builder
 summary: Métodos estáticos nomeados podem substituir ou complementar construtores para criar objetos de forma mais clara, cacheável e flexível quanto a subtipos, e o padrão Builder domina classes com muitos campos opcionais.
 ---
@@ -63,7 +63,7 @@ Uma classe com poucos campos obrigatórios e muitos opcionais é desajeitada de 
 // Telescoping constructors — every new optional field means another overload,
 // and a call site like this is unreadable without checking the signature:
 new EmailMessage("team@example.com", "Deploy done", "", List.of(), List.of(), "ops@example.com", true);
-// which of those two booleans-shaped trailing args means what?
+// duas listas vazias seguidas: qual é cc, e qual é bcc?
 ```
 
 Um builder substitui os dois: o cliente passa os campos obrigatórios de antemão, encadeia métodos parecidos com setters para os campos opcionais que lhe interessam, e finaliza com uma chamada a `build()` que produz um resultado imutável.
@@ -72,6 +72,14 @@ Um builder substitui os dois: o cliente passa os campos obrigatórios de antemã
 public record EmailMessage(
         String to, String subject, String body,
         List<String> cc, List<String> bcc, String replyTo, boolean highPriority) {
+
+    public EmailMessage {   // nenhuma EmailMessage existe sem passar aqui
+        if (to == null || to.isBlank()) {
+            throw new IllegalArgumentException("recipient is required");
+        }
+        cc = List.copyOf(cc);
+        bcc = List.copyOf(bcc);
+    }
 
     public static final class Builder {
         private final String to;
@@ -94,9 +102,6 @@ public record EmailMessage(
         public Builder highPriority()             { this.highPriority = true; return this; }
 
         public EmailMessage build() {
-            if (to == null || to.isBlank()) {
-                throw new IllegalStateException("recipient is required");
-            }
             return new EmailMessage(to, subject, body, cc, bcc, replyTo, highPriority);
         }
     }
@@ -111,7 +116,9 @@ var message = new EmailMessage.Builder("team@example.com", "Deploy done")
         .build();
 ```
 
-Cada método parecido com setter retorna `this`, o que é o que torna as chamadas encadeáveis — isso às vezes é chamado de API fluente. O builder em si é mutável enquanto está sendo configurado, mas `build()` é o único ponto onde os campos são copiados para o `EmailMessage` imutável, e é o lugar natural para impor invariantes que abrangem múltiplos campos, já que nesse momento todo valor opcional que quem chama quis definir já foi fornecido.
+Cada método retorna `this`, então as chamadas podem ser encadeadas (uma *API fluente*). O builder é mutável enquanto é preenchido, e a `EmailMessage` que ele cria não é.
+
+**Ponha a validação no objeto, e não só no `build()`.** O construtor de um record público também é público: com a verificação só no builder, `new EmailMessage("", ...)` criou uma mensagem inválida no meu teste. O `List.copyOf` está ali por um motivo parecido: sem ele, quem guardou a lista passada para `cc(...)` conseguia acrescentar um destinatário **depois** do `build()`, e a mensagem "imutável" mudava.
 
 ## Trade-offs
 
@@ -123,10 +130,10 @@ Cada método parecido com setter retorna `this`, o que é o que torna as chamada
   // class MyEnumSet<E extends Enum<E>> extends EnumSet<E> { }
   ```
 - **O padrão Builder custa um objeto extra e mais código do que uma chamada de construtor.** Para uma classe com apenas um ou dois campos, um construtor simples (ou um record compacto) é mais simples e barato — recorra a um builder quando os campos opcionais começarem a se acumular (uma regra prática aproximada: quatro ou mais, especialmente se a maioria das chamadas define apenas alguns deles).
-- **As invariantes do Builder só são verificadas uma vez, em `build()`, não à medida que cada campo é definido.** Um campo pode ficar em um estado intermediário inválido enquanto o builder ainda está sendo configurado; só o objeto final tem consistência garantida.
+- **O erro só aparece no `build()`**, e não na linha que definiu o valor errado. Enquanto é preenchido, o builder pode estar em um estado inválido; o objeto pronto nunca está.
   ```java
   new EmailMessage.Builder("", "Deploy done").build();
-  // throws IllegalStateException: recipient is required — but only here, at build()
+  // IllegalArgumentException: recipient is required
   ```
 - **O construtor compacto de um record (veja `records-and-sealed-types`) é a alternativa mais enxuta quando há apenas alguns campos, majoritariamente obrigatórios** — ele valida em um só lugar sem a cerimônia de uma classe builder separada. Porém isso não ajuda quando vários campos são genuinamente opcionais: o construtor canônico de um record ainda recebe todo componente posicionalmente, então um record sozinho não resolve o problema telescópico que um builder resolve.
 

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -99,7 +99,23 @@ List<Integer> b = new ArrayList<>(List.of(10, 20, 30));
 b.remove((Integer) 1);       // calls remove(Object o)   -> removes the value 1; not present, b unchanged
 ```
 
-`List<E>` overloads `remove(int index)` and `remove(E)` (erased to `remove(Object)`). An `int` argument resolves to the `int` overload without even needing autoboxing, so `list.remove(1)` removes *by position*, not by value — a common source of confusion when a list happens to hold `Integer`s and a caller expected "remove this value."
+`List` has `remove(int index)` and `remove(Object o)`. An `int` goes straight to the first one, with no conversion, so `list.remove(1)` removes **by position**. To remove by value, pass an `Integer`.
+
+Two more surprises of the same family:
+
+```java
+Set<Short> set = new HashSet<>();
+for (short i = 0; i < 100; i++) {
+    set.add(i);
+    set.remove(i - 1);   // i - 1 is an int: it looks for an Integer, and never finds it
+}
+set.size();   // 100
+
+String.valueOf(null);            // NullPointerException: it chose char[]
+String.valueOf((Object) null);   // "null"
+```
+
+In the first one, `remove` accepts any `Object`, so the compiler does not notice the wrong type. In the second, `null` fits several overloads, and the compiler picks the **most specific** type. If two of them are equally specific, such as `f(Integer)` and `f(String)`, the call does not compile: "reference to f is ambiguous".
 
 ### Signature design: enum over boolean, interface over class
 
@@ -134,7 +150,7 @@ Declaring the parameter as `HashMap` forces a caller holding a `TreeMap` (or any
 ## Trade-offs
 
 - **Overloading by declared type is invisible at the call site** — the reader can't tell which overload runs without knowing the *static* type of every argument, not just what the object happens to be at runtime. Reserve overloading for cases where either the parameter types are radically different (an `int` and a `Collection` can never be confused) or every overload is guaranteed to behave the same way.
-- **Same-arity overloads are the riskiest shape.** A conservative, mechanical rule: never export two overloads with the same number of parameters unless one parameter type in each pair is impossible to convert to the other. `ArrayList(int)` vs. `ArrayList(Collection<?>)` is safe this way; `remove(int)` vs. `remove(E)` on `List<Integer>` is not, because `int` converts to `Integer` via autoboxing.
+- **Same-arity overloads are the riskiest shape.** A conservative, mechanical rule: never export two overloads with the same number of parameters unless one parameter type in each pair is impossible to convert to the other. `ArrayList(int)` vs. `ArrayList(Collection<?>)` is safe this way; `remove(int)` vs. `remove(Object)` on `List<Integer>` is not, because `int` converts to `Integer` via autoboxing.
   ```java
   new ArrayList<>(List.of(10, 20, 30)).remove(1);                    // removes index 1 -> [10, 30]
   new ArrayList<>(List.of(10, 20, 30)).remove(Integer.valueOf(20));  // removes the value 20 -> [10, 30]

@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-13
+version: 1.1
+updatedAt: 2026-12-24
 title: Validação de Parâmetros e Fail-Fast
 summary: Valide os parâmetros de um método ou construtor logo no topo do corpo e lance imediatamente uma exceção clara, em vez de deixar um argumento inválido se propagar até falhas confusas ou um estado de objeto corrompido.
 ---
@@ -39,6 +39,14 @@ int first = view.get(0);   // NullPointerException — but the real mistake happ
 ```
 
 A exceção é real, mas quando ela é lançada, o stack trace aponta para `get(0)`, não para o chamador que passou `null` em primeiro lugar — rastrear o bug de verdade significa caminhar para trás por tudo que tocou `view` no meio do caminho. Checar o parâmetro no topo do método corrige exatamente isso:
+
+Desde o Java 14, a JVM diz o que era `null`:
+
+```
+Cannot read the array length because "a" is null
+```
+
+(O nome só aparece se o código foi compilado com `-g`, como fazem o Maven e o Gradle; sem isso, é `"<parameter1>"`.) Isso ajuda a achar a linha, mas ainda não diz quem passou o `null`.
 
 ```java
 static List<Integer> intArrayAsList(int[] a) {
@@ -150,7 +158,7 @@ public void setRefreshRate(int rate) {
   ```java
   Objects.requireNonNull(items, () -> "items must not be null for order " + orderId); // concatenation runs only on failure
   ```
-- **`assert` é opt-in, e esse opt-in é fácil de esquecer** — como as assertions ficam desabilitadas por padrão, um time que nunca roda sua suíte de testes com `-ea` não recebe nenhuma das checagens que esses asserts deveriam fornecer, sem nenhum aviso de que elas estão faltando.
+- **O `assert` vem desligado, e nos testes costuma estar ligado.** Rodando com `java`, é preciso `-ea`. Nos testes, o plugin Surefire do Maven e o Gradle já o ligam. Então um teste pode falhar com um `AssertionError` que a produção nunca vai lançar, e o contrário é o perigo: uma verificação que só existe nos testes.
   ```
   java -ea  -cp out com.example.Main   # assertions run
   java      -cp out com.example.Main   # same code, assertions silently skipped

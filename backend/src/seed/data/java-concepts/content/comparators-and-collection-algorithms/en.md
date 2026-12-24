@@ -1,6 +1,6 @@
 ---
-version: 1.0
-updatedAt: 2026-08-02
+version: 1.1
+updatedAt: 2026-12-24
 ---
 ## Objective
 
@@ -19,13 +19,11 @@ updatedAt: 2026-08-02
 ### Comparator vs. Comparable
 
 ```java
-class Account implements Comparable<Account> {
-    String name;
-    double balance;
-
+record Account(String lastName, String firstName, double balance)
+        implements Comparable<Account> {
     @Override
     public int compareTo(Account other) {
-        return name.compareTo(other.name);   // the ONE natural ordering
+        return lastName.compareTo(other.lastName);   // the ONE natural ordering
     }
 }
 ```
@@ -68,6 +66,28 @@ accounts.sort(byLastThenFirst);
 `Comparator.comparingInt()`/`comparingLong()`/`comparingDouble()` (and their
 `thenComparing` equivalents) exist specifically to avoid autoboxing when the
 key is a primitive.
+
+### Two mistakes in handwritten comparators
+
+**Subtracting.** `x - y` overflows with large numbers of opposite signs, and the order comes out wrong, with no error:
+
+```java
+Comparator<Integer> wrong = (x, y) -> x - y;
+var numbers = new ArrayList<>(List.of(2_000_000_000, -2_000_000_000, 1));
+numbers.sort(wrong);              // [2000000000, -2000000000, 1]
+numbers.sort(Integer::compare);   // [-2000000000, 1, 2000000000]
+```
+
+**Never returning 0.** `(x, y) -> x < y ? -1 : 1` breaks the contract when there are equal values. With 5,000 numbers, 20 of them different, `sort` threw `IllegalArgumentException: Comparison method violates its general contract!`. This error does not always appear: with few elements or another order of data, the list just comes out wrong. That is why it passes the tests and fails in production. `Comparator.comparing` avoids both mistakes.
+
+With `reversed()`, a lambda loses its type, and a method reference does not:
+
+```java
+Comparator.comparing(x -> x.lastName()).reversed();         // does not compile
+Comparator.comparing(Account::lastName).reversed();         // OK
+```
+
+The sort is *stable*: elements that tie keep the order they had before.
 
 ### Handling nulls and building reverse/natural-order comparators without a class
 
@@ -113,10 +133,7 @@ a list no longer requires going through `Collections`:
 accounts.sort(Comparator.comparing(Account::balance));
 ```
 
-`List.sort()` calls `Collections.sort()` internally — the two are equivalent
-in behavior, but `list.sort(cmp)` reads more directly than
-`Collections.sort(list, cmp)` and is the version most current code reaches
-for.
+`Collections.sort(list, cmp)` only calls `list.sort(cmp)`, so the result is the same. Prefer `list.sort(cmp)`: it is more direct. `list.sort(null)` uses the natural order.
 
 ## Trade-offs
 
