@@ -3301,7 +3301,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "The orienting case for DynamoDB before going deep: a fully-managed key-value-and-wide-column store built for infinite scaling with no performance degradation, an HTTP/IAM connection model that fits serverless compute, and workload-based pricing — driven historically by hyperscale (the 2007 Dynamo paper) and hyper-ephemeral compute (Lambda) — contrasted honestly against relational databases, MongoDB, and Cassandra, including the trade-offs DeBrie doesn't soften: no joins ever, schema enforcement moves to your application, and permanent AWS lock-in.",
+    "summary": "What DynamoDB does well, how much each search costs, and when PostgreSQL is a better choice.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -3355,7 +3355,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "A short addendum with no book source, verified live against current AWS documentation: four genuinely additive DynamoDB changes since 2020 not covered elsewhere in this category — the cost-optimized Standard-IA table class (Dec 2021), resource-based policies for simplified cross-account access (Mar 2024), zero-ETL integrations into Redshift and OpenSearch (2023-2024), and opt-in Multi-Region Strong Consistency for Global Tables (GA June 2025) — each with its real mechanical constraints, not just its marketing framing.",
+    "summary": "What changed in DynamoDB until 2026, and which old advice you can stop following.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -3421,7 +3421,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "DynamoDB data modeling runs in the opposite direction from relational design — enumerate every access pattern before designing a key, since there are no joins to fall back on — and the book's five-step process (understand the app, ERD, access patterns, primary key, then secondary indexes) is now essentially AWS's own official guidance.",
+    "summary": "How to design a DynamoDB table in five steps, starting with the searches and not with the tables.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -3475,7 +3475,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Single-table design packs every entity type into one DynamoDB table so related items share a partition key and can be pre-joined into an item collection readable in a single Query — the only substitute DynamoDB offers for joins — but the book is equally explicit about its three costs and the two situations (fast-evolving greenfield apps, and GraphQL backends) where those costs win.",
+    "summary": "Why users and orders can stay in the same DynamoDB table, and when to separate them.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -3596,7 +3596,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "Once an access-pattern-first entity-relationship model is done, DeBrie gives six concrete rules for turning it into working code: keep indexing attributes (PK/SK) separate from application attributes, implement the data model only at the boundary of the application, never reuse an attribute across multiple indexes, tag every item with a Type attribute, write small CLI scripts to debug access patterns, and only for the largest tables, shorten attribute names to save storage.",
+    "summary": "Six rules for the code that uses DynamoDB, with the silent error that each one avoids.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -3650,7 +3650,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "DynamoDB filtering is cheapest when it happens via the key condition, not after the read — composite sort keys concatenate a low-cardinality attribute (like an enum status) with a high-cardinality one (like a date) into a single sort key so one Query filters on both, sparse indexes exclude non-matching items at write time so the index itself is the filter, and FilterExpression is a last resort since it is applied after items are read, meaning you pay for all of the items that get filtered out; as of November 2025 AWS added native multi-attribute composite keys to GSIs, which the book's manual-concatenation technique still works identically alongside but no longer strictly requires.",
+    "summary": "Why the DynamoDB filter does not save money, and three ways to filter with the key.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -3709,7 +3709,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "DynamoDB orders every Query result by the sort key's B-tree order — ascending by default, reversed with ScanIndexForward=False — so sorting strategy is entirely a data-modeling problem: use immutable attributes in the primary key and push changing sort attributes into a GSI, zero-pad numbers embedded in string sort keys so lexicographic UTF-8 comparison matches numeric order, use KSUIDs for IDs that must be both unique and chronologically sortable, and position parent items relative to their children to control which end of an item collection a Query lands on.",
+    "summary": "How DynamoDB orders text, the orders that go wrong, and how to write good sort keys.",
     "publishedAt": "2026-08-20",
     "references": [
       {
@@ -3768,7 +3768,7 @@
         "feature": "database-concepts"
       }
     ],
-    "summary": "DynamoDB has no unique-constraint or auto-increment feature outside the primary key, so uniqueness on a second attribute needs a marker item plus TransactWriteItems, and sequential IDs need an atomic-counter UpdateItem followed by a PutItem — and pagination is cursor-based via LastEvaluatedKey/ExclusiveStartKey rather than SQL's OFFSET/LIMIT, a distinction that still holds in AWS's current docs, though the TransactWriteItems action limit has since grown from 25 to 100.",
+    "summary": "A unique e-mail, numbers in sequence and pages in DynamoDB, without losing data.",
     "publishedAt": "2026-08-20",
     "references": [
       {
