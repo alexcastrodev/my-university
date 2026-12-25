@@ -7498,7 +7498,7 @@
     "category": "Data Access",
     "title": "EF Core with NoSQL: Cosmos DB and MongoDB",
     "topic": "Data Access Choices",
-    "summary": "What EF Core keeps and loses against document stores, the Cosmos DB partition key and point reads (checked on a real model), embedded documents and transactions in the MongoDB provider, and when to use the native driver.",
+    "summary": "An old document without the Total field brought down the whole list of orders. How to use EF Core with MongoDB, what works today, what changes compared to a common database, and when Cosmos DB makes sense.",
     "publishedAt": "2026-10-16",
     "requires": [
       "ef-core-ado-net-dapper-and-nosql"
@@ -8793,7 +8793,7 @@
     "category": "Data Access",
     "title": "EF Core Provider Differences: PostgreSQL, SQL Server and SQLite",
     "topic": "EF Core Modeling",
-    "summary": "One EF Core model measured on EF Core 10 and rerun on EF Core 11 GA against PostgreSQL 18 and SQLite, with SQL Server from the docs: case sensitivity and collations (ICU nondeterministic, citext, NOCASE), DateTime and DateTimeOffset rules, decimal storage and precision, identity, GUID generation and batching, ALTER COLUMN versus table rebuild, arrays, JSON and enums, concurrency tokens, and why tests on SQLite miss production bugs.",
+    "summary": "The tests passed on SQLite, and production, on PostgreSQL, failed. The same code gave different answers in eight cases. Which ones they are, and how to choose the database of your tests.",
     "publishedAt": "2026-10-28",
     "requires": [
       "ef-core-functions-and-database-specific-translation"
@@ -9778,7 +9778,7 @@
     "category": "Data Access",
     "title": "Upgrading from EF Core 10 to 11: Breaking Changes",
     "topic": "Migrations",
-    "summary": "The silent breaks of the EF Core 10 to 11 upgrade, reproduced on 11.0.0: Migrate() without migrations, Property() on a primitive collection, obsolete OwnsMany().ToJson() and the SQL Server compatibility level.",
+    "summary": "The project compiled on EF Core 11 without errors, and failed on the first request. The changes that the compiler does not show, how to fix each one, and a checklist for upgrading without a scare.",
     "publishedAt": "2026-11-12",
     "requires": [
       "whats-new-in-ef-core-11",
@@ -12276,7 +12276,7 @@
     "category": "Data Access",
     "title": "What's New in EF Core 10: A Map",
     "topic": "What's New & Migration",
-    "summary": "A map of the EF Core 10 release (LTS, .NET 10): complex types and JSON, ExecuteUpdate, named query filters, parameterized collections, LeftJoin, security, SQL Server and Cosmos DB, each pointing to the concept that goes deep.",
+    "summary": "Two filters with names, a LEFT JOIN written as people think, and mass updates with an if. The novelties of EF Core 10 that change your day, each one with the code and a link to the full lesson.",
     "publishedAt": "2026-10-15",
     "requires": [
       "json-columns-and-complex-types",
@@ -12386,7 +12386,7 @@
     "category": "Data Access",
     "title": "What's New in EF Core 11: A Map",
     "topic": "What's New & Migration",
-    "summary": "A map of the EF Core 11 release (STS, .NET 11) with real SQL side by side against EF Core 10: leaner SQL, new translations, JSON path indexes, LastMigrationId, SQL Server 2025 and Cosmos DB.",
+    "summary": "The same query went from 203 ms to 30 ms, without changing a line of code. The novelties of EF Core 11 that matter, with the SQL before and after, and what still depends on SQL Server 2025.",
     "publishedAt": "2026-11-12",
     "requires": [
       "whats-new-in-ef-core-10",
