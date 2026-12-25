@@ -8324,7 +8324,7 @@
     "category": "Data Access",
     "title": "Join Pruning and Foreign Keys Without Constraints in EF Core 11",
     "topic": "EF Core Modeling",
-    "summary": "EF Core 11 removes joins whose columns are never used, trusting the model to do it. ExcludeForeignKeyFromMigrations against IsConstrained(false), and a SQLite run with an orphan row where the same table answers 2 or 1 rows depending on the query. EF Core 10 against 11 with offline SQL.",
+    "summary": "The same query, on the same data, returned 1 order on EF Core 10 and 2 on EF Core 11. The cause was an order without a customer. Why this happens, and how to look for these lines before upgrading.",
     "publishedAt": "2026-11-14",
     "requires": [
       "relationships-keys-and-delete-behavior"
@@ -8477,7 +8477,7 @@
     "category": "Data Access",
     "title": "Inheritance Mapping: TPH, TPT and TPC",
     "topic": "EF Core Modeling",
-    "summary": "The three EF Core 10 inheritance strategies with the real schema and SQL on SQLite: the undeclared derived type that silently loses data, discriminators and shared columns, TPT joins, TPC unions, keys and missing foreign keys, and how to choose.",
+    "summary": "Card, Pix and bank slip are all payments, but the database has no inheritance. The three ways to store them, with the time of each one in 100 thousand payments, and the last four digits that disappeared without an error.",
     "publishedAt": "2026-10-16",
     "requires": [
       "ef-core-model-building-conventions-and-fluent-api"
@@ -8548,7 +8548,7 @@
     "category": "Data Access",
     "title": "Reverse-Engineering an Existing Database",
     "topic": "EF Core Modeling",
-    "summary": "dotnet ef dbcontext scaffold on EF Core 10 against a legacy SQLite schema: what it generates for keys, defaults, join tables, views and keyless tables, the options that matter, re-scaffolding with partial classes and OnModelCreatingPartial, and customizing the T4 templates.",
+    "summary": "The database already exists, and one command writes the classes for you. It also wrote the password in the code, left a column out and, the second time, deleted my changes. How to use it well.",
     "publishedAt": "2026-10-16",
     "requires": [
       "ef-core-model-building-conventions-and-fluent-api"
@@ -9176,7 +9176,7 @@
     "category": "Data Access",
     "title": "EF.Functions and Database-Specific Translation",
     "topic": "EF Core Querying",
-    "summary": "How a .NET method becomes SQL, LIKE, Collate and Random run on SQLite with the real SQL, wildcards in user input, Single versus First, provider-specific functions, and mapping your own database function.",
+    "summary": "Somebody typed 50% in the search box, and a product called 500 Bags appeared. How to search for text with EF Core without surprises: upper case, accents, special characters and the index that takes the search from 16 ms to 0.4 ms.",
     "publishedAt": "2026-10-16",
     "requires": [
       "global-and-named-query-filters"
@@ -9354,7 +9354,7 @@
     "category": "Data Access",
     "title": "Full-Text Search with EF Core: SQL Server, PostgreSQL and SQLite",
     "topic": "EF Core Querying",
-    "summary": "When LIKE '%x%' stops being enough. Full-text catalog and index in the model (EF Core 11), FreeText and Contains, FreeTextTable and ContainsTable with a rank, tsvector and GIN on PostgreSQL (run on Npgsql 11.0.0 and PostgreSQL 18.7), and SQLite FTS5 actually run, with bm25, triggers and the user input that breaks MATCH.",
+    "summary": "Searching for a word in 100 thousand articles took 414 ms in the common way, and 1 ms with full-text search. It also finds the word run when the text says running. How to use it with EF Core, and what it does not find.",
     "publishedAt": "2026-11-14",
     "requires": [
       "ef-core-functions-and-database-specific-translation"
@@ -9597,7 +9597,7 @@
     "category": "Data Access",
     "title": "EF Core Compiled Models and Startup Time",
     "topic": "EF Core Querying",
-    "summary": "dotnet ef dbcontext optimize, what the compiled model generates and how EF Core finds it, what changes in EF Core 11 (EFOptimizeContext removed), startup measured with and without a compiled model on 60 and 300 entities, the stale model nobody notices, and precompiled queries, still experimental.",
+    "summary": "A system with 300 tables went from 1.1 s to 0.5 s until the first query. But I forgot to generate the model again, and the filter that separates the customers was ignored, with no error. When it pays off, and how not to fall into this.",
     "publishedAt": "2026-11-12",
     "requires": [
       "dbcontext-lifetime-and-change-tracking"
