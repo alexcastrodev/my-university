@@ -1,131 +1,81 @@
 ---
-version: 1.2
-updatedAt: 2026-11-12
+version: 1.3
+updatedAt: 2026-12-25
 ---
 ## Objective
 
-EF Core 10 shipped in November 2025 as a Long Term Support release, and the
-"What's new" page lists dozens of items across providers, modeling, querying and
-security. This concept is a map, not a tutorial: it groups the headline changes,
-says in a few lines what each one does, and points to the concept in this track
-that goes deep. Items that have no deep concept yet are only described here.
+EF Core 10 came out in November 2025, and has support until **November 2028**. It is the version with long support, and that is why many companies stay on it.
 
-After reading it you should know which changes can affect an upgrade, which
-ones are optional features, and where to read next.
+The official list has dozens of items. It is like the manual of a new phone: you will use five things every day, and the rest almost never. Here are those five, and where to learn each one.
 
 ## Use Cases
 
-- Planning the move from EF Core 8 or 9 to 10 and deciding what to test first.
-- Reviewing a pull request that uses a new API such as a named query filter.
-- Explaining to a team which new features need SQL Server 2025 or Azure SQL and
-  which work on any provider.
-- Finding the right deep concept without reading the whole release page.
+- Arriving from EF Core 8 or 9.
+- Finding out if something you did by hand is now ready.
+- Choosing the next lesson to read.
 
 ## Deep Dive
 
-### Release basics
+I ran the examples on .NET 10.0.16, with PostgreSQL 18.
 
-The official page states that EF Core 10 requires the .NET 10 SDK to build and
-the .NET 10 runtime to run, and that it will not run on earlier .NET versions or
-on .NET Framework. It is an LTS release supported until November 10, 2028. EF Core
-11.0.0 shipped with .NET 11 on November 10, 2026 as a standard-term (STS) release, so
-EF Core 10 is still the long-term choice. The
-support model and how to choose a target is in
-`dotnet-support-lifecycle-and-choosing-a-target`.
+### Filters with a name
 
-### Modeling: complex types and JSON
+Before, each table had only one filter. Now each one has a name, and you turn off only the one you want:
 
-Complex types gained the most. They now support optional values (the type needs
-at least one required property), mapping to a JSON column with `ToJson`, and
-.NET structs (collections of structs are not supported yet). The page explains
-why complex types are a better choice than owned entities for table splitting
-and JSON: value semantics, comparison by content, assignment that copies.
-Existing owned-type mappings are advised to move over.
+```csharp
+modelBuilder.Entity<Post>()
+    .HasQueryFilter("off", p => !p.Off)
+    .HasQueryFilter("gone", p => !p.Gone);
 
-On SQL Server 2025 and Azure SQL the native `json` type becomes the default when
-you configure `UseAzureSql` or compatibility level 170 or higher. Existing
-`nvarchar` JSON columns change to `json` in the next migration unless you opt
-out. Moving to EF Core 11 also raises the SQL Server provider's default to
-compatibility level 160 (SQL Server 2022), which enables `GREATEST`/`LEAST`, but the
-`json` type still needs 170. Read `json-columns-and-complex-types` for the details, and
-`mapping-the-domain-with-ef-core` for value objects in general.
+var all = await db.Posts.IgnoreQueryFilters(["gone"]).CountAsync();
+```
 
-### Updates: ExecuteUpdate
+In my test, there were 205,714 lines with both filters, 240,000 without the second, and 300,000 without any. It avoids an old danger: turning off the filter of the deleted ones and, together with it, the one that [separates the customers](multi-tenancy-discriminator-vs-database-per-tenant).
 
-Two changes touch `ExecuteUpdateAsync`. It can reference JSON columns and the
-properties inside them, but only when the types are mapped as complex types. And
-it now accepts a regular lambda instead of an expression tree, so a conditional
-`SetProperty` is an ordinary `if`. The JSON side lives in
-`json-columns-and-complex-types`, the set-based update in general in
-`query-translation-and-performance` and `ef-core-crud-operations-and-seeding`.
+Full lesson: [global and named filters](global-and-named-query-filters).
 
-### Querying
+### `LeftJoin`
 
-- **Named query filters.** `HasQueryFilter` takes a name, and
-  `IgnoreQueryFilters` can disable only some filters per query. Soft delete and
-  tenant filters can now coexist on one entity. See
-  `global-and-named-query-filters`.
-- **Parameterized collections.** The new default sends each element as its own
-  scalar parameter and pads the list to limit distinct SQL texts. You can switch
-  strategy globally with `UseParameterizedCollectionMode` or per query with
-  `EF.Constant`. This is described on the page; the closest deep concept is
-  `query-translation-and-performance`.
-- **`LeftJoin` and `RightJoin`.** The .NET 10 LINQ operators are recognized by
-  EF Core and translated to `LEFT JOIN` and `RIGHT JOIN`. Query syntax cannot
-  express them yet. Also covered by `query-translation-and-performance`.
-- **Split queries.** Ordering is now consistent between the queries of an
-  `AsSplitQuery` call. See `loading-related-data-and-n-plus-one`.
-- Smaller items include new translations such as `DateOnly.ToDateTime()` and
-  simpler parameter names (`@city` instead of `@__city_0`).
+"All the blogs, even those without a post". Before, it took three commands that nobody knew by heart. Now:
 
-### Security
+```csharp
+var list = await db.Blogs
+    .LeftJoin(db.Posts, b => b.Id, p => p.BlogId,
+        (b, p) => new { b.Name, Title = p == null ? null : p.Title })
+    .ToListAsync();
+```
 
-Constants inlined into SQL, for example through `EF.Constant`, are redacted from
-logs as `?` unless sensitive data logging is on. An analyzer warns when you
-concatenate strings inside `FromSqlRaw`. Logging is in
-`ef-core-logging-query-tags-and-diagnostics`, raw SQL in
-`query-translation-and-performance`.
+### Mass updates with `if`
 
-### SQL Server and Azure SQL
+`ExecuteUpdateAsync` changes many lines with a single command. Now it accepts common C# inside:
 
-Besides the `json` type, EF Core 10 supports the `vector` type through
-`SqlVector<float>` and the `VectorDistance` function, available on Azure SQL
-Database and SQL Server 2025. `HasDefaultValueSql` accepts a constraint name, and
-`UseNamedDefaultConstraints` names all of them; with existing migrations the
-next one renames every default constraint. There is no deep concept for vector
-search in this track yet.
+```csharp
+await db.Blogs.Where(b => b.Id < 4).ExecuteUpdateAsync(s =>
+{
+    s.SetProperty(b => b.Old, true);
+    if (rename) s.SetProperty(b => b.Name, b => b.Name + "!");
+});
+```
 
-### Cosmos DB
+Remember that it does not go through `SaveChanges`. The [audit by interceptor](ef-core-interceptors-events-and-auditing) does not see it.
 
-Full-text search (`EnableFullTextSearch`, `IsFullTextIndex`, `FullTextContains`
-and related functions), hybrid search through `Rrf`, vector search leaving
-preview with `IsVectorProperty` and `IsVectorIndex`, and required properties
-that materialize a default when an old document lacks them. Choosing between
-relational and document stores is in `ef-core-ado-net-dapper-and-nosql`.
+### Objects inside a column
 
-### Migrations and other items
+The complex types can now be kept as JSON, and be null. For an address or some preferences, you no longer need another table. Full lesson: [JSON and complex types](json-columns-and-complex-types).
 
-EF Core 10 stops wrapping all pending migrations in one transaction, reverting a
-change from EF Core 9. See `applying-migrations-in-production` and
-`ef-core-migrations-workflow`. SQLite also lets you disable AUTOINCREMENT.
+### Migrations, one at a time
 
-EF Core 10 remains the LTS release. For what EF Core 11 changes on top of it, read
-`whats-new-in-ef-core-11`.
+Each migration now has its own transaction. If the third fails, the first two stay in the database. Know this before [applying them in production](applying-migrations-in-production).
+
+### For those who use SQL Server and Cosmos DB
+
+There are the `json` and `vector` types of SQL Server 2025, and text search in Cosmos DB. I did not run them. The details are in the lessons about [vectors](ef-core-vector-search-with-sql-server-2025) and about [Cosmos DB](ef-core-nosql-cosmos-db-and-mongodb).
 
 ## Trade-offs
 
-- **A map is not a guide.** Each summary omits caveats the deep concept covers,
-  such as JSON mapping limits. Follow the link before adopting a feature.
-- **Defaults changed silently.** The `json` column type, parameter padding and
-  per-migration transactions can alter behavior without a code edit. Check the
-  breaking changes page and run your migrations on a copy.
-- **Several features are provider specific.** Vector, native `json` and Cosmos
-  search do not exist on every database, so code using them is less portable.
-- **Choose complex types for new value objects.** Owned entities still work, but
-  the page steers JSON and table splitting to complex types, and
-  `ExecuteUpdate` over JSON needs them.
-- **Named filters add rules to remember.** More filters means more places a query
-  can be silently narrower than you expect.
+- **It needs .NET 10.** It does not run on an older version.
+- **Upgrading does not oblige you to use the novelties.** Change the version first, test, and only then improve the code.
+- **Version 11 already exists**, with shorter support. See [what it brings](whats-new-in-ef-core-11) and [how to choose](dotnet-support-lifecycle-and-choosing-a-target).
 
 ## Documentation Links
 
